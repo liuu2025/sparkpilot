@@ -1,0 +1,97 @@
+package httpapi
+
+import (
+	"bytes"
+	"encoding/json"
+	"net/http"
+	"net/http/httptest"
+	"sparkpilot/server/internal/modules/identity/application"
+	"sparkpilot/server/internal/modules/identity/domain"
+	"testing"
+	"time"
+)
+
+type verificationTestRepository struct{}
+
+func (verificationTestRepository) Load() ([]domain.Credential, error) { return nil, nil }
+func (verificationTestRepository) RegisterVerified(_ domain.VerifiedRegistration, id string, _ time.Time) (domain.User, bool, error) {
+	return domain.User{ID: id, Role: "admin", Status: "active", LifecycleNo: 1}, true, nil
+}
+
+type verificationTestHub struct {
+	extra   string
+	creates int
+}
+
+func (h *verificationTestHub) Create(_ int, extra string) (domain.HubCode, error) {
+	h.extra = extra
+	h.creates++
+	return domain.HubCode{Code: "123456", ExpireSeconds: 300}, nil
+}
+func (h *verificationTestHub) Check(string) (domain.HubCheck, error) {
+	return domain.HubCheck{Verified: true, Subject: "openid", Extra: h.extra}, nil
+}
+func (h *verificationTestHub) VerifyUniversal(string) (domain.HubCheck, error) {
+	return domain.HubCheck{}, nil
+}
+
+func TestWechatAttemptCookieBindsAndReusesBrowserFlow(t *testing.T) {
+	identity, err := application.New(verificationTestRepository{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	hub := &verificationTestHub{}
+	handler := Handler{Service: identity, Wechat: application.NewWechatService(hub, identity)}
+	mux := http.NewServeMux()
+	handler.Register(mux)
+
+	start := func(cookie *http.Cookie) (domain.VerificationAttempt, *http.Cookie) {
+		request := httptest.NewRequest(http.MethodPost, "/api/v1/auth/wechat/attempts", bytes.NewBufferString(`{"purpose":"login"}`))
+		if cookie != nil {
+			request.AddCookie(cookie)
+		}
+		response := httptest.NewRecorder()
+		mux.ServeHTTP(response, request)
+		if response.Code != http.StatusCreated {
+			t.Fatalf("start status=%d body=%s", response.Code, response.Body.String())
+		}
+		var attempt domain.VerificationAttempt
+		if err := json.NewDecoder(response.Body).Decode(&attempt); err != nil {
+			t.Fatal(err)
+		}
+		for _, candidate := range response.Result().Cookies() {
+			if candidate.Name == verificationFlowCookie {
+				return attempt, candidate
+			}
+		}
+		t.Fatal("verification flow cookie missing")
+		return domain.VerificationAttempt{}, nil
+	}
+
+	first, flowCookie := start(nil)
+	second, _ := start(flowCookie)
+	if second.ID != first.ID || second.Code != first.Code || hub.creates != 1 {
+		t.Fatalf("attempt was not reused: first=%+v second=%+v creates=%d", first, second, hub.creates)
+	}
+
+	withoutCookie := httptest.NewRecorder()
+	mux.ServeHTTP(withoutCookie, httptest.NewRequest(http.MethodGet, "/api/v1/auth/wechat/attempts/"+first.ID, nil))
+	if withoutCookie.Code != http.StatusForbidden {
+		t.Fatalf("unbound browser status=%d body=%s", withoutCookie.Code, withoutCookie.Body.String())
+	}
+
+	checkRequest := httptest.NewRequest(http.MethodGet, "/api/v1/auth/wechat/attempts/"+first.ID, nil)
+	checkRequest.AddCookie(flowCookie)
+	checkResponse := httptest.NewRecorder()
+	mux.ServeHTTP(checkResponse, checkRequest)
+	if checkResponse.Code != http.StatusOK {
+		t.Fatalf("bound browser status=%d body=%s", checkResponse.Code, checkResponse.Body.String())
+	}
+	foundSession := false
+	for _, cookie := range checkResponse.Result().Cookies() {
+		foundSession = foundSession || cookie.Name == "sparkpilot_session" && cookie.Value != ""
+	}
+	if !foundSession {
+		t.Fatal("verified browser did not receive a platform session")
+	}
+}

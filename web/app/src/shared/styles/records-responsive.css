@@ -1,0 +1,135 @@
+@media (max-width: 1100px) and (min-width: 768px) {
+  .data-table th,
+  .data-table td {
+    padding: 14px 10px;
+  }
+  .data-table .time-col {
+    width: 115px;
+  }
+  .data-table .result-col {
+    width: 120px;
+  }
+  .data-table .status-col {
+    width: 108px;
+  }
+  .summary-tile {
+    padding: 16px;
+  }
+  .summary-grid {
+    gap: 12px;
+  }
+}
+@media (max-width: 767px) {
+  .summary-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 12px;
+    margin-bottom: 20px;
+  }
+  .summary-tile {
+    padding: 16px;
+  }
+  .summary-tile strong {
+    font-size: 25px;
+    margin-top: 8px;
+  }
+  .summary-tile small {
+    font-size: 10px;
+    margin-top: 5px;
+  }
+  .records-panel {
+    padding: 0;
+    border: 0;
+    background: transparent;
+    overflow: visible;
+  }
+  .records-top {
+    padding: 0;
+  }
+  .desktop-table {
+    display: none;
+  }
+  .mobile-records {
+    display: grid;
+    gap: 12px;
+  }
+  .filter-bar {
+    gap: 8px;
+  }
+  .filter-bar .search-field {
+    max-width: none;
+  }
+  .filter-panel {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 14px;
+    padding: 16px;
+  }
+  .pagination {
+    padding: 16px 0 0;
+    margin-top: 12px;
+    background: transparent;
+    gap: 8px;
+    flex-wrap: wrap;
+  }
+  .pagination-controls {
+    gap: 8px;
+    margin-left: auto;
+  }
+  .page-size {
+    display: none;
+  }
+  .pagination .btn {
+    padding: 9px 11px;
+    font-size: 12px;
+  }
+  .detail-summary {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 10px;
+  }
+  .detail-stat {
+    display: flex;
+    flex-direction: row-reverse;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    padding: 12px 14px;
+  }
+  .detail-stat .stat-value {
+    font-size: 22px;
+    letter-spacing: 1px;
+    white-space: nowrap;
+  }
+  .detail-stat .stat-label {
+    font-size: 11px;
+  }
+  .info-grid {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 14px;
+  }
+  .time-strip {
+    font-size: 11px;
+    gap: 8px 14px;
+  }
+  .target-card {
+    padding: 15px;
+  }
+  .target-card .row {
+    align-items: flex-start;
+    gap: 10px;
+  }
+  .target-card .badge {
+    font-size: 11px;
+  }
+  .record-card .row {
+    align-items: flex-start;
+  }
+  .filter-tags {
+    margin-top: 0;
+  }
+  .pills {
+    gap: 6px;
+  }
+  .pills button {
+    padding: 8px 11px;
+    font-size: 12px;
+  }
+}

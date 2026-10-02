@@ -1,0 +1,153 @@
+package application
+
+import (
+	"context"
+	"errors"
+	automationapp "sparkpilot/server/internal/modules/automation/application"
+	"sparkpilot/server/internal/modules/sendtask/domain"
+	"time"
+)
+
+func (s *Service) processTarget(ctx context.Context, run *domain.Run, target *domain.Target, browser Browser, latestIndex int, finalAttempt bool, request domain.ExecutionRequest) bool {
+	if target.Status.Terminal() {
+		return false
+	}
+	targetContext, cancel := context.WithTimeout(ctx, targetOperationTimeout)
+	defer cancel()
+	ctx = targetContext
+	if target.Timing.FirstAttemptAt == nil {
+		started := time.Now().UTC()
+		target.Timing.FirstAttemptAt = &started
+	}
+	currentTargetIndex := target.SnapshotIndex
+	markProgress(run, domain.PhaseLocate, &currentTargetIndex)
+	target.Status = domain.TargetLocating
+	target.LocateAttempts++
+	target.UpdatedAt = time.Now().UTC()
+	s.publishWithCounts(run)
+	locateStarted := time.Now()
+	if err := browser.LocateAndOpen(ctx, target.ConversationID, latestIndex); err != nil {
+		target.Timing.LocateElapsedMS += time.Since(locateStarted).Milliseconds()
+		code, message := "locate_failed", "无法安全定位当前渲染会话行"
+		if errors.Is(err, context.DeadlineExceeded) {
+			code, message = "locate_timeout", "定位并打开会话超过单目标时间限制"
+			target.Status = domain.TargetLocateTimeout
+		} else if errors.Is(err, automationapp.ErrRowIdentityUnavailable) {
+			code = "row_identity_unverified"
+			message = "当前页面无法在点击前确认渲染行的会话 ID，已禁止点击"
+		}
+		if target.Status == domain.TargetLocateTimeout {
+			// A stage timeout is terminal for this target so the next target can continue.
+		} else if finalAttempt {
+			target.Status = domain.TargetLocateFailed
+		} else {
+			target.Status = domain.TargetRetryPending
+		}
+		if target.Status.Terminal() {
+			finishTargetTiming(target)
+		}
+		s.addTargetError(run, target, browser, code, domain.PhaseLocate, message, !finalAttempt, map[string]any{"attempt": target.LocateAttempts})
+		return false
+	}
+	target.Timing.LocateElapsedMS += time.Since(locateStarted).Milliseconds()
+	markProgress(run, domain.PhaseVerify, &currentTargetIndex)
+	verifyStarted := time.Now()
+	current, err := browser.State(ctx)
+	if err != nil {
+		target.Timing.VerifyElapsedMS += time.Since(verifyStarted).Milliseconds()
+		target.Status = domain.TargetRetryPending
+		s.addTargetError(run, target, browser, "post_open_state_failed", domain.PhaseOpen, "打开会话后无法读取当前状态", true, nil)
+		return false
+	}
+	if current.CurrentID != target.ConversationID {
+		target.Timing.VerifyElapsedMS += time.Since(verifyStarted).Milliseconds()
+		target.Status = domain.TargetConversationMismatch
+		finishTargetTiming(target)
+		s.addTargetError(run, target, browser, "conversation_mismatch", domain.PhaseVerify, "当前聊天窗口与目标会话不一致，已禁止继续", false, nil)
+		return false
+	}
+	conversation, exists := findConversation(current.Conversations, target.ConversationID)
+	if !exists || !conversation.Pinned {
+		target.Timing.VerifyElapsedMS += time.Since(verifyStarted).Milliseconds()
+		target.Status = domain.TargetUnpinned
+		finishTargetTiming(target)
+		s.addTargetError(run, target, browser, "target_unpinned", domain.PhaseVerify, "目标在发送前已取消置顶", false, nil)
+		return false
+	}
+	if conversation.Name != "" {
+		target.DisplayName = conversation.Name
+	}
+	target.Timing.VerifyElapsedMS += time.Since(verifyStarted).Milliseconds()
+	if run.Mode == "dry_run" {
+		target.Status = domain.TargetDryRunVerified
+		target.UpdatedAt = time.Now().UTC()
+		finishTargetTiming(target)
+		s.publishWithCounts(run)
+		return true
+	}
+	message := request.MessageText
+	timeFormat := request.MessageTimeFormat
+	if timeFormat == "" {
+		if request.IncludeRealTime {
+			timeFormat = "full"
+		} else {
+			timeFormat = "none"
+		}
+	}
+	if timeFormat != "none" {
+		location, err := time.LoadLocation(request.Timezone)
+		if err != nil {
+			target.Status = domain.TargetSendFailed
+			finishTargetTiming(target)
+			s.addTargetError(run, target, browser, "message_time_zone_invalid", domain.PhaseInput, "无法生成真实发送时间", false, nil)
+			return true
+		}
+		now := time.Now().In(location)
+		switch timeFormat {
+		case "full":
+			message += "\n" + now.Format("2006-01-02 15:04")
+		case "compact":
+			message += "\n" + now.Format("1月2日 15:04")
+		default:
+			target.Status = domain.TargetSendFailed
+			finishTargetTiming(target)
+			s.addTargetError(run, target, browser, "message_time_format_invalid", domain.PhaseInput, "消息时间格式无效", false, nil)
+			return true
+		}
+	}
+	target.Status = domain.TargetSending
+	target.SendAttempts++
+	attemptedAt := time.Now().UTC()
+	target.AttemptedAt = &attemptedAt
+	target.UpdatedAt = attemptedAt
+	markProgress(run, domain.PhaseSend, &currentTargetIndex)
+	s.publishWithCounts(run)
+	sendStarted := time.Now()
+	if err := browser.SendText(ctx, target.ConversationID, message); err != nil {
+		target.Timing.SendElapsedMS += time.Since(sendStarted).Milliseconds()
+		if errors.Is(err, automationapp.ErrConversationChanged) {
+			target.Status = domain.TargetConversationMismatch
+			s.addTargetError(run, target, browser, "conversation_mismatch_before_send", domain.PhaseVerify, "输入消息后当前会话发生变化，已清空输入并禁止发送", false, nil)
+		} else if errors.Is(err, automationapp.ErrTargetUnpinned) {
+			target.Status = domain.TargetUnpinned
+			s.addTargetError(run, target, browser, "target_unpinned_before_send", domain.PhaseVerify, "输入消息后目标已取消置顶，已清空输入并禁止发送", false, nil)
+		} else if errors.Is(err, automationapp.ErrSendUnknown) {
+			target.Status = domain.TargetSendUnknown
+			s.addTargetError(run, target, browser, "send_unknown", domain.PhaseConfirm, "消息已提交，但无法确认服务端是否接收；为避免重复发送，本轮不重试", false, nil)
+		} else {
+			target.Status = domain.TargetSendFailed
+			s.addTargetError(run, target, browser, "send_failed", domain.PhaseSend, "消息发送失败", false, map[string]any{"reason": err.Error()})
+		}
+		finishTargetTiming(target)
+		s.publishWithCounts(run)
+		return true
+	}
+	target.Timing.SendElapsedMS += time.Since(sendStarted).Milliseconds()
+	target.Status = domain.TargetSent
+	sentAt := time.Now().UTC()
+	target.SentAt = &sentAt
+	target.UpdatedAt = sentAt
+	finishTargetTiming(target)
+	s.publishWithCounts(run)
+	return true
+}

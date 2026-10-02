@@ -1,0 +1,37 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <meta name="color-scheme" content="light dark" />
+    <meta name="supported-color-schemes" content="light dark" />
+    <meta name="theme-color" content="#f6f8fb" />
+    <meta name="description" content="Sparkpilot 抖音助手，管理抖音号、发送计划与运行记录。" />
+    <script>
+      ;(() => {
+        const key = 'sparkpilot-theme'
+        let preference = 'system'
+        try {
+          const stored = localStorage.getItem(key)
+          if (stored === 'light' || stored === 'dark' || stored === 'system') preference = stored
+        } catch {}
+        const dark =
+          preference === 'dark' ||
+          (preference === 'system' && matchMedia('(prefers-color-scheme: dark)').matches)
+        const resolved = dark ? 'dark' : 'light'
+        document.documentElement.dataset.themePreference = preference
+        document.documentElement.dataset.theme = resolved
+        const browserScheme = resolved === 'light' ? 'only light' : 'dark'
+        document.documentElement.style.colorScheme = browserScheme
+        document.querySelector('meta[name="color-scheme"]').content = browserScheme
+        document.querySelector('meta[name="supported-color-schemes"]').content = browserScheme
+        document.querySelector('meta[name="theme-color"]').content = dark ? '#111522' : '#f6f8fb'
+      })()
+    </script>
+    <title>Sparkpilot · 抖音助手</title>
+  </head>
+  <body>
+    <div id="app"></div>
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>

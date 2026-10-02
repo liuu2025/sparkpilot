@@ -1,0 +1,195 @@
+package application
+
+import (
+	"context"
+	"crypto/rand"
+	"encoding/hex"
+	"errors"
+	"sparkpilot/server/internal/modules/douyinaccount/domain"
+	"sync"
+	"time"
+)
+
+var (
+	ErrCapacity = errors.New("当前两个抖音登录环境均在使用，请稍后重新尝试")
+	ErrBusy     = errors.New("登录操作正在处理中，请稍后重试")
+	ErrNotFound = errors.New("登录任务不存在")
+	ErrState    = errors.New("当前登录阶段不能执行该操作")
+)
+
+type session struct {
+	snapshot domain.Snapshot
+	qr       []byte
+	actions  chan domain.Action
+	cancel   context.CancelFunc
+	done     chan struct{}
+}
+
+type Config struct {
+	MaxConcurrent   int
+	StartupTimeout  time.Duration
+	LoginTimeout    time.Duration
+	FinalizeTimeout time.Duration
+	PollInterval    time.Duration
+}
+
+func (c Config) defaults() Config {
+	if c.MaxConcurrent <= 0 {
+		c.MaxConcurrent = 2
+	}
+	if c.StartupTimeout <= 0 {
+		c.StartupTimeout = time.Minute
+	}
+	if c.LoginTimeout <= 0 {
+		c.LoginTimeout = 5 * time.Minute
+	}
+	if c.FinalizeTimeout <= 0 {
+		c.FinalizeTimeout = 45 * time.Second
+	}
+	if c.PollInterval <= 0 {
+		c.PollInterval = time.Second
+	}
+	return c
+}
+
+type Service struct {
+	mu          sync.RWMutex
+	sessions    map[string]*session
+	factory     BrowserFactory
+	runtimes    RuntimePool
+	repository  Repository
+	screenshots ScreenshotStore
+	config      Config
+}
+
+func New(factory BrowserFactory, runtimes RuntimePool, repository Repository, config Config, stores ...ScreenshotStore) *Service {
+	var screenshots ScreenshotStore
+	if len(stores) > 0 {
+		screenshots = stores[0]
+	}
+	return &Service{sessions: make(map[string]*session), factory: factory, runtimes: runtimes, repository: repository, screenshots: screenshots, config: config.defaults()}
+}
+
+func (s *Service) Start(owners ...string) (domain.Snapshot, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	active := 0
+	for id, old := range s.sessions {
+		if old.snapshot.Status.Terminal() {
+			delete(s.sessions, id)
+			continue
+		}
+		active++
+		if old.snapshot.OwnerID == ownerFrom(owners) {
+			return cloneSnapshot(old.snapshot), nil
+		}
+	}
+	if active >= s.config.MaxConcurrent {
+		return domain.Snapshot{}, ErrCapacity
+	}
+	raw := make([]byte, 24)
+	if _, err := rand.Read(raw); err != nil {
+		return domain.Snapshot{}, err
+	}
+	id := hex.EncodeToString(raw)
+	now := time.Now().UTC()
+	ctx, cancel := context.WithCancel(context.Background())
+	owner := ownerFrom(owners)
+	ctx = domain.WithOwner(ctx, owner)
+	ctx = domain.WithLoginSession(ctx, id)
+	item := &session{snapshot: domain.Snapshot{ID: id, Status: domain.Starting, CreatedAt: now, UpdatedAt: now}, actions: make(chan domain.Action, 1), cancel: cancel, done: make(chan struct{})}
+	s.sessions[id] = item
+	item.snapshot.OwnerID = owner
+	go s.run(ctx, item)
+	return item.snapshot, nil
+}
+
+func ownerFrom(owners []string) string {
+	if len(owners) == 0 {
+		return ""
+	}
+	return owners[0]
+}
+
+func cloneSnapshot(snapshot domain.Snapshot) domain.Snapshot {
+	if snapshot.Identity != nil {
+		copy := *snapshot.Identity
+		snapshot.Identity = &copy
+	}
+	if snapshot.Error != nil {
+		copy := *snapshot.Error
+		snapshot.Error = &copy
+	}
+	if snapshot.ExpiresAt != nil {
+		copy := *snapshot.ExpiresAt
+		snapshot.ExpiresAt = &copy
+	}
+	return snapshot
+}
+
+func (s *Service) Get(id string) (domain.Snapshot, []byte, error) {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	item, ok := s.sessions[id]
+	if !ok {
+		return domain.Snapshot{}, nil, ErrNotFound
+	}
+	return cloneSnapshot(item.snapshot), append([]byte(nil), item.qr...), nil
+}
+
+func (s *Service) Current(owner string) (domain.Snapshot, bool) {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	for _, item := range s.sessions {
+		if item.snapshot.OwnerID == owner && !item.snapshot.Status.Terminal() {
+			return cloneSnapshot(item.snapshot), true
+		}
+	}
+	return domain.Snapshot{}, false
+}
+
+func (s *Service) Submit(id string, a domain.Action) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	item, ok := s.sessions[id]
+	if !ok {
+		return ErrNotFound
+	}
+	if item.snapshot.Status.Terminal() {
+		return ErrState
+	}
+	switch a.Kind {
+	case "cancel":
+		item.cancel()
+		return nil
+	case "choose_sms":
+		if item.snapshot.Status != domain.WaitingVerification {
+			return ErrState
+		}
+	case "submit_sms", "resend_sms":
+		if item.snapshot.Status != domain.WaitingSMS {
+			return ErrState
+		}
+	default:
+		return ErrState
+	}
+	select {
+	case item.actions <- a:
+		return nil
+	default:
+		return ErrBusy
+	}
+}
+
+func (s *Service) Close() {
+	s.mu.RLock()
+	items := make([]*session, 0, len(s.sessions))
+	for _, item := range s.sessions {
+		items = append(items, item)
+		item.cancel()
+	}
+	s.mu.RUnlock()
+	for _, item := range items {
+		<-item.done
+	}
+}

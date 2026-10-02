@@ -1,0 +1,49 @@
+import type { components } from '@/shared/api/schema'
+export type Target = components['schemas']['AutomationTarget']
+export type Run = components['schemas']['AutomationRun'] & {
+  account_douyin_id?: string
+  owner_state?: string
+  method_counts: { fast_scan: number; precise_fallback: number; not_started: number }
+}
+export interface Summary {
+  total: number
+  completed: number
+  with_errors: number
+  active: number
+  selected: number
+  success: number
+  failed: number
+  unknown: number
+  dry_verified: number
+  dry_failed: number
+  fast_scan: number
+  precise_fallback: number
+}
+export interface RunPage {
+  runs: Run[]
+  total: number
+}
+export interface TargetPage {
+  targets: Target[]
+  total: number
+  limit: number
+  offset: number
+}
+export const emptySummary: Summary = {
+  total: 0,
+  completed: 0,
+  with_errors: 0,
+  active: 0,
+  selected: 0,
+  success: 0,
+  failed: 0,
+  unknown: 0,
+  dry_verified: 0,
+  dry_failed: 0,
+  fast_scan: 0,
+  precise_fallback: 0,
+}
+export const sourceName = (source: string) =>
+  ({ test: '测试发送', scheduled: '定时发送', dry_run: '只读检查' })[source] || source
+export const finished = (status: string) =>
+  ['completed', 'completed_with_errors', 'aborted'].includes(status)

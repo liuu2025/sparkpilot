@@ -1,0 +1,80 @@
+name: sparkpilot
+
+services:
+  server:
+    build:
+      context: ./server
+    image: sparkpilot-server:environment
+    container_name: sparkpilot-server
+    entrypoint: ["/usr/bin/tini", "--", "/bin/bash", "/workspace/docker/start-environment.sh"]
+    restart: unless-stopped
+    shm_size: 1gb
+    ports:
+      - "127.0.0.1:6010:6010"
+      - "127.0.0.1:6078:6081"
+      - "6080:6082"
+      - "6081:6083"
+    environment:
+      TZ: Asia/Shanghai
+      DISPLAY: :99
+      XVFB_GEOMETRY: 1365x900x24
+      SPARKPILOT_DATA_DIR: /data
+      SPARKPILOT_DB_PATH: /data/app.sqlite
+      SPARKPILOT_ADDR: 0.0.0.0:6010
+      SPARKPILOT_BACKEND_PUBLIC_URL: http://127.0.0.1:6010
+      SPARKPILOT_PUBLIC_APP_URL: http://127.0.0.1:6020
+      SPARKPILOT_WEB_DIR: /frontend
+      SPARKPILOT_VERIFICATION_HUB_URL: ${SPARKPILOT_VERIFICATION_HUB_URL:-}
+      SPARKPILOT_VERIFICATION_HUB_PROJECT: ${SPARKPILOT_VERIFICATION_HUB_PROJECT:-sparkpilot}
+      SPARKPILOT_VERIFICATION_HUB_KEY: ${SPARKPILOT_VERIFICATION_HUB_KEY:-}
+      SPARKPILOT_LOGIN_REMOTE_BASE_URL: http://127.0.0.1
+      SPARKPILOT_LOGIN_MAX_CONCURRENT: "2"
+      SPARKPILOT_LOGIN_TIMEOUT_SECONDS: "300"
+      SPARKPILOT_SERVER_BINARY: /data/bin/sparkpilot
+      # 5 cold starts: max page.goto-to-ready 17.678s; confirmed formula ceil(max*1.5)=27s.
+      SPARKPILOT_PAGE_READY_TIMEOUT_SECONDS: "27"
+      # Allows the administrator to control the runtime switch in the frontend.
+      # The persisted runtime switch still defaults to off.
+      SPARKPILOT_ENABLE_REAL_SENDING: "true"
+    volumes:
+      - ./server:/workspace
+      - ./web/app/dist:/frontend:ro
+      - sparkpilot-data:/data
+      - go-mod:/go/pkg/mod
+      - go-build:/root/.cache/go-build
+      - login-state:/login-state
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fsS http://127.0.0.1:6010/health >/dev/null && xdpyinfo -display $$DISPLAY >/dev/null 2>&1 && curl -fsS http://127.0.0.1:6081/vnc.html >/dev/null && node -e \"const s=require('net').connect(5900,'127.0.0.1');s.setTimeout(2000,()=>process.exit(1));s.on('data',d=>process.exit(d.toString().startsWith('RFB ')?0:1));s.on('error',()=>process.exit(1));\""]
+      interval: 15s
+      timeout: 5s
+      start_period: 15s
+      retries: 3
+
+  browser-test:
+    image: sparkpilot-server:environment
+    container_name: sparkpilot-browser-test
+    restart: unless-stopped
+    shm_size: 1gb
+    entrypoint: ["/usr/bin/tini", "--", "/bin/bash", "/workspace/docker/start-environment.sh"]
+    ports:
+      - "127.0.0.1:6079:6081"
+    environment:
+      TZ: Asia/Shanghai
+      DISPLAY: :99
+      XVFB_GEOMETRY: 1365x900x24
+      MANUAL_BROWSER: "true"
+    volumes:
+      - ./server:/workspace:ro
+      - login-state:/login-state:ro
+    healthcheck:
+      test: ["CMD-SHELL", "test -f /tmp/manual-browser-ready && curl -fsS http://127.0.0.1:6081/vnc.html >/dev/null"]
+      interval: 15s
+      timeout: 5s
+      start_period: 15s
+      retries: 3
+
+volumes:
+  sparkpilot-data:
+  go-mod:
+  go-build:
+  login-state:

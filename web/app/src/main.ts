@@ -1,0 +1,17 @@
+import { createApp } from 'vue'
+import { createPinia } from 'pinia'
+import App from './app/App.vue'
+import { router } from './app/router'
+import './shared/styles/tokens.css'
+import './shared/styles/base.css'
+import './shared/styles/layout.css'
+import './shared/styles/records.css'
+import 'element-plus/theme-chalk/base.css'
+import 'element-plus/theme-chalk/el-overlay.css'
+import 'element-plus/theme-chalk/el-icon.css'
+import 'element-plus/theme-chalk/el-button.css'
+import 'element-plus/theme-chalk/el-message.css'
+import 'element-plus/theme-chalk/el-message-box.css'
+import './shared/styles/theme.css'
+const app = createApp(App)
+app.use(createPinia()).use(router).mount('#app')

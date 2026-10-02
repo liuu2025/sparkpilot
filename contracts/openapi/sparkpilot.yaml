@@ -1,0 +1,1771 @@
+openapi: 3.1.0
+info:
+  title: Sparkpilot local API
+  version: 0.1.0
+  description: Sparkpilot 正式前端与 Go 后端之间的接口契约。所有业务接口均需平台会话 Cookie。
+servers:
+  - url: http://127.0.0.1:6010
+security:
+  - platformSession: []
+paths:
+  /api/v1/auth/me:
+    get:
+      summary: 当前平台账号
+      responses:
+        '200':
+          description: 当前用户
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/User' }
+        '401': { $ref: '#/components/responses/Error' }
+  /api/v1/auth/logout:
+    post:
+      summary: 退出平台账号
+      responses:
+        '204': { description: 已退出 }
+  /api/v1/auth/wechat/attempts:
+    post:
+      security: []
+      summary: 申请微信公众号验证码登录、注册或账号注销验证
+      description: login 无需已有会话；cancel_account 必须携带当前会话。后端使用 HttpOnly Cookie 绑定浏览器验证流程；同一浏览器在验证码有效期内重复申请时复用原验证请求。通信密钥仅由后端使用。
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [ purpose ]
+              properties:
+                purpose: { type: string, enum: [ login, cancel_account ] }
+      responses:
+        '201':
+          description: 已创建或恢复当前浏览器尚未过期的验证请求，并设置浏览器验证流程 Cookie
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/WechatVerificationAttempt' }
+        '401': { $ref: '#/components/responses/Error' }
+        '502': { $ref: '#/components/responses/Error' }
+        '503': { $ref: '#/components/responses/Error' }
+  /api/v1/auth/wechat/attempts/{id}:
+    get:
+      security: []
+      summary: 轮询微信公众号验证码状态并完成登录、注册或注销
+      description: 必须携带创建验证请求时的浏览器验证流程 Cookie；cancel_account 还必须继续携带当前平台会话。响应不返回 openid。
+      parameters:
+        - $ref: '#/components/parameters/ID'
+      responses:
+        '200':
+          description: 当前状态；verified 时设置 HttpOnly 会话 Cookie，cancelled 时删除 Cookie。
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/WechatVerificationAttempt' }
+        '403': { $ref: '#/components/responses/Error' }
+        '404': { $ref: '#/components/responses/Error' }
+        '409': { $ref: '#/components/responses/Error' }
+        '502': { $ref: '#/components/responses/Error' }
+  /api/v1/douyin/login-sessions/current:
+    get:
+      summary: 恢复当前平台账号尚未完成的抖音登录会话
+      responses:
+        '200':
+          description: 当前会话；没有活动会话时为 null
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [ session ]
+                properties:
+                  session:
+                    oneOf:
+                      - { $ref: '#/components/schemas/LoginSession' }
+                      - { type: 'null' }
+  /api/v1/auth/wechat/code-login:
+    post:
+      security: []
+      summary: 核销公众号提供的通行码并完成登录或注册
+      description: 用户先在微信公众号回复“验证码”取得6位一次性通行码，再由Sparkpilot后端携带通信密钥向中枢核销；响应不返回openid和内部平台编号。
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [ code ]
+              additionalProperties: false
+              properties:
+                code: { type: string, pattern: '^[0-9]{6}$' }
+      responses:
+        '200':
+          description: 核销成功并设置HttpOnly会话Cookie
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [ user, registered ]
+                properties:
+                  user: { $ref: '#/components/schemas/User' }
+                  registered: { type: boolean }
+        '400': { $ref: '#/components/responses/Error' }
+        '401': { $ref: '#/components/responses/Error' }
+        '403': { $ref: '#/components/responses/Error' }
+        '502': { $ref: '#/components/responses/Error' }
+        '503': { $ref: '#/components/responses/Error' }
+  /api/v1/auth/recovery-sessions:
+    post:
+      security: []
+      summary: 使用服务器生成的单次令牌恢复管理员会话
+      description: 令牌默认10分钟过期且只能成功兑换一次；该接口不创建或提升管理员账号。
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [ token ]
+              properties:
+                token: { type: string }
+      responses:
+        '200':
+          description: 恢复成功并设置 HttpOnly Cookie
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [ user, access_token ]
+                properties:
+                  user: { $ref: '#/components/schemas/User' }
+                  access_token: { type: string }
+        '401': { $ref: '#/components/responses/Error' }
+  /api/v1/auth/recovery:
+    get:
+      security: []
+      summary: 兑换服务器命令生成的管理员恢复链接
+      description: 成功后设置 HttpOnly Cookie，并跳转至配置的前端地址。恢复链接只能使用一次。
+      parameters:
+        - name: token
+          in: query
+          required: true
+          schema: { type: string }
+      responses:
+        '303': { description: 恢复成功，跳转至前端 }
+        '401': { $ref: '#/components/responses/Error' }
+  /api/v1/douyin/accounts:
+    get:
+      summary: 当前平台账号管理的抖音号
+      responses:
+        '200':
+          description: 抖音号列表
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [ accounts, account_limit, remaining_slots ]
+                properties:
+                  accounts:
+                    type: array
+                    items: { $ref: '#/components/schemas/DouyinAccount' }
+                  account_limit:
+                    type: [ integer, 'null' ]
+                    description: 普通账号为2；管理员为null，表示不限制。
+                  remaining_slots:
+                    type: [ integer, 'null' ]
+  /api/v1/douyin/accounts/{uid}:
+    delete:
+      summary: 解绑当前平台账号管理的抖音号
+      description: 采用软删除。历史运行记录永久保留，但普通用户在重新绑定该UID前不能继续查看。
+      parameters:
+        - $ref: '#/components/parameters/UID'
+      responses:
+        '204': { description: 已解绑并释放普通账号的一个管理名额 }
+        '404': { $ref: '#/components/responses/Error' }
+  /api/v1/douyin/accounts/{uid}/automatic-sending:
+    put:
+      summary: 设置单个抖音号的自动发送开关
+      parameters:
+        - $ref: '#/components/parameters/UID'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [ enabled ]
+              properties:
+                enabled: { type: boolean }
+      responses:
+        '200':
+          description: 更新后的账号
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/DouyinAccount' }
+        '404': { $ref: '#/components/responses/Error' }
+        '409': { $ref: '#/components/responses/Error' }
+  /api/v1/douyin/accounts/{uid}/credential-check:
+    post:
+      summary: 异步检测已保存登录凭证的有效性
+      parameters:
+        - $ref: '#/components/parameters/UID'
+      responses:
+        '202':
+          description: 检测已开始；通过账号列表轮询最终状态
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/CredentialState' }
+        '404': { $ref: '#/components/responses/Error' }
+        '409': { $ref: '#/components/responses/Error' }
+  /api/v1/douyin/accounts/{uid}/automation-settings:
+    get:
+      summary: 读取单个抖音号的自动发送设置
+      parameters:
+        - $ref: '#/components/parameters/UID'
+      responses:
+        '200':
+          description: 自动发送设置
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/AutomationSettings' }
+        '404': { $ref: '#/components/responses/Error' }
+    put:
+      summary: 保存单个抖音号的消息和每日发送时间
+      parameters:
+        - $ref: '#/components/parameters/UID'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [ message_text, include_real_time, schedule_times ]
+              properties:
+                message_text: { type: string }
+                include_real_time: { type: boolean }
+                message_time_format:
+                  type: string
+                  enum: [ none, full, compact ]
+                  description: 消息末尾时间格式；省略时按 include_real_time 兼容旧客户端
+                schedule_times:
+                  type: array
+                  maxItems: 2
+                  items: { type: string, pattern: '^([01]\d|2[0-3]):[0-5]\d$' }
+      responses:
+        '200':
+          description: 保存后的自动发送设置
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/AutomationSettings' }
+        '400': { $ref: '#/components/responses/Error' }
+        '404': { $ref: '#/components/responses/Error' }
+  /api/v1/douyin/login-sessions:
+    post:
+      summary: 创建抖音登录会话
+      responses:
+        '201':
+          description: 登录会话
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/LoginSession' }
+        '409': { $ref: '#/components/responses/Error' }
+        '429': { $ref: '#/components/responses/Error' }
+  /api/v1/douyin/login-sessions/{id}:
+    get:
+      summary: 查询抖音登录状态
+      parameters:
+        - $ref: '#/components/parameters/ID'
+      responses:
+        '200':
+          description: 登录会话
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/LoginSession' }
+        '404': { $ref: '#/components/responses/Error' }
+  /api/v1/douyin/login-sessions/{id}/actions:
+    post:
+      summary: 提交登录验证操作
+      parameters:
+        - $ref: '#/components/parameters/ID'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [ kind ]
+              properties:
+                kind: { type: string, enum: [ choose_sms, submit_sms, resend_sms, cancel ] }
+                code: { type: string, pattern: '^\d{4,8}$' }
+      responses:
+        '202': { description: 操作已接受 }
+        '409': { $ref: '#/components/responses/Error' }
+  /api/v1/douyin/login-sessions/{id}/qr:
+    get:
+      summary: 当前登录二维码
+      parameters:
+        - $ref: '#/components/parameters/ID'
+      responses:
+        '200':
+          description: PNG 二维码
+          content:
+            image/png: { schema: { type: string, contentEncoding: binary } }
+        '409': { $ref: '#/components/responses/Error' }
+  /api/v1/douyin/login-sessions/{id}/qr-link:
+    get:
+      summary: 当前二维码对应的抖音App唤起链接
+      parameters:
+        - $ref: '#/components/parameters/ID'
+      responses:
+        '200':
+          description: 二维码链接
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  qr_link: { type: string, format: uri }
+                  qr_version: { type: string }
+                  can_launch_app: { type: boolean, description: 当前二维码是否能生成受信的抖音App唤起链接 }
+                  app_launch_url: { type: string, description: 优先使用的抖音App URL Scheme }
+                  app_launch_fallback_url: { type: string, description: 部分设备使用的兼容URL Scheme }
+  /api/v1/automation/dry-runs:
+    post:
+      summary: 创建不会输入或发送消息的置顶会话只读检查
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [ douyin_uid ]
+              properties:
+                douyin_uid: { type: string }
+      responses:
+        '201':
+          description: 只读运行
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/AutomationRun' }
+        '404': { $ref: '#/components/responses/Error' }
+        '409': { $ref: '#/components/responses/Error' }
+  /api/v1/automation/status:
+    get:
+      summary: 查询真实发送器是否已启用
+      responses:
+        '200':
+          description: 发送器状态
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [ real_sending_enabled ]
+                properties:
+                  real_sending_enabled: { type: boolean }
+  /api/v1/automation/usage:
+    get:
+      summary: 查询指定抖音号当天的发送与手动测试用量
+      parameters:
+        - in: query
+          name: douyin_uid
+          required: true
+          schema: { type: string }
+      responses:
+        '200':
+          description: 今日用量；只读检查不占用其中任何额度
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/DailyAutomationUsage' }
+        '400': { $ref: '#/components/responses/Error' }
+        '404': { $ref: '#/components/responses/Error' }
+  /api/v1/admin/automation/real-sending:
+    put:
+      summary: 管理员启用或关闭运行时真实发送总开关
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [ enabled ]
+              properties:
+                enabled: { type: boolean }
+      responses:
+        '200':
+          description: 更新后的开关状态
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [ real_sending_enabled ]
+                properties:
+                  real_sending_enabled: { type: boolean }
+        '403': { $ref: '#/components/responses/Error' }
+  /api/v1/automation/test-runs:
+    post:
+      summary: 创建立即参与统一队列的测试发送任务
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [ douyin_uid ]
+              properties:
+                douyin_uid: { type: string }
+      responses:
+        '201':
+          description: 已进入队列
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ExecutionJob' }
+        '404': { $ref: '#/components/responses/Error' }
+        '409': { $ref: '#/components/responses/Error' }
+  /api/v1/automation/jobs/{id}:
+    get:
+      summary: 查询属于当前平台账号的队列任务
+      parameters:
+        - $ref: '#/components/parameters/ID'
+      responses:
+        '200':
+          description: 队列任务状态
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ExecutionJob' }
+        '404': { $ref: '#/components/responses/Error' }
+  /api/v1/automation/jobs:
+    get:
+      summary: 分页查询当前平台账号的队列任务
+      description: 默认按 created_at、id 倒序。队列位置是全局单工作器中的真实位置，但不会披露其他平台账号的信息。
+      parameters:
+        - { name: douyin_uid, in: query, schema: { type: string } }
+        - { name: status, in: query, schema: { type: string, enum: [ queued, running, completed, cancelled ] } }
+        - { name: source, in: query, schema: { type: string, enum: [ scheduled, test ] } }
+        - { name: limit, in: query, schema: { type: integer, minimum: 1, maximum: 100, default: 20 } }
+        - { name: offset, in: query, schema: { type: integer, minimum: 0, default: 0 } }
+      responses:
+        '200':
+          description: 当前平台账号拥有的任务
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [ jobs, total ]
+                properties:
+                  jobs: { type: array, items: { $ref: '#/components/schemas/ExecutionJob' } }
+                  total: { type: integer }
+        '400': { $ref: '#/components/responses/Error' }
+  /api/v1/automation/schedule-preview:
+    get:
+      summary: 预览当前平台账号下各抖音号的未来两次固定发送时间
+      description: 结果根据当前设置即时计算，不会创建队列任务。时间以 UTC RFC 3339 传输，按 timezone 展示。
+      responses:
+        '200':
+          description: 已配置固定时间的抖音号计划
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [ schedules ]
+                properties:
+                  schedules:
+                    type: array
+                    items: { $ref: '#/components/schemas/SchedulePreview' }
+  /api/v1/admin/test-usage/reset:
+    post:
+      summary: 管理员重置指定平台账号下单个抖音号的每日测试次数
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [ platform_account, douyin_uid ]
+              properties:
+                platform_account: { type: string }
+                douyin_uid: { type: string }
+                local_date: { type: string, format: date, description: 省略时使用 Asia/Shanghai 当天 }
+      responses:
+        '204': { description: 已重置并写入管理员审计日志 }
+        '403': { $ref: '#/components/responses/Error' }
+        '404': { $ref: '#/components/responses/Error' }
+  /api/v1/subscription:
+    get:
+      summary: 当前平台账号的套餐状态
+      responses:
+        '200':
+          description: 管理员返回无限权益；普通账号返回当前和已排队的套餐期限。
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/SubscriptionStatus' }
+  /api/v1/subscription/offers:
+    get:
+      summary: 当前平台账号可以领取的套餐活动
+      responses:
+        '200':
+          description: 包含已经领取过的活动，前端根据claimed禁用重复领取。
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [ offers ]
+                properties:
+                  offers:
+                    type: array
+                    items: { $ref: '#/components/schemas/PackageOffer' }
+  /api/v1/subscription/offers/{id}/claim:
+    post:
+      summary: 当前平台账号领取一个套餐活动
+      parameters:
+        - $ref: '#/components/parameters/ID'
+      responses:
+        '201':
+          description: 新增的套餐权益；天数型从现有天数型权益最晚结束时间继续累加。
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PackageEntitlement' }
+        '404': { $ref: '#/components/responses/Error' }
+        '409': { $ref: '#/components/responses/Error' }
+  /api/v1/admin/subscription/offers:
+    post:
+      summary: 管理员创建可领取套餐活动
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/PackageOfferInput' }
+      responses:
+        '201':
+          description: 已创建
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PackageOffer' }
+        '400': { $ref: '#/components/responses/Error' }
+        '403': { $ref: '#/components/responses/Error' }
+  /api/v1/admin/subscription/grants:
+    post:
+      summary: 管理员直接向指定平台账号发放套餐
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              allOf:
+                - { $ref: '#/components/schemas/PackageValidityInput' }
+                - type: object
+                  required: [ target_account ]
+                  properties:
+                    target_account: { type: string }
+      responses:
+        '201':
+          description: 已发放
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PackageEntitlement' }
+        '400': { $ref: '#/components/responses/Error' }
+        '403': { $ref: '#/components/responses/Error' }
+  /api/v1/automation/runs/{id}:
+    get:
+      summary: 查询只读运行及目标错误截图
+      parameters:
+        - $ref: "#/components/parameters/ID"
+        - in: query
+          name: include_targets
+          required: false
+          schema:
+            type: boolean
+            default: true
+          description: 正式前端传false，再通过targets接口分页读取对象。
+      responses:
+        '200':
+          description: 运行详情；会话 ID 已脱敏
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/AutomationRun' }
+        '404': { $ref: '#/components/responses/Error' }
+  /api/v1/automation/runs:
+    get:
+      summary: 分页查询当前平台账号的全部运行记录
+      parameters:
+        - in: query
+          name: limit
+          required: false
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 100
+            default: 20
+        - in: query
+          name: offset
+          required: false
+          schema:
+            type: integer
+            minimum: 0
+            default: 0
+        - in: query
+          name: query
+          required: false
+          schema:
+            type: string
+            maxLength: 200
+          description: 搜索运行编号、抖音昵称或抖音号，百分号和下划线作为普通文字。
+        - in: query
+          name: douyin_uid
+          required: false
+          schema:
+            type: string
+        - in: query
+          name: owner_account
+          required: false
+          schema:
+            type: string
+          description: 管理员查询时筛选历史归属账号；普通接口仍受当前注册周期与绑定权限限制。
+        - in: query
+          name: status
+          required: false
+          schema:
+            type: string
+            enum:
+              - created
+              - initializing
+              - running_fast_scan
+              - running_precise_fallback
+              - recovering
+              - completed
+              - completed_with_errors
+              - aborted
+        - in: query
+          name: source
+          required: false
+          schema:
+            type: string
+            enum:
+              - scheduled
+              - test
+              - dry_run
+        - in: query
+          name: created_from
+          required: false
+          schema:
+            type: string
+            format: date-time
+          description: 创建时间起点（包含），前端使用北京时间计算边界。
+        - in: query
+          name: created_to
+          required: false
+          schema:
+            type: string
+            format: date-time
+          description: 创建时间终点（不包含）。
+        - in: query
+          name: method
+          required: false
+          schema:
+            type: string
+            enum:
+              - fast_scan
+              - precise_fallback
+          description: 包含至少一个采用该最终路径的目标。
+        - in: query
+          name: has_failures
+          required: false
+          schema:
+            type: boolean
+          description: 包括明确失败、结果未知或中止的运行。
+      responses:
+        '200':
+          description: 运行记录列表
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [ runs, total ]
+                properties:
+                  runs: { type: array, items: { $ref: '#/components/schemas/AutomationRun' } }
+                  total: { type: integer }
+      description: 后端分页并按created_at及id倒序稳定排序；列表不携带targets和errors明细，统计字段覆盖整轮。
+  /api/v1/admin/platform-users:
+    get:
+      summary: 管理员分页查询全部平台账号
+      parameters:
+        - { name: query, in: query, schema: { type: string } }
+        - { name: role, in: query, schema: { type: string, enum: [ admin, user ] } }
+        - { name: status, in: query, schema: { type: string, enum: [ active, disabled, cancelled ] } }
+        - { name: limit, in: query, schema: { type: integer, minimum: 1, maximum: 100, default: 20 } }
+        - { name: offset, in: query, schema: { type: integer, minimum: 0, default: 0 } }
+      responses:
+        '200':
+          description: 平台账号列表
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [ users, total ]
+                properties:
+                  users: { type: array, items: { $ref: '#/components/schemas/AdminPlatformUser' } }
+                  total: { type: integer }
+        '403': { $ref: '#/components/responses/Error' }
+  /api/v1/admin/platform-users/{account}/status:
+    put:
+      summary: 管理员禁用或重新启用普通平台账号
+      description: 禁用会注销会话、关闭抖音号自动发送并取消尚未开始的队列任务；已经运行的任务继续安全结束。
+      parameters:
+        - { name: account, in: path, required: true, schema: { type: string } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [ status ]
+              properties:
+                status: { type: string, enum: [ active, disabled ] }
+                reason: { type: string, maxLength: 500 }
+      responses:
+        '200': { description: 状态已更新并写入审计记录 }
+        '404': { $ref: '#/components/responses/Error' }
+        '409': { $ref: '#/components/responses/Error' }
+  /api/v1/admin/douyin/accounts:
+    get:
+      summary: 管理员分页查询全部有效抖音号绑定
+      parameters:
+        - { name: owner_account, in: query, schema: { type: string } }
+        - {
+            name: credential_status,
+            in: query,
+            schema: { type: string, enum: [ unchecked, checking, valid, invalid, mismatch, unknown ] }
+          }
+        - { name: automatic_sending_enabled, in: query, schema: { type: boolean } }
+        - { name: limit, in: query, schema: { type: integer, minimum: 1, maximum: 100, default: 20 } }
+        - { name: offset, in: query, schema: { type: integer, minimum: 0, default: 0 } }
+      responses:
+        '200':
+          description: 抖音号列表，不包含登录凭证。
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [ accounts, total ]
+                properties:
+                  accounts: { type: array, items: { $ref: '#/components/schemas/AdminDouyinAccount' } }
+                  total: { type: integer }
+        '403': { $ref: '#/components/responses/Error' }
+  /api/v1/admin/douyin/bindings:
+    get:
+      summary: 管理员分页查询抖音号全部新旧绑定周期
+      parameters:
+        - { name: owner_account, in: query, schema: { type: string } }
+        - { name: douyin_uid, in: query, schema: { type: string } }
+        - { name: limit, in: query, schema: { type: integer, minimum: 1, maximum: 100, default: 20 } }
+        - { name: offset, in: query, schema: { type: integer, minimum: 0, default: 0 } }
+      responses:
+        '200':
+          description: 包含已结束和当前绑定周期
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [ bindings, total ]
+                properties:
+                  bindings: { type: array, items: { $ref: '#/components/schemas/DouyinBinding' } }
+                  total: { type: integer }
+        '403': { $ref: '#/components/responses/Error' }
+  /api/v1/admin/automation/jobs:
+    get:
+      summary: 管理员分页查询全局发送队列
+      parameters:
+        - { name: owner_account, in: query, schema: { type: string } }
+        - { name: douyin_uid, in: query, schema: { type: string } }
+        - { name: status, in: query, schema: { type: string, enum: [ queued, running, completed, cancelled ] } }
+        - { name: source, in: query, schema: { type: string, enum: [ scheduled, test ] } }
+        - { name: created_from, in: query, schema: { type: string, format: date-time } }
+        - { name: created_to, in: query, schema: { type: string, format: date-time } }
+        - { name: limit, in: query, schema: { type: integer, minimum: 1, maximum: 100, default: 20 } }
+        - { name: offset, in: query, schema: { type: integer, minimum: 0, default: 0 } }
+      responses:
+        '200':
+          description: 全局队列任务
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [ jobs, total ]
+                properties:
+                  jobs: { type: array, items: { $ref: '#/components/schemas/ExecutionJob' } }
+                  total: { type: integer }
+  /api/v1/admin/automation/jobs/{id}:
+    get:
+      summary: 管理员查询单个队列任务
+      parameters:
+        - $ref: '#/components/parameters/ID'
+      responses:
+        '200':
+          description: 队列任务
+          content: { application/json: { schema: { $ref: '#/components/schemas/ExecutionJob' } } }
+        '404': { $ref: '#/components/responses/Error' }
+  /api/v1/admin/automation/runs:
+    get:
+      summary: 管理员分页查询全局自动化运行摘要
+      parameters:
+        - in: query
+          name: limit
+          required: false
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 100
+            default: 20
+        - in: query
+          name: offset
+          required: false
+          schema:
+            type: integer
+            minimum: 0
+            default: 0
+        - in: query
+          name: query
+          required: false
+          schema:
+            type: string
+            maxLength: 200
+          description: 搜索运行编号、抖音昵称或抖音号，百分号和下划线作为普通文字。
+        - in: query
+          name: douyin_uid
+          required: false
+          schema:
+            type: string
+        - in: query
+          name: owner_account
+          required: false
+          schema:
+            type: string
+          description: 管理员查询时筛选历史归属账号；普通接口仍受当前注册周期与绑定权限限制。
+        - in: query
+          name: status
+          required: false
+          schema:
+            type: string
+            enum:
+              - created
+              - initializing
+              - running_fast_scan
+              - running_precise_fallback
+              - recovering
+              - completed
+              - completed_with_errors
+              - aborted
+        - in: query
+          name: source
+          required: false
+          schema:
+            type: string
+            enum:
+              - scheduled
+              - test
+              - dry_run
+        - in: query
+          name: created_from
+          required: false
+          schema:
+            type: string
+            format: date-time
+          description: 创建时间起点（包含），前端使用北京时间计算边界。
+        - in: query
+          name: created_to
+          required: false
+          schema:
+            type: string
+            format: date-time
+          description: 创建时间终点（不包含）。
+        - in: query
+          name: method
+          required: false
+          schema:
+            type: string
+            enum:
+              - fast_scan
+              - precise_fallback
+          description: 包含至少一个采用该最终路径的目标。
+        - in: query
+          name: has_failures
+          required: false
+          schema:
+            type: boolean
+          description: 包括明确失败、结果未知或中止的运行。
+      responses:
+        '200':
+          description: 运行摘要；targets 返回空数组，errors 在列表中省略。
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [ runs, total ]
+                properties:
+                  runs: { type: array, items: { $ref: '#/components/schemas/AutomationRun' } }
+                  total: { type: integer }
+      description: 后端分页并按created_at及id倒序稳定排序；列表不携带targets和errors明细，统计字段覆盖整轮。
+  /api/v1/admin/automation/runs/{id}:
+    get:
+      summary: 管理员查询单次自动化运行详情
+      description: 包含目标显示名称、状态、错误和截图地址，不返回抖音内部会话ID。
+      parameters:
+        - $ref: "#/components/parameters/ID"
+        - in: query
+          name: include_targets
+          required: false
+          schema:
+            type: boolean
+            default: true
+          description: 正式前端传false，再通过targets接口分页读取对象。
+      responses:
+        '200':
+          description: 运行详情
+          content: { application/json: { schema: { $ref: '#/components/schemas/AutomationRun' } } }
+        '404': { $ref: '#/components/responses/Error' }
+  /api/v1/admin/audit-log:
+    get:
+      summary: 管理员分页查询审计记录
+      parameters:
+        - { name: actor_account, in: query, schema: { type: string } }
+        - { name: target_account, in: query, schema: { type: string } }
+        - { name: action, in: query, schema: { type: string } }
+        - { name: created_from, in: query, schema: { type: string, format: date-time } }
+        - { name: created_to, in: query, schema: { type: string, format: date-time } }
+        - { name: limit, in: query, schema: { type: integer, minimum: 1, maximum: 100, default: 20 } }
+        - { name: offset, in: query, schema: { type: integer, minimum: 0, default: 0 } }
+      responses:
+        '200':
+          description: 审计记录
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [ records, total ]
+                properties:
+                  records: { type: array, items: { $ref: '#/components/schemas/AuditRecord' } }
+                  total: { type: integer }
+  /api/v1/error-screenshots/{id}:
+    get:
+      summary: 获取属于当前平台账号的错误截图；管理员也可读取全局运行详情中的截图
+      parameters:
+        - $ref: '#/components/parameters/ID'
+      responses:
+        '200':
+          description: 错误现场 PNG 截图
+          content:
+            image/png: { schema: { type: string, contentEncoding: binary } }
+        '404': { $ref: '#/components/responses/Error' }
+  /api/v1/automation/runs/summary:
+    get:
+      summary: 统计全部匹配运行记录
+      parameters:
+        - in: query
+          name: query
+          required: false
+          schema:
+            type: string
+            maxLength: 200
+          description: 搜索运行编号、抖音昵称或抖音号，百分号和下划线作为普通文字。
+        - in: query
+          name: douyin_uid
+          required: false
+          schema:
+            type: string
+        - in: query
+          name: owner_account
+          required: false
+          schema:
+            type: string
+          description: 管理员查询时筛选历史归属账号；普通接口仍受当前注册周期与绑定权限限制。
+        - in: query
+          name: status
+          required: false
+          schema:
+            type: string
+            enum:
+              - created
+              - initializing
+              - running_fast_scan
+              - running_precise_fallback
+              - recovering
+              - completed
+              - completed_with_errors
+              - aborted
+        - in: query
+          name: source
+          required: false
+          schema:
+            type: string
+            enum:
+              - scheduled
+              - test
+              - dry_run
+        - in: query
+          name: created_from
+          required: false
+          schema:
+            type: string
+            format: date-time
+          description: 创建时间起点（包含），前端使用北京时间计算边界。
+        - in: query
+          name: created_to
+          required: false
+          schema:
+            type: string
+            format: date-time
+          description: 创建时间终点（不包含）。
+        - in: query
+          name: method
+          required: false
+          schema:
+            type: string
+            enum:
+              - fast_scan
+              - precise_fallback
+          description: 包含至少一个采用该最终路径的目标。
+        - in: query
+          name: has_failures
+          required: false
+          schema:
+            type: boolean
+          description: 包括明确失败、结果未知或中止的运行。
+      responses:
+        "200":
+          description: 成功
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RunSummary"
+        "400": &a1
+          $ref: "#/components/responses/Error"
+        "401": *a1
+        "403": *a1
+  /api/v1/automation/runs/{id}/targets:
+    get:
+      summary: 分页查询运行对象及错误截图
+      parameters:
+        - $ref: "#/components/parameters/ID"
+        - in: query
+          name: limit
+          required: false
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 100
+            default: 30
+        - in: query
+          name: offset
+          required: false
+          schema:
+            type: integer
+            minimum: 0
+            default: 0
+        - in: query
+          name: group
+          required: false
+          schema:
+            type: string
+            enum:
+              - success
+              - failed
+              - unknown
+              - pending
+              - skipped
+      responses:
+        "200":
+          description: 快照顺序的对象分页
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                  - targets
+                  - total
+                  - limit
+                  - offset
+                properties:
+                  targets:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/AutomationTarget"
+                  total: &a1
+                    type: integer
+                    minimum: 0
+                  limit: *a1
+                  offset: *a1
+        "400": &a2
+          $ref: "#/components/responses/Error"
+        "401": *a2
+        "404": *a2
+  /api/v1/admin/automation/runs/summary:
+    get:
+      summary: 统计全部匹配运行记录
+      parameters:
+        - in: query
+          name: query
+          required: false
+          schema:
+            type: string
+            maxLength: 200
+          description: 搜索运行编号、抖音昵称或抖音号，百分号和下划线作为普通文字。
+        - in: query
+          name: douyin_uid
+          required: false
+          schema:
+            type: string
+        - in: query
+          name: owner_account
+          required: false
+          schema:
+            type: string
+          description: 管理员查询时筛选历史归属账号；普通接口仍受当前注册周期与绑定权限限制。
+        - in: query
+          name: status
+          required: false
+          schema:
+            type: string
+            enum:
+              - created
+              - initializing
+              - running_fast_scan
+              - running_precise_fallback
+              - recovering
+              - completed
+              - completed_with_errors
+              - aborted
+        - in: query
+          name: source
+          required: false
+          schema:
+            type: string
+            enum:
+              - scheduled
+              - test
+              - dry_run
+        - in: query
+          name: created_from
+          required: false
+          schema:
+            type: string
+            format: date-time
+          description: 创建时间起点（包含），前端使用北京时间计算边界。
+        - in: query
+          name: created_to
+          required: false
+          schema:
+            type: string
+            format: date-time
+          description: 创建时间终点（不包含）。
+        - in: query
+          name: method
+          required: false
+          schema:
+            type: string
+            enum:
+              - fast_scan
+              - precise_fallback
+          description: 包含至少一个采用该最终路径的目标。
+        - in: query
+          name: has_failures
+          required: false
+          schema:
+            type: boolean
+          description: 包括明确失败、结果未知或中止的运行。
+      responses:
+        "200":
+          description: 成功
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RunSummary"
+        "400": &a1
+          $ref: "#/components/responses/Error"
+        "401": *a1
+        "403": *a1
+  /api/v1/admin/automation/runs/{id}/targets:
+    get:
+      summary: 分页查询运行对象及错误截图
+      parameters:
+        - $ref: "#/components/parameters/ID"
+        - in: query
+          name: limit
+          required: false
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 100
+            default: 30
+        - in: query
+          name: offset
+          required: false
+          schema:
+            type: integer
+            minimum: 0
+            default: 0
+        - in: query
+          name: group
+          required: false
+          schema:
+            type: string
+            enum:
+              - success
+              - failed
+              - unknown
+              - pending
+              - skipped
+      responses:
+        "200":
+          description: 快照顺序的对象分页
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                  - targets
+                  - total
+                  - limit
+                  - offset
+                properties:
+                  targets:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/AutomationTarget"
+                  total: &a1
+                    type: integer
+                    minimum: 0
+                  limit: *a1
+                  offset: *a1
+        "400": &a2
+          $ref: "#/components/responses/Error"
+        "401": *a2
+        "404": *a2
+  /api/v1/admin/douyin/accounts/{uid}:
+    get:
+      summary: 管理员查看当前抖音号与归属
+      parameters:
+        - $ref: "#/components/parameters/UID"
+      responses:
+        "200":
+          description: 成功
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AdminDouyinAccount"
+        "400": &a1
+          $ref: "#/components/responses/Error"
+        "401": *a1
+        "403": *a1
+  /api/v1/admin/douyin/accounts/{uid}/automation-settings:
+    get:
+      summary: 管理员读取任意当前绑定抖音号设置
+      parameters:
+        - $ref: "#/components/parameters/UID"
+      responses:
+        "200":
+          description: 自动发送设置
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AutomationSettings"
+        "404":
+          $ref: "#/components/responses/Error"
+    put:
+      summary: 管理员协助修改设置，保持归属并原子记录审计
+      parameters:
+        - $ref: "#/components/parameters/UID"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+                - message_text
+                - include_real_time
+                - schedule_times
+              properties:
+                message_text:
+                  type: string
+                include_real_time:
+                  type: boolean
+                message_time_format:
+                  type: string
+                  enum: [ none, full, compact ]
+                  description: 消息末尾时间格式；省略时按 include_real_time 兼容旧客户端
+                schedule_times:
+                  type: array
+                  maxItems: 2
+                  items:
+                    type: string
+                    pattern: ^([01]\d|2[0-3]):[0-5]\d$
+      responses:
+        "200":
+          description: 保存后的自动发送设置
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AutomationSettings"
+        "400":
+          $ref: "#/components/responses/Error"
+        "404":
+          $ref: "#/components/responses/Error"
+  /api/v1/admin/douyin/accounts/{uid}/automatic-sending:
+    put:
+      summary: 管理员协助修改自动发送开关，保持归属并记录审计
+      parameters:
+        - $ref: "#/components/parameters/UID"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+                - enabled
+              properties:
+                enabled:
+                  type: boolean
+      responses:
+        "200":
+          description: 更新后的账号
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/DouyinAccount"
+        "404":
+          $ref: "#/components/responses/Error"
+        "409":
+          $ref: "#/components/responses/Error"
+components:
+  securitySchemes:
+    platformSession:
+      type: apiKey
+      in: cookie
+      name: sparkpilot_session
+  parameters:
+    ID:
+      name: id
+      in: path
+      required: true
+      schema: { type: string }
+    UID:
+      name: uid
+      in: path
+      required: true
+      schema: { type: string }
+  responses:
+    Error:
+      description: 错误
+      content:
+        application/json:
+          schema:
+            type: object
+            required: [ error ]
+            properties:
+              code: { type: string }
+              error: { type: string }
+  schemas:
+    User:
+      type: object
+      required: [ id, role, status, lifecycle_no ]
+      properties:
+        id: { type: string }
+        role: { type: string, enum: [ admin, user ] }
+        status: { type: string, enum: [ active, disabled, cancelled ] }
+        lifecycle_no: { type: integer, minimum: 1 }
+    AdminPlatformUser:
+      type: object
+      required: [ account, role, status, lifecycle_no, created_at, douyin_account_count ]
+      properties:
+        account: { type: string }
+        role: { type: string, enum: [ admin, user ] }
+        status: { type: string, enum: [ active, disabled, cancelled ] }
+        lifecycle_no: { type: integer, minimum: 1 }
+        created_at: { type: string, format: date-time }
+        disabled_at: { type: string, format: date-time }
+        disabled_reason: { type: string }
+        cancelled_at: { type: string, format: date-time }
+        douyin_account_count: { type: integer }
+    DouyinIdentity:
+      type: object
+      required: [ uid, douyin_id, nickname ]
+      properties:
+        uid: { type: string }
+        douyin_id: { type: string }
+        nickname: { type: string }
+    DouyinAccount:
+      type: object
+      required: [ identity, automatic_sending_enabled, credential ]
+      properties:
+        identity: { $ref: '#/components/schemas/DouyinIdentity' }
+        automatic_sending_enabled: { type: boolean }
+        credential: { $ref: '#/components/schemas/CredentialState' }
+    AdminDouyinAccount:
+      type: object
+      required: [ identity, owner_platform_account, automatic_sending_enabled, credential, management_order, created_at ]
+      properties:
+        identity: { $ref: '#/components/schemas/DouyinIdentity' }
+        owner_platform_account: { type: string }
+        automatic_sending_enabled: { type: boolean }
+        credential: { $ref: '#/components/schemas/CredentialState' }
+        management_order: { type: integer }
+        created_at: { type: string, format: date-time }
+    DouyinBinding:
+      type: object
+      required: [ id, identity, owner_platform_account, owner_lifecycle_no, started_at, current ]
+      properties:
+        id: { type: integer, format: int64 }
+        identity: { $ref: '#/components/schemas/DouyinIdentity' }
+        owner_platform_account: { type: string }
+        owner_lifecycle_no: { type: integer, minimum: 1 }
+        started_at: { type: string, format: date-time }
+        ended_at: { type: string, format: date-time }
+        end_reason: { type: string, enum: [ user_unbound, ownership_transferred, platform_account_cancelled, historical_migration ] }
+        current: { type: boolean }
+    WechatVerificationAttempt:
+      type: object
+      required: [ id, purpose, status, expires_at, poll_after_ms ]
+      properties:
+        id: { type: string }
+        purpose: { type: string, enum: [ login, cancel_account ] }
+        code: { type: string, pattern: '^\d{6}$', description: pending 时返回；完成后清空 }
+        status: { type: string, enum: [ pending, verified, expired, cancelled ] }
+        expires_at: { type: string, format: date-time }
+        poll_after_ms: { type: integer, const: 1500 }
+        user: { $ref: '#/components/schemas/User' }
+        registered: { type: boolean, description: 新账号或注销后重新注册时为 true }
+        message: { type: string }
+    CredentialState:
+      type: object
+      required: [ status ]
+      properties:
+        status: { type: string, enum: [ unchecked, checking, valid, invalid, mismatch, unknown ] }
+        checked_at: { type: string, format: date-time }
+        last_valid_at: { type: string, format: date-time }
+        message: { type: string }
+        screenshot_url: { type: string }
+    AutomationSettings:
+      type: object
+      required: [ douyin_uid, message_text, include_real_time, message_time_format, schedule_times, timezone, updated_at ]
+      properties:
+        douyin_uid: { type: string }
+        message_text: { type: string }
+        include_real_time: { type: boolean }
+        message_time_format: { type: string, enum: [ none, full, compact ] }
+        schedule_times:
+          type: array
+          maxItems: 2
+          items: { type: string, pattern: '^([01]\d|2[0-3]):[0-5]\d$' }
+        timezone: { type: string, const: Asia/Shanghai }
+        updated_at: { type: string, format: date-time }
+    ErrorRecord:
+      type: object
+      required: [ code, phase, message, occurred_at ]
+      properties:
+        code: { type: string }
+        phase: { type: string }
+        message: { type: string }
+        retryable: { type: boolean }
+        occurred_at: { type: string, format: date-time }
+        screenshot_url: { type: string }
+        details: { type: object, additionalProperties: true }
+    LoginSession:
+      type: object
+      required: [ id, status, created_at, updated_at ]
+      properties:
+        id: { type: string }
+        status: { type: string }
+        identity: { $ref: '#/components/schemas/DouyinIdentity' }
+        qr_version: { type: string }
+        message: { type: string }
+        error: { $ref: '#/components/schemas/ErrorRecord' }
+        remote_url: { type: string, format: uri }
+        created_at: { type: string, format: date-time }
+        updated_at: { type: string, format: date-time }
+        expires_at: { type: string, format: date-time, description: 登录页面可操作后开始计算的五分钟截止时间 }
+    AutomationTargetTiming:
+      type: object
+      properties:
+        first_attempt_at: { type: string, format: date-time }
+        locate_elapsed_ms: { type: integer, format: int64, minimum: 0 }
+        verify_elapsed_ms: { type: integer, format: int64, minimum: 0 }
+        send_elapsed_ms: { type: integer, format: int64, minimum: 0 }
+        total_elapsed_ms: { type: integer, format: int64, minimum: 0 }
+    AutomationRunTiming:
+      type: object
+      properties:
+        browser_launch_elapsed_ms: { type: integer, format: int64, minimum: 0 }
+        page_ready_elapsed_ms: { type: integer, format: int64, minimum: 0, description: 从打开聊天网址到页面稳定就绪 }
+        initialization_elapsed_ms: { type: integer, format: int64, minimum: 0 }
+        snapshot_elapsed_ms: { type: integer, format: int64, minimum: 0 }
+        processing_elapsed_ms: { type: integer, format: int64, minimum: 0, description: 待发列表冻结后到目标处理结束 }
+        processing_timeout_ms: { type: integer, format: int64, minimum: 0, description: 普通套餐发送任务才返回；无限额度任务省略 }
+        total_elapsed_ms: { type: integer, format: int64, minimum: 0 }
+    AutomationTarget:
+      type: object
+      description: 面向前端的会话执行结果；内部会话标识不会通过 API 返回。
+      required: [ conversation_type, status, fast_scan_seen, locate_attempts, send_attempts, updated_at, timing ]
+      properties:
+        conversation_type: { type: integer }
+        display_name: { type: string, description: 抖音官方聊天列表当前显示的好友备注、昵称或群聊名称 }
+        locate_method: { type: string, enum: [ fast_scan, precise_fallback ] }
+        snapshot_index: { type: integer }
+        status: { type: string }
+        fast_scan_seen: { type: boolean }
+        locate_attempts: { type: integer }
+        send_attempts: { type: integer }
+        attempted_at: { type: string, format: date-time }
+        sent_at: { type: string, format: date-time }
+        failed_at: { type: string, format: date-time }
+        updated_at: { type: string, format: date-time }
+        timing: { $ref: '#/components/schemas/AutomationTargetTiming' }
+        errors:
+          type: array
+          items: { $ref: '#/components/schemas/ErrorRecord' }
+    AutomationRun:
+      type: object
+      required:
+        - id
+        - mode
+        - source
+        - status
+        - created_at
+        - snapshot_target_count
+        - selected_target_count
+        - skipped_daily_limit_count
+        - daily_targets_used_before
+        - daily_targets_used_after
+        - verified_count
+        - failed_count
+        - unknown_count
+        - pending_count
+        - timing
+        - targets
+        - method_counts
+      properties:
+        id: { type: string }
+        display_id: { type: string }
+        account_nickname: { type: string }
+        owner_platform_account: { type: string, description: 仅管理员全局接口返回 }
+        binding_id: { type: integer, format: int64, description: 仅管理员接口返回，用于区分同一抖音号的新旧绑定周期 }
+        owner_lifecycle_no: { type: integer, minimum: 1, description: 仅管理员接口返回 }
+        douyin_uid: { type: string, description: 仅管理员全局接口返回 }
+        mode: { type: string, enum: [ dry_run, send ] }
+        source: { type: string, enum: [ dry_run, scheduled, test ] }
+        status: { type: string }
+        created_at: { type: string, format: date-time }
+        started_at: { type: string, format: date-time }
+        finished_at: { type: string, format: date-time }
+        snapshot_target_count: { type: integer }
+        selected_target_count: { type: integer, description: 本轮从完整快照中冻结并占用额度的目标数 }
+        skipped_daily_limit_count: { type: integer, description: 因普通账号每日30个目标额度而未选中的数量 }
+        daily_target_limit: { type: integer, description: 普通账号为30；管理员省略 }
+        daily_targets_used_before: { type: integer }
+        daily_targets_used_after: { type: integer }
+        limit_message: { type: string }
+        verified_count: { type: integer }
+        failed_count: { type: integer }
+        unknown_count: { type: integer }
+        pending_count: { type: integer }
+        ignored_added_pinned_count: { type: integer }
+        global_recovery_attempts: { type: integer }
+        worker_restart_attempts: { type: integer, description: 独立自动化子进程在发送前安全重启的次数 }
+        current_phase: { type: string }
+        current_target_index: { type: integer, description: 当前目标在完整快照中的索引，不是会话身份 }
+        last_progress_at: { type: string, format: date-time }
+        timing: { $ref: '#/components/schemas/AutomationRunTiming' }
+        errors:
+          type: array
+          items: { $ref: '#/components/schemas/ErrorRecord' }
+        targets:
+          type: array
+          items: { $ref: '#/components/schemas/AutomationTarget' }
+        method_counts:
+          $ref: "#/components/schemas/RunMethodCounts"
+        account_douyin_id:
+          type: string
+          description: 用于展示的抖音号，不是内部UID。昵称及抖音号为账号当前显示属性。
+        owner_state:
+          type: string
+          enum:
+            - active
+            - disabled
+            - cancelled
+          description: 仅管理员；历史注册周期已注销时返回cancelled，即使同openid后来重新注册。
+    ExecutionJob:
+      type: object
+      required: [ id, douyin_uid, account_nickname, source, ready_at, status, created_at ]
+      properties:
+        id: { type: integer, format: int64 }
+        owner_platform_account: { type: string, description: 管理员全局接口返回 }
+        douyin_uid: { type: string }
+        account_nickname: { type: string }
+        source: { type: string, enum: [ scheduled, test ] }
+        ready_at: { type: string, format: date-time, description: UTC RFC 3339 }
+        scheduled_for: { type: string, format: date-time, description: 固定时间任务的原计划时间；测试任务省略 }
+        status: { type: string, enum: [ queued, running, completed, cancelled ] }
+        created_at: { type: string, format: date-time }
+        started_at: { type: string, format: date-time }
+        finished_at: { type: string, format: date-time }
+        heartbeat_at: { type: string, format: date-time, description: 工作器处理运行中任务时持久化的最近心跳 }
+        run_id: { type: string }
+        run_status: { type: string, description: 任务关联运行的当前状态；运行开始后即可返回 }
+        run_phase: { type: string, description: 任务关联运行的当前阶段；运行开始后随检查点更新 }
+        failure: { type: string }
+        queue_position: { type: integer, minimum: 1, description: 仅 queued 任务返回；全局位置但不披露其他用户信息 }
+    AuditRecord:
+      type: object
+      required: [ id, actor_platform_account, action, created_at ]
+      properties:
+        id: { type: integer, format: int64 }
+        actor_platform_account: { type: string }
+        action: { type: string }
+        target_platform_account: { type: string }
+        douyin_uid: { type: string }
+        douyin_nickname: { type: string }
+        details: { type: object, additionalProperties: true }
+        created_at: { type: string, format: date-time }
+    SchedulePreview:
+      type: object
+      required:
+        [
+          douyin_uid,
+          account_nickname,
+          automatic_sending_enabled,
+          real_sending_enabled,
+          timezone,
+          schedule_times,
+          next_occurrences
+        ]
+      properties:
+        douyin_uid: { type: string }
+        account_nickname: { type: string }
+        automatic_sending_enabled: { type: boolean }
+        real_sending_enabled: { type: boolean }
+        timezone: { type: string }
+        schedule_times:
+          type: array
+          minItems: 1
+          maxItems: 2
+          items: { type: string, pattern: '^([01]\d|2[0-3]):[0-5]\d$' }
+        next_occurrences:
+          type: array
+          maxItems: 2
+          items: { type: string, format: date-time, description: UTC RFC 3339 }
+    DailyUsageMetric:
+      type: object
+      required: [ used, unlimited ]
+      properties:
+        used: { type: integer, minimum: 0 }
+        limit: { type: integer, minimum: 0, description: 不限时省略 }
+        remaining: { type: integer, minimum: 0, description: 不限时省略 }
+        unlimited: { type: boolean }
+    DailyAutomationUsage:
+      type: object
+      required: [ local_date, daily_targets, scheduled_runs, test_runs ]
+      properties:
+        local_date: { type: string, format: date }
+        daily_targets:
+          allOf:
+            - { $ref: '#/components/schemas/DailyUsageMetric' }
+          description: 定时发送与测试发送共同消耗；按本轮选中目标数计数，失败不返还
+        scheduled_runs:
+          allOf:
+            - { $ref: '#/components/schemas/DailyUsageMetric' }
+          description: 每个抖音号每天最多两轮；修改发送时间不会增加次数
+        test_runs:
+          allOf:
+            - { $ref: '#/components/schemas/DailyUsageMetric' }
+          description: 普通账号每个抖音号每天最多两次，管理员不限；加入队列即计数
+    PackageValidityInput:
+      type: object
+      required: [ validity_type ]
+      properties:
+        validity_type: { type: string, enum: [ duration, fixed_date ] }
+        duration_days: { type: integer, enum: [ 7, 30, 90 ], description: validity_type=duration时必填 }
+        fixed_expires_at: { type: string, format: date-time, description: validity_type=fixed_date时必填 }
+    PackageOfferInput:
+      allOf:
+        - { $ref: '#/components/schemas/PackageValidityInput' }
+        - type: object
+          required: [ name, claim_start_at, claim_end_at ]
+          properties:
+            name: { type: string }
+            claim_start_at: { type: string, format: date-time }
+            claim_end_at: { type: string, format: date-time }
+            target_account: { type: string, description: 省略时所有平台账号可领取 }
+    PackageOffer:
+      type: object
+      required: [ id, name, validity_type, claim_start_at, claim_end_at, claimed ]
+      properties:
+        id: { type: string }
+        name: { type: string }
+        validity_type: { type: string, enum: [ duration, fixed_date ] }
+        duration_days: { type: integer, enum: [ 7, 30, 90 ] }
+        fixed_expires_at: { type: string, format: date-time }
+        claim_start_at: { type: string, format: date-time }
+        claim_end_at: { type: string, format: date-time }
+        claimed: { type: boolean }
+    PackageEntitlement:
+      type: object
+      required: [ id, source, validity_type, starts_at, expires_at, currently_active ]
+      properties:
+        id: { type: integer, format: int64 }
+        source: { type: string, enum: [ offer_claim, admin_grant ] }
+        offer_id: { type: string }
+        validity_type: { type: string, enum: [ duration, fixed_date ] }
+        duration_days: { type: integer, enum: [ 7, 30, 90 ] }
+        starts_at: { type: string, format: date-time }
+        expires_at: { type: string, format: date-time }
+        currently_active: { type: boolean }
+    SubscriptionStatus:
+      type: object
+      required: [ unlimited, active, entitlements ]
+      properties:
+        unlimited: { type: boolean, description: 仅管理员为true }
+        active: { type: boolean }
+        daily_target_limit: { type: integer, const: 30, description: 管理员省略 }
+        active_until: { type: string, format: date-time }
+        entitlements:
+          type: array
+          items: { $ref: '#/components/schemas/PackageEntitlement' }
+    RunMethodCounts:
+      type: object
+      required:
+        - fast_scan
+        - precise_fallback
+        - not_started
+      properties:
+        fast_scan: &a1
+          type: integer
+          minimum: 0
+        precise_fallback: *a1
+        not_started: *a1
+      description: 按目标最终定位路径互斥计数，不包含额度未选；失败和结果未知也计入实际使用的路径。
+    RunSummary:
+      type: object
+      required:
+        - total
+        - completed
+        - with_errors
+        - active
+        - selected
+        - success
+        - failed
+        - unknown
+        - dry_verified
+        - dry_failed
+        - fast_scan
+        - precise_fallback
+      properties:
+        total: &a1
+          type: integer
+          minimum: 0
+        completed: *a1
+        with_errors: *a1
+        active: *a1
+        selected: *a1
+        success: *a1
+        failed: *a1
+        unknown: *a1
+        dry_verified: *a1
+        dry_failed: *a1
+        fast_scan: *a1
+        precise_fallback: *a1
+      description: 对全部匹配记录聚合，不受limit/offset影响；success只含真实发送，dry_verified只含只读检查；failed不含unknown。

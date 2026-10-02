@@ -1,0 +1,308 @@
+import { test, expect } from '@playwright/test'
+import { fixtures } from './fixtures'
+const paths = [
+  '/accounts',
+  '/accounts/dy-test',
+  '/accounts/add',
+  '/runs',
+  '/runs/run-test',
+  '/queue',
+  '/me',
+  '/subscription',
+  '/admin',
+  '/admin/runs',
+  '/admin/users',
+  '/admin/accounts',
+  '/admin/accounts/dy-test',
+  '/admin/bindings',
+  '/admin/audit',
+  '/admin/packages',
+]
+for (const width of [360, 390, 430, 1365]) {
+  test('all pages fit ' + width, async ({ page }) => {
+    await page.setViewportSize({ width, height: width < 768 ? 844 : 1000 })
+    await fixtures(page)
+    const errors: string[] = []
+    page.on('pageerror', (e) => errors.push(e.message))
+    for (const path of paths) {
+      await page.goto(path)
+      await expect(page.locator('h1')).toBeVisible()
+      await expect(page.locator('.state-panel .spin')).toHaveCount(0)
+      const overflow = await page.evaluate(() => ({
+        body: document.documentElement.scrollWidth,
+        view: window.innerWidth,
+      }))
+      expect(overflow.body, path).toBeLessThanOrEqual(overflow.view + 1)
+      if (path === '/runs' || path === '/runs/run-test' || path === '/accounts')
+        await page.screenshot({
+          path: 'test-results/' + width + '-' + path.replaceAll('/', '-') + '.png',
+          fullPage: width < 768,
+        })
+    }
+    expect(errors).toEqual([])
+  })
+}
+test('320px fallback, landscape, and filters', async ({ page }) => {
+  await fixtures(page)
+  for (const size of [
+    { width: 320, height: 740 },
+    { width: 844, height: 390 },
+    { width: 768, height: 1024 },
+  ]) {
+    await page.setViewportSize(size)
+    await page.goto('/admin/runs')
+    await page.getByRole('button', { name: '筛选', exact: true }).click()
+    await expect(page.getByLabel('触发方式')).toBeVisible()
+    expect(
+      await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth),
+    ).toBeLessThanOrEqual(1)
+  }
+})
+test('pagination, detail navigation and unknown result stay distinct', async ({ page }) => {
+  await fixtures(page)
+  await page.setViewportSize({ width: 390, height: 844 })
+  await page.goto('/runs')
+  await expect(page.locator('.mobile-records .record-card')).toHaveCount(20)
+  await page.getByRole('button', { name: '下一页', exact: true }).click()
+  await expect(page).toHaveURL(/page=2/)
+  await page.locator('.mobile-records .record-card').first().getByRole('link').click()
+  await expect(page.getByText('结果未知 1', { exact: false }).first()).toBeVisible()
+  await page.getByRole('button', { name: '结果未知', exact: true }).click()
+  await expect(page.locator('.target-card')).toHaveCount(1)
+  await page.getByRole('link', { name: '← 返回' }).click()
+  await expect(page).toHaveURL(/page=2/)
+})
+test('regular user cannot open admin route', async ({ page }) => {
+  await fixtures(page, false)
+  await page.goto('/admin/runs')
+  await expect(page).toHaveURL(/\/accounts$/)
+  await expect(page.getByRole('link', { name: '管理中心' })).toHaveCount(0)
+})
+test('global theme control follows system, cycles, and persists', async ({ page }) => {
+  await page.emulateMedia({ colorScheme: 'dark' })
+  await fixtures(page, false)
+  await page.goto('/accounts')
+  const root = page.locator('html')
+  const toggle = page.getByRole('button', { name: /当前外观/ })
+  await expect(root).toHaveAttribute('data-theme-preference', 'system')
+  await expect(root).toHaveAttribute('data-theme', 'dark')
+  await expect(toggle).toHaveAttribute('aria-label', /跟随系统/)
+
+  await toggle.click()
+  await expect(root).toHaveAttribute('data-theme-preference', 'light')
+  await expect(root).toHaveAttribute('data-theme', 'light')
+  await expect(root).toHaveCSS('color-scheme', 'light only')
+  await expect(page.locator('meta[name="color-scheme"]')).toHaveAttribute('content', 'only light')
+  await expect(page.getByText('已切换为浅色模式')).toBeVisible()
+
+  await toggle.click()
+  await expect(root).toHaveAttribute('data-theme-preference', 'dark')
+  await expect(root).toHaveAttribute('data-theme', 'dark')
+  await page.reload()
+  await expect(root).toHaveAttribute('data-theme-preference', 'dark')
+  await expect(root).toHaveAttribute('data-theme', 'dark')
+
+  await toggle.click()
+  await expect(root).toHaveAttribute('data-theme-preference', 'system')
+  await page.emulateMedia({ colorScheme: 'light' })
+  await expect(root).toHaveAttribute('data-theme', 'light')
+})
+test('dark theme covers settings and Element Plus confirmation', async ({ page }) => {
+  await page.addInitScript(() => localStorage.setItem('sparkpilot-theme', 'dark'))
+  await page.setViewportSize({ width: 390, height: 844 })
+  await fixtures(page, false)
+  await page.goto('/accounts/dy-test')
+  await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark')
+  await expect(page.locator('textarea')).toBeVisible()
+  const colors = await page.evaluate(() => ({
+    body: getComputedStyle(document.body).backgroundColor,
+    panel: getComputedStyle(document.querySelector('.panel')!).backgroundColor,
+    input: getComputedStyle(document.querySelector('textarea')!).backgroundColor,
+  }))
+  expect(colors.body).not.toBe('rgb(246, 248, 251)')
+  expect(colors.panel).not.toBe('rgb(255, 255, 255)')
+  expect(colors.input).not.toBe('rgb(255, 255, 255)')
+
+  await page.getByRole('button', { name: '测试发送', exact: true }).last().click()
+  const dialog = page.locator('.el-message-box')
+  await expect(dialog).toBeVisible()
+  expect(await dialog.evaluate((node) => getComputedStyle(node).backgroundColor)).toBe(
+    'rgb(37, 45, 64)',
+  )
+  await page.waitForTimeout(350)
+  await page.screenshot({ path: 'test-results/390-dark-settings-confirm.png' })
+  await page.getByRole('button', { name: '取消' }).click()
+})
+test('dark theme keeps key mobile pages readable and contained', async ({ page }) => {
+  await page.addInitScript(() => localStorage.setItem('sparkpilot-theme', 'dark'))
+  await page.setViewportSize({ width: 390, height: 844 })
+  await fixtures(page)
+  const darkPaths = ['/accounts', '/runs', '/runs/run-test', '/me', '/admin/users', '/admin/audit']
+  const errors: string[] = []
+  page.on('pageerror', (error) => errors.push(error.message))
+  for (const path of darkPaths) {
+    await page.goto(path)
+    await expect(page.locator('h1')).toBeVisible()
+    await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark')
+    const overflow = await page.evaluate(
+      () => document.documentElement.scrollWidth - window.innerWidth,
+    )
+    expect(overflow, path).toBeLessThanOrEqual(1)
+  }
+  await page.screenshot({ path: 'test-results/390-dark-admin-audit.png', fullPage: true })
+  await page.setViewportSize({ width: 1365, height: 1000 })
+  await page.goto('/admin/users')
+  await expect(page.locator('h1')).toBeVisible()
+  expect(
+    await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth),
+  ).toBeLessThanOrEqual(1)
+  await page.screenshot({ path: 'test-results/1365-dark-admin-users.png', fullPage: true })
+  expect(errors).toEqual([])
+})
+test('official support group is available from profile and subscription', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 })
+  await fixtures(page, false)
+  await page.goto('/me')
+  await page.getByRole('button', { name: '官方交流群' }).click()
+  await expect(page.getByRole('dialog', { name: 'Sparkpilot 官方交流群' })).toBeVisible()
+  await expect(page.getByText('123456789', { exact: true })).toBeVisible()
+  await expect(page.getByRole('button', { name: '放大查看官方QQ群二维码' })).toBeVisible()
+  await page.waitForTimeout(350)
+  await page.screenshot({ path: 'test-results/390-support-group.png' })
+  await page.getByRole('button', { name: '复制QQ群号' }).click()
+  await expect(page.getByRole('button', { name: '群号已复制' })).toBeVisible()
+  await page.getByRole('button', { name: '放大查看官方QQ群二维码' }).click()
+  await expect(page.getByRole('dialog', { name: '官方QQ群二维码' })).toBeVisible()
+  await expect(page.getByAltText('Sparkpilot 官方QQ群二维码原图')).toBeVisible()
+  await page.screenshot({ path: 'test-results/390-support-group-full.png' })
+  await page.keyboard.press('Escape')
+  await expect(page.getByRole('dialog', { name: '官方QQ群二维码' })).toBeHidden()
+
+  await page.goto('/subscription')
+  await page.getByRole('button', { name: '查看官方QQ群' }).click()
+  await expect(page.getByRole('dialog', { name: 'Sparkpilot 官方交流群' })).toBeVisible()
+  expect(
+    await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth),
+  ).toBeLessThanOrEqual(1)
+})
+test('mobile settings use clear quotas, wheel time selection, and separate confirmations', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 390, height: 844 })
+  await fixtures(page, false)
+  await page.goto('/accounts/dy-test')
+  await expect(page.getByText('今日用量')).toBeVisible()
+  await expect(page.getByText('7/30', { exact: true })).toBeVisible()
+  await expect(page.getByText('1/2', { exact: true })).toHaveCount(2)
+  await expect(page.getByText('当前未开启')).toBeVisible()
+  await expect(page.getByText('请记得开启自动发送')).toBeVisible()
+  await expect(page.getByText('系统不会按你设置的时间创建新的发送任务')).toBeVisible()
+
+  await expect(page.getByText('发送消息预览')).toBeVisible()
+  await expect(page.locator('.message-bubble')).toContainText(/每天问候一下\n\d{4}-\d{2}-\d{2}/)
+  await page.getByRole('button', { name: '使用续火花模板' }).click()
+  await expect(page.getByLabel('自定义消息')).toHaveValue('续火花啦🔥')
+  await page.getByRole('radio', { name: /简洁时间/ }).click()
+  await expect(page.locator('.message-bubble')).toContainText(/续火花啦🔥\n\d{1,2}月\d{1,2}日/)
+  await page.getByRole('button', { name: '恢复原内容' }).click()
+  await expect(page.getByLabel('自定义消息')).toHaveValue('每天问候一下')
+  await page.getByRole('radio', { name: /完整时间/ }).click()
+
+  await page.getByRole('radio', { name: '只读检查' }).click()
+  await expect(page.getByText('不会发送消息')).toBeVisible()
+  await page.getByRole('button', { name: '开始只读检查' }).click()
+  await expect(page.getByText('不会输入或发送任何消息')).toBeVisible()
+  await page.getByRole('button', { name: '取消' }).click()
+
+  await page.getByRole('radio', { name: '测试发送' }).click()
+  await expect(page.getByText('会真实发送消息')).toBeVisible()
+  await page.getByRole('button', { name: '测试发送', exact: true }).last().click()
+  await expect(page.getByText('发送失败也不会返还额度')).toBeVisible()
+  await page.getByRole('button', { name: '取消' }).click()
+
+  await page.getByRole('button', { name: '时间 1' }).click()
+  const dialog = page.getByRole('dialog', { name: '时间 1' })
+  await expect(dialog.getByText('24小时制 · 北京时间 · 精确到分钟')).toBeVisible()
+  await page.screenshot({ path: 'test-results/390-time-wheel.png' })
+  await dialog.getByRole('button', { name: '45', exact: true }).click()
+  await dialog.getByRole('button', { name: '确认时间' }).click()
+  await expect(page.getByRole('button', { name: '时间 1' })).toContainText('09:45')
+  await page.screenshot({ path: 'test-results/390-settings-usage.png', fullPage: true })
+})
+test('login fits small screen and keeps code flow explicit', async ({ page }) => {
+  await page.setViewportSize({ width: 360, height: 740 })
+  await page.emulateMedia({ colorScheme: 'dark' })
+  await page.route('**/api/v1/auth/me', (r) =>
+    r.fulfill({ status: 401, json: { error: '请登录' } }),
+  )
+  await page.route('**/api/v1/auth/wechat/attempts', (route) =>
+    route.fulfill({
+      status: 201,
+      json: {
+        id: 'attempt-copy-test',
+        purpose: 'login',
+        code: '203358',
+        status: 'pending',
+        expires_at: '2099-10-02T09:55:00Z',
+        poll_after_ms: 60000,
+      },
+    }),
+  )
+  await page.route('**/api/v1/auth/wechat/attempts/attempt-copy-test', (route) =>
+    route.fulfill({
+      json: {
+        id: 'attempt-copy-test',
+        purpose: 'login',
+        code: '203358',
+        status: 'pending',
+        expires_at: '2099-10-02T09:55:00Z',
+        poll_after_ms: 60000,
+      },
+    }),
+  )
+  await page.goto('/login')
+  await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark')
+  await expect(page.getByRole('button', { name: /当前外观：跟随系统/ })).toBeVisible()
+  await expect(page.getByText('请先关注公众号「睡大觉觉」')).toBeVisible()
+  await expect(page.getByAltText('微信公众号睡大觉觉二维码')).toBeVisible()
+  await expect(page.getByRole('link', { name: '查看公众号睡大觉觉二维码大图' })).toBeVisible()
+  await expect(page.getByText('在微信中搜索「睡大觉觉」并关注公众号')).toBeVisible()
+  await expect(page.getByRole('button', { name: '获取微信验证码' })).toBeVisible()
+  expect(
+    await page.locator('.login-form').evaluate((node) => getComputedStyle(node).backgroundColor),
+  ).not.toBe('rgb(255, 255, 255)')
+  expect(
+    await page
+      .getByRole('link', { name: '查看公众号睡大觉觉二维码大图' })
+      .evaluate((node) => getComputedStyle(node).backgroundColor),
+  ).toBe('rgb(255, 255, 255)')
+  expect(
+    await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth),
+  ).toBeLessThanOrEqual(1)
+  await page.screenshot({ path: 'test-results/360-login.png', fullPage: true })
+  await page.getByRole('button', { name: '获取微信验证码' }).click()
+  await expect(page.getByText('203358')).toBeVisible()
+  await page.getByRole('button', { name: '复制验证码' }).click()
+  await expect(page.getByRole('button', { name: '验证码已复制' })).toBeVisible()
+  await page.reload()
+  await expect(page.getByText('203358')).toBeVisible()
+})
+
+test('official account code can be entered without exposing a platform number', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 360, height: 740 })
+  await page.route('**/api/v1/auth/me', (route) =>
+    route.fulfill({ status: 401, json: { error: '请登录' } }),
+  )
+  await page.route('**/api/v1/auth/wechat/code-login', (route) =>
+    route.fulfill({ status: 401, json: { error: '验证码无效、已过期或已经使用' } }),
+  )
+  await page.goto('/login')
+  await page.getByRole('button', { name: '公众号获取验证码' }).click()
+  await page.getByLabel('公众号验证码').fill('123456')
+  await page.getByRole('button', { name: '验证并登录' }).click()
+  await expect(page.getByRole('alert')).toContainText('验证码无效、已过期或已经使用')
+  await expect(page.getByText('100000')).toHaveCount(0)
+  await expect(page.getByText('本机开发账号登录')).toHaveCount(0)
+})

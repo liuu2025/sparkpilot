@@ -1,0 +1,53 @@
+package application
+
+import (
+	"errors"
+	"sparkpilot/server/internal/modules/douyinaccount/domain"
+)
+
+type ManagementRepository interface {
+	AdminAccount(adminID, uid string) (domain.AdminAccount, error)
+	AdminSettings(adminID, uid string) (domain.AutomationSettings, error)
+	AdminSaveSettings(adminID string, settings domain.AutomationSettings) (domain.AutomationSettings, error)
+	AdminAutomatic(adminID, uid string, enabled bool) (domain.Account, error)
+}
+
+func (s *AccountService) manager() (ManagementRepository, error) {
+	repo, ok := s.repository.(ManagementRepository)
+	if !ok {
+		return nil, errors.New("account management unavailable")
+	}
+	return repo, nil
+}
+func (s *AccountService) AdminAccount(adminID, uid string) (domain.AdminAccount, error) {
+	r, e := s.manager()
+	if e != nil {
+		return domain.AdminAccount{}, e
+	}
+	return r.AdminAccount(adminID, uid)
+}
+func (s *AccountService) AdminSettings(adminID, uid string) (domain.AutomationSettings, error) {
+	r, e := s.manager()
+	if e != nil {
+		return domain.AutomationSettings{}, e
+	}
+	return r.AdminSettings(adminID, uid)
+}
+func (s *AccountService) AdminSaveSettings(adminID, uid, message string, include bool, messageTimeFormat string, times []string) (domain.AutomationSettings, error) {
+	settings, err := normalizeSettings(uid, message, include, messageTimeFormat, times)
+	if err != nil {
+		return domain.AutomationSettings{}, err
+	}
+	repo, err := s.manager()
+	if err != nil {
+		return domain.AutomationSettings{}, err
+	}
+	return repo.AdminSaveSettings(adminID, settings)
+}
+func (s *AccountService) AdminAutomatic(adminID, uid string, enabled bool) (domain.Account, error) {
+	r, e := s.manager()
+	if e != nil {
+		return domain.Account{}, e
+	}
+	return r.AdminAutomatic(adminID, uid, enabled)
+}

@@ -1,0 +1,133 @@
+package sqlite
+
+import (
+	"errors"
+	"sparkpilot/server/internal/modules/subscription/application"
+	"sparkpilot/server/internal/modules/subscription/domain"
+	"sparkpilot/server/internal/platform/database"
+	"testing"
+	"time"
+)
+
+func testRepository(t *testing.T) Repository {
+	t.Helper()
+	db, err := database.Open(t.TempDir() + "/app.sqlite")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { db.Close() })
+	_, err = db.Exec(`INSERT INTO platform_users(id,account,role,password_salt,password_hash) VALUES
+      ('user','100001','user','s','h'),('admin','100000','admin','s','h')`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = db.Exec(`INSERT INTO douyin_accounts(uid,owner_user_id,douyin_id,nickname,management_order,storage_state)
+	  VALUES('a','user','a','a',1,'{}'),('b','user','b','b',2,'{}'),('root','admin','root','root',1,'{}')`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return Repository{DB: db}
+}
+
+func TestDurationClaimsStackAndOfferIsIdempotent(t *testing.T) {
+	repository := testRepository(t)
+	now := time.Date(2026, 9, 28, 10, 0, 0, 0, time.UTC)
+	days := 7
+	offer, err := repository.CreateOffer("admin", domain.CreateOffer{Name: "周卡", ValidityType: "duration",
+		DurationDays: &days, ClaimStartAt: now.Add(-time.Hour), ClaimEndAt: now.Add(time.Hour)}, now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	first, err := repository.Claim("user", offer.ID, now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err = repository.Claim("user", offer.ID, now); !errors.Is(err, application.ErrAlreadyClaimed) {
+		t.Fatalf("duplicate claim error=%v", err)
+	}
+	secondOffer, err := repository.CreateOffer("admin", domain.CreateOffer{Name: "另一张周卡", ValidityType: "duration",
+		DurationDays: &days, ClaimStartAt: now.Add(-time.Hour), ClaimEndAt: now.Add(time.Hour)}, now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	second, err := repository.Claim("user", secondOffer.ID, now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !second.StartsAt.Equal(first.ExpiresAt) || !second.ExpiresAt.Equal(first.ExpiresAt.AddDate(0, 0, 7)) {
+		t.Fatalf("duration did not stack: first=%+v second=%+v", first, second)
+	}
+}
+
+func TestDailyTargetQuotaIsPerDouyinAndAdminUnlimited(t *testing.T) {
+	repository := testRepository(t)
+	now := time.Date(2026, 9, 28, 10, 0, 0, 0, time.UTC)
+	first, err := repository.ReserveDailyTargets("user", "a", 22, now)
+	if err != nil || first.Selected != 22 || first.UsedAfter != 22 {
+		t.Fatalf("first=%+v err=%v", first, err)
+	}
+	second, err := repository.ReserveDailyTargets("user", "a", 15, now)
+	if err != nil || second.Selected != 8 || second.UsedBefore != 22 || second.UsedAfter != 30 {
+		t.Fatalf("second=%+v err=%v", second, err)
+	}
+	third, err := repository.ReserveDailyTargets("user", "a", 5, now)
+	if err != nil || third.Selected != 0 {
+		t.Fatalf("third=%+v err=%v", third, err)
+	}
+	other, err := repository.ReserveDailyTargets("user", "b", 30, now)
+	if err != nil || other.Selected != 30 {
+		t.Fatalf("other account=%+v err=%v", other, err)
+	}
+	tomorrow, err := repository.ReserveDailyTargets("user", "a", 30, now.Add(24*time.Hour))
+	if err != nil || tomorrow.Selected != 30 {
+		t.Fatalf("tomorrow=%+v err=%v", tomorrow, err)
+	}
+	admin, err := repository.ReserveDailyTargets("admin", "root", 100, now)
+	if err != nil || !admin.Unlimited || admin.Selected != 100 {
+		t.Fatalf("admin=%+v err=%v", admin, err)
+	}
+	used, limit, unlimited, err := repository.DailyTargetUsage("user", "a", now)
+	if err != nil || used != 30 || limit != domain.DailyTargetLimit || unlimited {
+		t.Fatalf("ordinary usage used=%d limit=%d unlimited=%v err=%v", used, limit, unlimited, err)
+	}
+	used, limit, unlimited, err = repository.DailyTargetUsage("admin", "root", now)
+	if err != nil || used != 0 || limit != domain.DailyTargetLimit || !unlimited {
+		t.Fatalf("admin usage used=%d limit=%d unlimited=%v err=%v", used, limit, unlimited, err)
+	}
+}
+
+func TestDailyTargetQuotaFollowsDouyinOwnershipTransfer(t *testing.T) {
+	repository := testRepository(t)
+	now := time.Date(2026, 9, 28, 10, 0, 0, 0, time.UTC)
+	first, err := repository.ReserveDailyTargets("user", "a", 22, now)
+	if err != nil || first.Selected != 22 {
+		t.Fatalf("first=%+v err=%v", first, err)
+	}
+	if _, err = repository.DB.Exec(`INSERT INTO platform_users(id,account,role,password_salt,password_hash)
+      VALUES('new-user','100002','user','s','h')`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err = repository.DB.Exec("UPDATE douyin_accounts SET owner_user_id='new-user',management_order=1 WHERE uid='a'"); err != nil {
+		t.Fatal(err)
+	}
+	second, err := repository.ReserveDailyTargets("new-user", "a", 15, now)
+	if err != nil || second.UsedBefore != 22 || second.Selected != 8 || second.UsedAfter != 30 {
+		t.Fatalf("quota was reset by transfer: %+v err=%v", second, err)
+	}
+}
+
+func TestRunningJobCanReserveQuotaAfterOwnershipTransfer(t *testing.T) {
+	repository := testRepository(t)
+	now := time.Date(2026, 9, 28, 10, 0, 0, 0, time.UTC)
+	if _, err := repository.DB.Exec(`INSERT INTO platform_users(id,account,role,password_salt,password_hash)
+      VALUES('new-user','100002','user','s','h')`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := repository.DB.Exec("UPDATE douyin_accounts SET owner_user_id='new-user',management_order=1 WHERE uid='a'"); err != nil {
+		t.Fatal(err)
+	}
+	allowance, err := repository.ReserveDailyTargets("user", "a", 5, now)
+	if err != nil || allowance.Selected != 5 {
+		t.Fatalf("running old-owner job was interrupted: %+v err=%v", allowance, err)
+	}
+}

@@ -1,0 +1,34 @@
+<script setup lang="ts">
+import type { Summary } from '../domain/types'
+defineProps<{ summary: Summary }>()
+</script>
+<template>
+  <div class="summary-grid">
+    <div class="summary-tile accent">
+      <span class="label">运行任务</span><strong>{{ summary.total.toLocaleString() }}</strong
+      ><small>当前筛选范围内全部记录</small>
+    </div>
+    <div class="summary-tile">
+      <span class="label">已完成 / 异常</span
+      ><strong
+        >{{ summary.completed }} <span class="muted">/</span> {{ summary.with_errors }}</strong
+      ><small>执行中 {{ summary.active }}</small>
+    </div>
+    <div class="summary-tile">
+      <span class="label">发送成功 / 失败</span
+      ><strong
+        ><span class="success-text">{{ summary.success }}</span> <span class="muted">/</span>
+        {{ summary.failed }}</strong
+      ><small
+        >结果未知 {{ summary.unknown }} · 检查通过 {{ summary.dry_verified
+        }}<span v-if="summary.dry_failed"> / 失败 {{ summary.dry_failed }}</span></small
+      >
+    </div>
+    <div class="summary-tile">
+      <span class="label">快速扫描 / 精确兜底</span
+      ><strong
+        >{{ summary.fast_scan }} <span class="muted">/</span> {{ summary.precise_fallback }}</strong
+      ><small>按最终处理路径，包含只读检查</small>
+    </div>
+  </div>
+</template>
