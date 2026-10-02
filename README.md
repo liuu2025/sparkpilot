@@ -118,6 +118,7 @@ npm test
 - [抖音登录流程](server/LOGIN.md)
 - [正式前端说明](web/app/README.md)
 - [前后端接口契约](contracts/README.md)
+- [生产部署、升级与回滚说明](DEPLOYMENT.md)
 
 ## 版本与许可证
 

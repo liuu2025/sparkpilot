@@ -9,7 +9,6 @@
 # 本机运行数据与内部开发资料
 backups/
 web/testweb/
-douyin-im-pinned-messaging-handoff/
 
 # 前端依赖与构建/测试产物
 **/node_modules/
