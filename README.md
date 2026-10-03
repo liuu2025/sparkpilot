@@ -2,7 +2,7 @@
 
 Sparkpilot 用于管理已获授权的抖音账号，为置顶会话安排定时消息，并记录每次运行的对象、结果与处理方式。平台账号通过微信公众号验证码登录，业务系统只保存自身账号、抖音号配置与运行记录。
 
-当前版本为 **v0.1.0 可测试版本**，适合本机或受控环境试用。公网生产部署仍需配置域名、HTTPS、反向代理以及安全的 Cookie 策略。
+当前版本为 **v0.1.2 可测试版本**。生产环境已通过 Docker 部署到 `app.example.test`，部署、升级与数据保护规则见 `DEPLOYMENT.md`。
 
 ## 主要功能
 
@@ -31,6 +31,9 @@ sparkpilot/
 ├─ web/app/      Vue 3 正式前端
 ├─ contracts/    OpenAPI 契约与前后端协作说明
 ├─ compose.yaml  本机开发与测试环境
+├─ compose.prod.yml  生产容器编排
+├─ Dockerfile.production  生产镜像构建
+├─ Caddyfile     正式域名与 HTTPS 入口
 └─ .env.example  外部验证码中枢配置示例
 ```
 

@@ -8,12 +8,14 @@ import (
 	identityhub "sparkpilot/server/internal/modules/identity/adapters/hub"
 	identitysqlite "sparkpilot/server/internal/modules/identity/adapters/sqlite"
 	"sparkpilot/server/internal/modules/identity/application"
+	"strings"
 )
 
 type HubConfig struct {
-	BaseURL string
-	Project string
-	Key     string
+	BaseURL           string
+	Project           string
+	Key               string
+	LocalTestAccounts string
 }
 
 func Register(mux *http.ServeMux, db *sql.DB, dataDir string, recoveryRedirect string, hubConfig ...HubConfig) (httpapi.Handler, error) {
@@ -26,11 +28,21 @@ func Register(mux *http.ServeMux, db *sql.DB, dataDir string, recoveryRedirect s
 		return httpapi.Handler{}, err
 	}
 	var wechat *application.WechatService
-	if len(hubConfig) > 0 && hubConfig[0].BaseURL != "" && hubConfig[0].Project != "" && hubConfig[0].Key != "" {
-		client := identityhub.Client{BaseURL: hubConfig[0].BaseURL, Project: hubConfig[0].Project, Key: hubConfig[0].Key}
+	config := HubConfig{}
+	if len(hubConfig) > 0 {
+		config = hubConfig[0]
+	}
+	if config.BaseURL != "" && config.Project != "" && config.Key != "" {
+		client := identityhub.Client{BaseURL: config.BaseURL, Project: config.Project, Key: config.Key}
 		wechat = application.NewWechatService(client, service)
 	}
-	handler := httpapi.Handler{Service: service, Wechat: wechat, RecoveryRedirect: recoveryRedirect}
+	localAccounts := map[string]bool{}
+	for _, account := range strings.Split(config.LocalTestAccounts, ",") {
+		if account = strings.TrimSpace(account); account != "" {
+			localAccounts[account] = true
+		}
+	}
+	handler := httpapi.Handler{Service: service, Wechat: wechat, RecoveryRedirect: recoveryRedirect, LocalTestAccounts: localAccounts}
 	handler.Register(mux)
 	return handler, nil
 }

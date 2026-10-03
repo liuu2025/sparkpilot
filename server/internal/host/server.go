@@ -46,9 +46,10 @@ func Run(ctx context.Context) error {
 	defer db.Close()
 	accounts, err := identity.Register(mux, db, dataDir,
 		env("SPARKPILOT_PUBLIC_APP_URL", "http://127.0.0.1:6020"), identity.HubConfig{
-			BaseURL: os.Getenv("SPARKPILOT_VERIFICATION_HUB_URL"),
-			Project: os.Getenv("SPARKPILOT_VERIFICATION_HUB_PROJECT"),
-			Key:     os.Getenv("SPARKPILOT_VERIFICATION_HUB_KEY"),
+			BaseURL:           os.Getenv("SPARKPILOT_VERIFICATION_HUB_URL"),
+			Project:           os.Getenv("SPARKPILOT_VERIFICATION_HUB_PROJECT"),
+			Key:               os.Getenv("SPARKPILOT_VERIFICATION_HUB_KEY"),
+			LocalTestAccounts: os.Getenv("SPARKPILOT_LOCAL_TEST_ACCOUNTS"),
 		})
 	if err != nil {
 		return err
@@ -86,7 +87,7 @@ func Run(ctx context.Context) error {
 		_, _ = w.Write([]byte(`{"status":"ok"}`))
 	})
 	webui.Register(mux, os.Getenv("SPARKPILOT_WEB_DIR"))
-	server := &http.Server{Addr: env("SPARKPILOT_ADDR", "0.0.0.0:6010"), Handler: localOnly(mux), ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 10 * time.Second, WriteTimeout: 15 * time.Second, IdleTimeout: 60 * time.Second}
+	server := &http.Server{Addr: env("SPARKPILOT_ADDR", "0.0.0.0:6010"), Handler: allowedHosts(mux, env("SPARKPILOT_PUBLIC_APP_URL", "http://127.0.0.1:6020")), ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 10 * time.Second, WriteTimeout: 15 * time.Second, IdleTimeout: 60 * time.Second}
 	result := make(chan error, 1)
 	go func() { result <- server.ListenAndServe() }()
 	select {
@@ -102,14 +103,15 @@ func Run(ctx context.Context) error {
 	}
 }
 
-// The current development deployment remains local-only even though platform
-// authentication is implemented. Production ingress will replace this host
-// check with the configured public origin and TLS proxy.
-func localOnly(next http.Handler) http.Handler {
+func allowedHosts(next http.Handler, publicAppURL string) http.Handler {
+	allowed := map[string]bool{"127.0.0.1": true, "localhost": true, "::1": true}
+	if configured, err := url.Parse(publicAppURL); err == nil && configured.Hostname() != "" {
+		allowed[configured.Hostname()] = true
+	}
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		host, err := url.Parse("http://" + r.Host)
-		if err != nil || (host.Hostname() != "127.0.0.1" && host.Hostname() != "localhost" && host.Hostname() != "[::1]" && host.Hostname() != "::1") {
-			http.Error(w, "local API only", 403)
+		if err != nil || !allowed[host.Hostname()] {
+			http.Error(w, "host denied", http.StatusForbidden)
 			return
 		}
 		if origin := r.Header.Get("Origin"); origin != "" {

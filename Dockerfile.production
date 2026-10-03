@@ -1,0 +1,22 @@
+FROM sparkpilot-server:environment AS backend-build
+WORKDIR /src/server
+COPY server/go.mod server/go.sum ./
+RUN go mod download
+COPY server/ ./
+RUN CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -trimpath -ldflags="-s -w" -o /out/sparkpilot ./cmd/sparkpilot
+
+FROM sparkpilot-server:environment AS frontend-build
+WORKDIR /src/web
+COPY web/app/package.json web/app/package-lock.json ./
+RUN npm ci --no-audit --no-fund
+COPY web/app/ ./
+RUN npm run build
+
+FROM sparkpilot-server:environment
+WORKDIR /app
+COPY --from=backend-build /out/sparkpilot /app/sparkpilot
+COPY --from=frontend-build /src/web/dist /app/web
+COPY server/docker/start-production.sh /usr/local/bin/start-production
+RUN chmod 0755 /app/sparkpilot /usr/local/bin/start-production
+EXPOSE 6010 6082 6083
+ENTRYPOINT ["/usr/bin/tini", "--", "/usr/local/bin/start-production"]

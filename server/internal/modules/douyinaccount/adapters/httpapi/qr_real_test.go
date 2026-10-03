@@ -10,7 +10,7 @@ import (
 	"time"
 )
 
-func TestJingxuanQRCodeProvidesAppLink(t *testing.T) {
+func TestChatPageQRCodeProvidesAppLink(t *testing.T) {
 	if os.Getenv("SPARKPILOT_BROWSER_TEST") != "1" {
 		t.Skip("requires the Docker Chromium environment")
 	}
@@ -26,7 +26,7 @@ func TestJingxuanQRCodeProvidesAppLink(t *testing.T) {
 	for {
 		select {
 		case <-ctx.Done():
-			t.Fatal("jingxuan login QR code did not become ready")
+			t.Fatal("chat login QR code did not become ready")
 		case <-ticker.C:
 			observation, err := client.Observe(ctx)
 			if err != nil {
@@ -40,7 +40,7 @@ func TestJingxuanQRCodeProvidesAppLink(t *testing.T) {
 				t.Fatal(err)
 			}
 			if !canLaunchApp(link) {
-				t.Fatal("jingxuan returned an official web fallback instead of a Douyin app link")
+				t.Fatal("chat page returned an official web fallback instead of a Douyin app link")
 			}
 			return
 		}

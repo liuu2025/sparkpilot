@@ -22,10 +22,16 @@ var (
 	ErrAdminCancellation   = errors.New("administrator must transfer the administrator role before cancelling the account")
 	ErrIdentityMismatch    = errors.New("verified external identity does not belong to this platform account")
 	ErrAccountCancelled    = errors.New("platform account is already cancelled")
+	ErrLocalTestLogin      = errors.New("local test login is unavailable")
 )
 
 type Repository interface {
 	Load() ([]domain.Credential, error)
+}
+
+type LocalTestAccount struct {
+	Account string `json:"account"`
+	Role    string `json:"role"`
 }
 type SessionRepository interface {
 	SaveSession(token string, user domain.User, expires time.Time) error
@@ -119,6 +125,38 @@ func (s *Service) createSession(user domain.User) (string, error) {
 }
 
 func (s *Service) Current(token string) (domain.User, bool) { return s.Authenticate(token) }
+
+func (s *Service) LocalTestAccounts(allowed map[string]bool) []LocalTestAccount {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	result := make([]LocalTestAccount, 0, len(allowed))
+	for _, item := range s.users {
+		if allowed[item.User.Account] && item.User.Status == "active" {
+			result = append(result, LocalTestAccount{Account: item.User.Account, Role: item.User.Role})
+		}
+	}
+	return result
+}
+
+func (s *Service) LoginLocalTest(account string, allowed map[string]bool) (string, domain.User, error) {
+	if !allowed[account] {
+		return "", domain.User{}, ErrLocalTestLogin
+	}
+	s.mu.Lock()
+	var user domain.User
+	for _, item := range s.users {
+		if item.User.Account == account && item.User.Status == "active" {
+			user = item.User
+			break
+		}
+	}
+	s.mu.Unlock()
+	if user.ID == "" {
+		return "", domain.User{}, ErrLocalTestLogin
+	}
+	token, err := s.createSession(user)
+	return token, user, err
+}
 
 func (s *Service) ListUsers(adminID string, filter domain.UserFilter) (domain.UserPage, error) {
 	if s.adminRepository == nil {

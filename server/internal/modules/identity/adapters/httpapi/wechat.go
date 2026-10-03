@@ -30,7 +30,7 @@ func newVerificationFlowToken() (string, error) {
 
 func setVerificationFlowCookie(w http.ResponseWriter, r *http.Request, value string) {
 	http.SetCookie(w, &http.Cookie{Name: verificationFlowCookie, Value: value, Path: "/api/v1/auth/wechat",
-		HttpOnly: true, Secure: r.TLS != nil, SameSite: http.SameSiteStrictMode, MaxAge: 600})
+		HttpOnly: true, Secure: requestIsSecure(r), SameSite: http.SameSiteStrictMode, MaxAge: 600})
 }
 
 func (h Handler) startWechatAttempt(w http.ResponseWriter, r *http.Request) {

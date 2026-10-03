@@ -1,0 +1,76 @@
+name: sparkpilot
+
+services:
+  app:
+    image: sparkpilot:0.1.2
+    container_name: sparkpilot
+    restart: unless-stopped
+    shm_size: 1gb
+    environment:
+      TZ: Asia/Shanghai
+      DISPLAY: :99
+      XVFB_GEOMETRY: 1365x900x24
+      SPARKPILOT_DATA_DIR: /data
+      SPARKPILOT_DB_PATH: /data/app.sqlite
+      SPARKPILOT_ADDR: 0.0.0.0:6010
+      SPARKPILOT_BACKEND_PUBLIC_URL: https://app.example.test
+      SPARKPILOT_PUBLIC_APP_URL: https://app.example.test
+      SPARKPILOT_WEB_DIR: /app/web
+      SPARKPILOT_VERIFICATION_HUB_URL: https://hub.example.test
+      SPARKPILOT_VERIFICATION_HUB_PROJECT: sparkpilot
+      SPARKPILOT_VERIFICATION_HUB_KEY: ${SPARKPILOT_VERIFICATION_HUB_KEY}
+      SPARKPILOT_LOGIN_STATE_DIR: /login-state
+      SPARKPILOT_LOGIN_REMOTE_BASE_URL: https://login.example.test/novnc/{port}
+      SPARKPILOT_LOGIN_MAX_CONCURRENT: "2"
+      SPARKPILOT_LOGIN_TIMEOUT_SECONDS: "300"
+      SPARKPILOT_PAGE_READY_TIMEOUT_SECONDS: "27"
+      SPARKPILOT_ENABLE_REAL_SENDING: "true"
+    volumes:
+      - /srv/sparkpilot/data:/data
+      - /srv/sparkpilot/login-state:/login-state
+    expose:
+      - "6010"
+      - "6082"
+      - "6083"
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fsS http://127.0.0.1:6010/health >/dev/null && xdpyinfo -display $$DISPLAY >/dev/null 2>&1"]
+      interval: 15s
+      timeout: 5s
+      start_period: 20s
+      retries: 4
+    networks:
+      - edge
+
+  caddy:
+    image: caddy:2.11.4-alpine
+    container_name: sparkpilot-caddy
+    restart: unless-stopped
+    ports:
+      - "80:80"
+      - "443:443"
+      - "443:443/udp"
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy-data:/data
+      - caddy-config:/config
+    networks:
+      - edge
+      - wechat
+    depends_on:
+      app:
+        condition: service_healthy
+
+networks:
+  edge:
+    name: sparkpilot-edge
+  wechat:
+    external: true
+    name: verification-hub_default
+
+volumes:
+  caddy-data:
+    external: true
+    name: sparkpilot_caddy-data
+  caddy-config:
+    external: true
+    name: sparkpilot_caddy-config

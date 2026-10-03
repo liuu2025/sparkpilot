@@ -212,15 +212,22 @@ func (m *Manager) release(item *lease) {
 }
 
 func (m *Manager) remoteURL(port int, password string) string {
-	base, err := url.Parse(strings.TrimRight(m.config.PublicBaseURL, "/"))
+	publicBaseURL := strings.ReplaceAll(m.config.PublicBaseURL, "{port}", strconv.Itoa(port))
+	base, err := url.Parse(strings.TrimRight(publicBaseURL, "/"))
 	if err != nil || base.Scheme == "" || base.Host == "" {
-		return strings.TrimRight(m.config.PublicBaseURL, "/") + ":" + strconv.Itoa(port) + "/vnc.html?autoconnect=true&resize=scale#password=" + password
+		return strings.TrimRight(publicBaseURL, "/") + ":" + strconv.Itoa(port) + "/vnc.html?autoconnect=true&resize=scale#password=" + password
 	}
-	base.Host = net.JoinHostPort(base.Hostname(), strconv.Itoa(port))
+	if !strings.Contains(m.config.PublicBaseURL, "{port}") {
+		base.Host = net.JoinHostPort(base.Hostname(), strconv.Itoa(port))
+	}
+	websocketPath := strings.Trim(base.Path, "/")
 	base.Path = strings.TrimRight(base.Path, "/") + "/vnc.html"
 	query := base.Query()
 	query.Set("autoconnect", "true")
 	query.Set("resize", "scale")
+	if websocketPath != "" {
+		query.Set("path", websocketPath+"/websockify")
+	}
 	base.RawQuery = query.Encode()
 	base.Fragment = "password=" + password
 	return base.String()

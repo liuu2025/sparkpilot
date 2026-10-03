@@ -26,11 +26,10 @@ type session struct {
 }
 
 type Config struct {
-	MaxConcurrent   int
-	StartupTimeout  time.Duration
-	LoginTimeout    time.Duration
-	FinalizeTimeout time.Duration
-	PollInterval    time.Duration
+	MaxConcurrent  int
+	StartupTimeout time.Duration
+	LoginTimeout   time.Duration
+	PollInterval   time.Duration
 }
 
 func (c Config) defaults() Config {
@@ -42,9 +41,6 @@ func (c Config) defaults() Config {
 	}
 	if c.LoginTimeout <= 0 {
 		c.LoginTimeout = 5 * time.Minute
-	}
-	if c.FinalizeTimeout <= 0 {
-		c.FinalizeTimeout = 45 * time.Second
 	}
 	if c.PollInterval <= 0 {
 		c.PollInterval = time.Second

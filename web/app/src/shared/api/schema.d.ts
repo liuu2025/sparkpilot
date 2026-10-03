@@ -2455,7 +2455,7 @@ export interface components {
             updated_at: string;
             /**
              * Format: date-time
-             * @description 登录页面可操作后开始计算的五分钟截止时间
+             * @description 有效二维码提供给前端后开始计算的五分钟总截止时间
              */
             expires_at?: string;
         };

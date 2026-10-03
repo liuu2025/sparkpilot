@@ -42,12 +42,10 @@ func (c *Client) Verify(ctx context.Context, state []byte, expected domain.Ident
 	}
 	c.context = restored
 	c.page = page
-	_, err = page.Goto(ChatURL, playwright.PageGotoOptions{WaitUntil: playwright.WaitUntilStateDomcontentloaded, Timeout: playwright.Float(45000)})
+	_, err = page.Goto(ChatURL, playwright.PageGotoOptions{WaitUntil: playwright.WaitUntilStateDomcontentloaded, Timeout: playwright.Float(remainingTimeoutMilliseconds(ctx))})
 	if err != nil {
 		return err
 	}
-	deadline := time.NewTimer(75 * time.Second)
-	defer deadline.Stop()
 	tick := time.NewTicker(time.Second)
 	defer tick.Stop()
 	stable := 0
@@ -55,8 +53,6 @@ func (c *Client) Verify(ctx context.Context, state []byte, expected domain.Ident
 		select {
 		case <-ctx.Done():
 			return ctx.Err()
-		case <-deadline.C:
-			return errIdentity
 		case <-tick.C:
 			o, err := observe(page)
 			if err != nil {
@@ -75,4 +71,16 @@ func (c *Client) Verify(ctx context.Context, state []byte, expected domain.Ident
 			}
 		}
 	}
+}
+
+func remainingTimeoutMilliseconds(ctx context.Context) float64 {
+	deadline, ok := ctx.Deadline()
+	if !ok {
+		return 45000
+	}
+	remaining := time.Until(deadline)
+	if remaining <= 0 {
+		return 1
+	}
+	return float64(remaining.Milliseconds())
 }

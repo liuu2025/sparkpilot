@@ -1,10 +1,10 @@
 <script setup lang="ts">
-import { computed, ref } from 'vue'
+import { computed, onMounted, ref } from 'vue'
 import { useRouter, useRoute } from 'vue-router'
 import { AudioLines, ArrowRight, Copy, KeyRound, ShieldCheck } from 'lucide-vue-next'
 import { useSession } from '../application/session'
 import { useVerification } from '../application/useVerification'
-import { identityApi } from '../adapters/api'
+import { identityApi, type LocalTestAccount } from '../adapters/api'
 import { errorText } from '@/shared/lib/format'
 import { useIdleAttention } from '@/shared/composables/useIdleAttention'
 import officialAccountQr from '../assets/wechat-official-account.jpg'
@@ -15,6 +15,9 @@ const mode = ref<'page-code' | 'wechat-code'>('page-code')
 const universalCode = ref(''),
   codeError = ref(''),
   codeBusy = ref(false)
+const localAccounts = ref<LocalTestAccount[]>([]),
+  localBusy = ref(''),
+  localError = ref('')
 async function done() {
   await session.refresh()
   const target = String(route.query.redirect || '/accounts')
@@ -55,6 +58,26 @@ async function loginWithCode() {
     codeBusy.value = false
   }
 }
+async function loginLocal(account: string) {
+  if (localBusy.value) return
+  localBusy.value = account
+  localError.value = ''
+  try {
+    await identityApi.localTestLogin(account)
+    await done()
+  } catch (e) {
+    localError.value = errorText(e)
+  } finally {
+    localBusy.value = ''
+  }
+}
+onMounted(async () => {
+  try {
+    localAccounts.value = (await identityApi.localTestAccounts()).accounts
+  } catch {
+    // Production does not register local test login routes.
+  }
+})
 </script>
 <template>
   <div class="login-screen">
@@ -71,6 +94,21 @@ async function loginWithCode() {
         <p class="eyebrow">WELCOME BACK</p>
         <h1>欢迎使用 Sparkpilot</h1>
         <p class="muted small">通过微信公众号验证，登录或自动创建账号。</p>
+        <section v-if="localAccounts.length" class="notice" style="margin: 20px 0">
+          <strong>本地测试登录</strong>
+          <p class="small muted" style="margin: 8px 0 12px">仅用于本机开发环境，不使用公众号验证码。</p>
+          <div class="pills">
+            <button
+              v-for="item in localAccounts"
+              :key="item.account"
+              :disabled="!!localBusy"
+              @click="loginLocal(item.account)"
+            >
+              {{ localBusy === item.account ? '正在登录…' : `${item.account}（${item.role === 'admin' ? '管理员' : '普通账号'}）` }}
+            </button>
+          </div>
+          <p v-if="localError" class="notice error" role="alert" style="margin-top: 12px">{{ localError }}</p>
+        </section>
         <section class="official-account-guide" aria-labelledby="official-account-title">
           <a
             :href="officialAccountQr"

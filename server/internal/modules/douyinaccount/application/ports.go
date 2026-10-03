@@ -9,7 +9,6 @@ import (
 
 type Browser interface {
 	Open(context.Context) error
-	OpenIdentity(context.Context) error
 	Observe(context.Context) (domain.Observation, error)
 	Act(context.Context, domain.Action) error
 	Export(context.Context) ([]byte, error)

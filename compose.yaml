@@ -30,6 +30,8 @@ services:
       SPARKPILOT_LOGIN_REMOTE_BASE_URL: http://127.0.0.1
       SPARKPILOT_LOGIN_MAX_CONCURRENT: "2"
       SPARKPILOT_LOGIN_TIMEOUT_SECONDS: "300"
+      SPARKPILOT_LOCAL_TEST_ACCOUNTS: ""
+      SPARKPILOT_LOGIN_DIAGNOSTICS: "true"
       SPARKPILOT_SERVER_BINARY: /data/bin/sparkpilot
       # 5 cold starts: max page.goto-to-ready 17.678s; confirmed formula ceil(max*1.5)=27s.
       SPARKPILOT_PAGE_READY_TIMEOUT_SECONDS: "27"

@@ -7,13 +7,15 @@ import (
 	"encoding/json"
 	"errors"
 	"github.com/playwright-community/playwright-go"
+	"log"
+	"net/url"
 	"os"
 	"sparkpilot/server/internal/modules/douyinaccount/application"
 	"sparkpilot/server/internal/modules/douyinaccount/domain"
 	"strings"
+	"sync"
 )
 
-const LoginURL = "https://www.douyin.com/jingxuan"
 const ChatURL = "https://www.douyin.com/chat?isPopup=1"
 
 //go:embed probe.js
@@ -25,6 +27,9 @@ type Client struct {
 	context      playwright.BrowserContext
 	page         playwright.Page
 	loginRuntime application.LoginRuntime
+	diagnostics  bool
+	diagnosticMu sync.Mutex
+	lastObserved string
 }
 
 func New(runtime application.LoginRuntime) *Client { return &Client{loginRuntime: runtime} }
@@ -60,16 +65,51 @@ func (c *Client) Open(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	_, err = c.page.Goto(LoginURL, playwright.PageGotoOptions{WaitUntil: playwright.WaitUntilStateDomcontentloaded, Timeout: playwright.Float(45000)})
+	c.diagnostics = strings.EqualFold(strings.TrimSpace(os.Getenv("SPARKPILOT_LOGIN_DIAGNOSTICS")), "true")
+	if c.diagnostics {
+		c.page.OnFrameNavigated(func(frame playwright.Frame) {
+			if frame == c.page.MainFrame() {
+				c.trace("主页面已导航 path=%s", diagnosticLocation(frame.URL()))
+			}
+		})
+	}
+	_, err = c.page.Goto(ChatURL, playwright.PageGotoOptions{WaitUntil: playwright.WaitUntilStateDomcontentloaded, Timeout: playwright.Float(45000)})
+	if err == nil {
+		c.trace("登录页面已打开 path=%s", diagnosticLocation(c.page.URL()))
+	}
 	return err
 }
 
-func (c *Client) OpenIdentity(ctx context.Context) error {
-	if err := ctx.Err(); err != nil {
-		return err
+func diagnosticLocation(raw string) string {
+	parsed, err := url.Parse(raw)
+	if err != nil {
+		return "unavailable"
 	}
-	_, err := c.page.Goto(ChatURL, playwright.PageGotoOptions{WaitUntil: playwright.WaitUntilStateDomcontentloaded, Timeout: playwright.Float(45000)})
-	return err
+	return parsed.Scheme + "://" + parsed.Host + parsed.EscapedPath()
+}
+
+func (c *Client) trace(format string, values ...any) {
+	if c.diagnostics {
+		log.Printf("抖音登录诊断 "+format, values...)
+	}
+}
+
+func transientNavigationError(err error) bool {
+	if err == nil {
+		return false
+	}
+	message := strings.ToLower(err.Error())
+	for _, fragment := range []string{
+		"execution context was destroyed",
+		"cannot find context with specified id",
+		"most likely because of a navigation",
+		"interrupted by another navigation",
+	} {
+		if strings.Contains(message, fragment) {
+			return true
+		}
+	}
+	return false
 }
 
 func observe(page playwright.Page) (domain.Observation, error) {
@@ -101,7 +141,25 @@ func (c *Client) Observe(ctx context.Context) (domain.Observation, error) {
 	if err := ctx.Err(); err != nil {
 		return domain.Observation{}, err
 	}
-	return observe(c.page)
+	result, err := observe(c.page)
+	if transientNavigationError(err) {
+		c.trace("页面跳转中断本次状态读取，继续等待 path=%s err=%v", diagnosticLocation(c.page.URL()), err)
+		return domain.Observation{Status: domain.Identifying, Message: "登录页面正在跳转，正在继续确认账号"}, nil
+	}
+	if err != nil {
+		c.trace("读取状态失败 path=%s err=%v", diagnosticLocation(c.page.URL()), err)
+		return domain.Observation{}, err
+	}
+	if c.diagnostics {
+		current := string(result.Status) + "|" + result.Message + "|" + result.Identity.UID
+		c.diagnosticMu.Lock()
+		if current != c.lastObserved {
+			c.lastObserved = current
+			c.trace("状态变化 status=%s identity_ready=%t path=%s message=%q", result.Status, result.Identity.Ready(), diagnosticLocation(c.page.URL()), result.Message)
+		}
+		c.diagnosticMu.Unlock()
+	}
+	return result, nil
 }
 func (c *Client) Export(ctx context.Context) ([]byte, error) {
 	if err := ctx.Err(); err != nil {

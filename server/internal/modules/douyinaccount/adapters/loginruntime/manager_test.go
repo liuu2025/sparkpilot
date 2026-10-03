@@ -35,6 +35,14 @@ func TestManagerReservesTwoIsolatedSlots(t *testing.T) {
 	}
 }
 
+func TestRemoteURLSupportsReverseProxyPathTemplate(t *testing.T) {
+	manager := New(Config{DataDir: t.TempDir(), PublicBaseURL: "https://login.example.test/novnc/{port}", MaxConcurrent: 2})
+	got := manager.remoteURL(6081, "secret")
+	if got != "https://login.example.test/novnc/6081/vnc.html?autoconnect=true&path=novnc%2F6081%2Fwebsockify&resize=scale#password=secret" {
+		t.Fatalf("unexpected reverse proxy URL: %s", got)
+	}
+}
+
 func TestRuntimeProcessesStartAndRelease(t *testing.T) {
 	for _, command := range []string{"Xvfb", "x11vnc", "websockify", "xdpyinfo"} {
 		if _, err := exec.LookPath(command); err != nil {

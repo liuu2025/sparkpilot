@@ -1,0 +1,12 @@
+.git
+.env
+backups
+视频
+server/.cache
+server/tmp
+web/app/dist
+web/app/node_modules
+web/app/test-results
+web/app/*.log
+web/app/*-result.txt
+.env.*

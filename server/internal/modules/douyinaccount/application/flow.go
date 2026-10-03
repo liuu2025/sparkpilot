@@ -5,6 +5,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"errors"
+	"log"
 	"sparkpilot/server/internal/modules/douyinaccount/domain"
 	"time"
 )
@@ -40,9 +41,16 @@ func (s *Service) setRuntime(item *session, runtime LoginRuntime) {
 	item.snapshot.UpdatedAt = time.Now().UTC()
 }
 
-func (s *Service) startLoginWindow(item *session, now time.Time) time.Time {
+func (s *Service) recordQRCode(item *session, qr []byte, now time.Time) time.Time {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	item.qr = append([]byte(nil), qr...)
+	item.snapshot.QRVersion = ""
+	if len(qr) == 0 {
+		return time.Time{}
+	}
+	sum := sha256.Sum256(qr)
+	item.snapshot.QRVersion = hex.EncodeToString(sum[:])
 	if item.snapshot.ExpiresAt != nil {
 		return *item.snapshot.ExpiresAt
 	}
@@ -70,9 +78,11 @@ func (s *Service) recordError(item *session, browser Browser, code, phase, messa
 }
 
 func (s *Service) run(ctx context.Context, item *session) {
+	startedAt := time.Now()
 	defer item.cancel()
 	runtime, err := s.runtimes.Acquire(ctx, item.snapshot.ID)
 	if err != nil {
+		log.Printf("抖音登录环境创建失败 session=%s elapsed=%s err=%v", shortSessionID(item.snapshot.ID), time.Since(startedAt).Round(time.Millisecond), err)
 		s.update(item, domain.Failed, "无法创建独立登录环境，请稍后重试")
 		close(item.done)
 		return
@@ -92,22 +102,33 @@ func (s *Service) run(ctx context.Context, item *session) {
 		return
 	}
 	if errors.Is(ctx.Err(), context.Canceled) {
+		log.Printf("抖音登录已取消 session=%s elapsed=%s", shortSessionID(item.snapshot.ID), time.Since(startedAt).Round(time.Millisecond))
 		s.update(item, domain.Cancelled, "登录已取消，登录环境已经释放")
 		return
 	}
 	if errors.Is(err, errLoginExpired) {
+		log.Printf("抖音登录已超时 session=%s elapsed=%s", shortSessionID(item.snapshot.ID), time.Since(startedAt).Round(time.Millisecond))
 		s.recordError(item, browser, "login_expired", "login", "登录已超时，登录环境已经释放，请重新开始")
 		s.update(item, domain.Expired, "登录已超时，登录环境已经释放，请重新开始")
 		return
 	}
 	var staged stageError
 	if errors.As(err, &staged) {
+		log.Printf("抖音登录失败 session=%s phase=%s code=%s elapsed=%s err=%v", shortSessionID(item.snapshot.ID), staged.phase, staged.code, time.Since(startedAt).Round(time.Millisecond), staged.err)
 		s.recordError(item, browser, staged.code, staged.phase, staged.message)
 		s.update(item, domain.Failed, staged.message)
 		return
 	}
 	s.recordError(item, browser, "login_unexpected", "login", "登录流程异常结束，请重新登录或检查远程页面")
+	log.Printf("抖音登录异常结束 session=%s elapsed=%s err=%v", shortSessionID(item.snapshot.ID), time.Since(startedAt).Round(time.Millisecond), err)
 	s.update(item, domain.Failed, "登录流程异常结束，请重新登录或检查远程页面")
+}
+
+func shortSessionID(id string) string {
+	if len(id) > 8 {
+		return id[:8]
+	}
+	return id
 }
 
 func (s *Service) login(ctx context.Context, item *session, browser Browser) error {
@@ -121,8 +142,6 @@ func (s *Service) login(ctx context.Context, item *session, browser Browser) err
 	ticker := time.NewTicker(s.config.PollInterval)
 	defer ticker.Stop()
 	var loginDeadline time.Time
-	sawLoginUI := false
-	identityPageOpened := false
 	var previous domain.Identity
 	stable := 0
 
@@ -131,7 +150,14 @@ func (s *Service) login(ctx context.Context, item *session, browser Browser) err
 		case <-ctx.Done():
 			return ctx.Err()
 		case action := <-item.actions:
-			if err := browser.Act(ctx, action); err != nil {
+			actionContext, cancel := boundedContext(ctx, loginDeadline)
+			err := browser.Act(actionContext, action)
+			windowErr := loginWindowError(ctx, actionContext)
+			cancel()
+			if windowErr != nil {
+				return windowErr
+			}
+			if err != nil {
 				s.recordError(item, browser, "login_action_failed", "verification", "操作未完成，请检查当前验证页面；短信不会自动重发")
 				s.update(item, itemStatus(s, item), "操作未完成，请检查当前验证页面；短信不会自动重发")
 			}
@@ -143,35 +169,22 @@ func (s *Service) login(ctx context.Context, item *session, browser Browser) err
 			if !loginDeadline.IsZero() && !now.Before(loginDeadline) {
 				return errLoginExpired
 			}
-			observation, err := browser.Observe(ctx)
+			observeContext, cancel := boundedContext(ctx, loginDeadline)
+			observation, err := browser.Observe(observeContext)
+			windowErr := loginWindowError(ctx, observeContext)
+			cancel()
+			if windowErr != nil {
+				return windowErr
+			}
 			if err != nil {
 				return stageError{"observe_login_failed", "observe", "读取抖音登录状态失败", err}
 			}
 			s.update(item, observation.Status, observation.Message)
-			switch observation.Status {
-			case domain.WaitingQR, domain.WaitingVerification, domain.WaitingSMS:
-				sawLoginUI = true
-				if loginDeadline.IsZero() {
-					loginDeadline = s.startLoginWindow(item, now)
-				}
-			}
 			if observation.Status == domain.WaitingQR {
-				sum := sha256.Sum256(observation.QR)
-				s.mu.Lock()
-				item.qr = append([]byte(nil), observation.QR...)
-				item.snapshot.QRVersion = ""
-				if len(observation.QR) > 0 {
-					item.snapshot.QRVersion = hex.EncodeToString(sum[:])
+				deadline := s.recordQRCode(item, observation.QR, now)
+				if loginDeadline.IsZero() && !deadline.IsZero() {
+					loginDeadline = deadline
 				}
-				s.mu.Unlock()
-			}
-			if observation.Status == domain.Identifying && !observation.Identity.Ready() && sawLoginUI && !identityPageOpened {
-				if err = browser.OpenIdentity(ctx); err != nil {
-					return stageError{"open_identity_page_failed", "identify", "登录确认完成，但打开聊天页面识别账号失败", err}
-				}
-				identityPageOpened = true
-				s.update(item, domain.Identifying, "登录确认完成，正在打开聊天页面识别账号")
-				continue
 			}
 			if observation.Status != domain.Identifying || !observation.Identity.Ready() {
 				stable = 0
@@ -187,26 +200,52 @@ func (s *Service) login(ctx context.Context, item *session, browser Browser) err
 			if stable < 3 {
 				continue
 			}
-			return s.finalize(ctx, item, browser, previous)
+			return s.finalize(ctx, item, browser, previous, loginDeadline)
 		}
 	}
 }
 
-func (s *Service) finalize(ctx context.Context, item *session, browser Browser, identity domain.Identity) error {
+func boundedContext(ctx context.Context, deadline time.Time) (context.Context, context.CancelFunc) {
+	if deadline.IsZero() {
+		return context.WithCancel(ctx)
+	}
+	return context.WithDeadline(ctx, deadline)
+}
+
+func loginWindowError(parent, bounded context.Context) error {
+	if err := parent.Err(); err != nil {
+		return err
+	}
+	if errors.Is(bounded.Err(), context.DeadlineExceeded) {
+		return errLoginExpired
+	}
+	return nil
+}
+
+func (s *Service) finalize(ctx context.Context, item *session, browser Browser, identity domain.Identity, loginDeadline time.Time) error {
 	s.update(item, domain.VerifyingStorage, "正在确认登录凭证可以恢复到同一账号")
-	finalizeContext, cancel := context.WithTimeout(ctx, s.config.FinalizeTimeout)
+	finalizeContext, cancel := boundedContext(ctx, loginDeadline)
 	defer cancel()
 	state, err := browser.Export(finalizeContext)
 	if err != nil {
+		if windowErr := loginWindowError(ctx, finalizeContext); windowErr != nil {
+			return windowErr
+		}
 		return stageError{"export_credential_failed", "credential", "导出登录凭证失败", err}
 	}
 	if err = browser.Verify(finalizeContext, state, identity); err != nil {
+		if windowErr := loginWindowError(ctx, finalizeContext); windowErr != nil {
+			return windowErr
+		}
 		return stageError{"restore_credential_failed", "credential", "登录成功，但凭证恢复验证失败，请重新登录", err}
 	}
-	if err = finalizeContext.Err(); err != nil {
-		return stageError{"finalize_login_timeout", "credential", "登录成功，但保存凭证超时，请重新登录", err}
+	if windowErr := loginWindowError(ctx, finalizeContext); windowErr != nil {
+		return windowErr
 	}
 	if err = s.repository.Save(finalizeContext, identity, state); err != nil {
+		if windowErr := loginWindowError(ctx, finalizeContext); windowErr != nil {
+			return windowErr
+		}
 		return stageError{"save_account_failed", "storage", "凭证已验证，但保存抖音账号失败", err}
 	}
 	s.mu.Lock()

@@ -10,19 +10,15 @@ import (
 )
 
 type fakeBrowser struct {
-	observation    domain.Observation
-	observations   []domain.Observation
-	observed       atomic.Int32
-	verifyErr      error
-	verified       atomic.Bool
-	identityOpened atomic.Bool
+	observation         domain.Observation
+	observations        []domain.Observation
+	observed            atomic.Int32
+	verifyErr           error
+	verified            atomic.Bool
+	verifyUntilDeadline bool
 }
 
 func (f *fakeBrowser) Open(context.Context) error { return nil }
-func (f *fakeBrowser) OpenIdentity(context.Context) error {
-	f.identityOpened.Store(true)
-	return nil
-}
 func (f *fakeBrowser) Observe(context.Context) (domain.Observation, error) {
 	if len(f.observations) == 0 {
 		return f.observation, nil
@@ -37,8 +33,12 @@ func (f *fakeBrowser) Act(context.Context, domain.Action) error { return nil }
 func (f *fakeBrowser) Export(context.Context) ([]byte, error) {
 	return []byte(`{"cookies":[],"origins":[]}`), nil
 }
-func (f *fakeBrowser) Verify(context.Context, []byte, domain.Identity) error {
+func (f *fakeBrowser) Verify(ctx context.Context, _ []byte, _ domain.Identity) error {
 	f.verified.Store(true)
+	if f.verifyUntilDeadline {
+		<-ctx.Done()
+		return ctx.Err()
+	}
 	return f.verifyErr
 }
 func (f *fakeBrowser) Close() {}
@@ -74,7 +74,13 @@ func TestCredentialsRequireSuccessfulRestore(t *testing.T) {
 	for _, fail := range []bool{false, true} {
 		t.Run(map[bool]string{false: "restored", true: "mismatch"}[fail], func(t *testing.T) {
 			t.Parallel()
-			b := &fakeBrowser{observation: domain.Observation{Status: domain.Identifying, Identity: domain.Identity{UID: "u1", DouyinID: "account1", Nickname: "name"}}}
+			identity := domain.Identity{UID: "u1", DouyinID: "account1", Nickname: "name"}
+			b := &fakeBrowser{observations: []domain.Observation{
+				{Status: domain.WaitingQR, QR: []byte("qr")},
+				{Status: domain.Identifying, Identity: identity},
+				{Status: domain.Identifying, Identity: identity},
+				{Status: domain.Identifying, Identity: identity},
+			}}
 			if fail {
 				b.verifyErr = errors.New("identity mismatch")
 			}
@@ -102,7 +108,10 @@ func TestCredentialsRequireSuccessfulRestore(t *testing.T) {
 }
 
 func TestMissingIdentityWaitsAndCanBeCancelled(t *testing.T) {
-	b := &fakeBrowser{observation: domain.Observation{Status: domain.Identifying}}
+	b := &fakeBrowser{observations: []domain.Observation{
+		{Status: domain.WaitingQR, QR: []byte("qr")},
+		{Status: domain.Identifying},
+	}}
 	repo := &fakeRepository{}
 	pool := &fakeRuntimePool{}
 	s := New(func(LoginRuntime) Browser { return b }, pool, repo, Config{PollInterval: 10 * time.Millisecond})
@@ -155,8 +164,8 @@ func TestLoginCapacityAndOwnerResume(t *testing.T) {
 	_ = awaitTerminal(t, s, second.ID)
 }
 
-func TestLoginWindowExpiresAfterPageBecomesActionable(t *testing.T) {
-	browser := &fakeBrowser{observation: domain.Observation{Status: domain.WaitingQR}}
+func TestLoginWindowExpiresAfterQRCodeBecomesAvailable(t *testing.T) {
+	browser := &fakeBrowser{observation: domain.Observation{Status: domain.WaitingQR, QR: []byte("qr")}}
 	pool := &fakeRuntimePool{}
 	s := New(func(LoginRuntime) Browser { return browser }, pool, &fakeRepository{}, Config{LoginTimeout: 30 * time.Millisecond, PollInterval: 5 * time.Millisecond})
 	defer s.Close()
@@ -177,10 +186,10 @@ func TestLoginWindowExpiresAfterPageBecomesActionable(t *testing.T) {
 	}
 }
 
-func TestLoginMovesFromJingxuanToChatBeforeIdentity(t *testing.T) {
+func TestLoginIdentifiesAccountOnAlreadyOpenChatPage(t *testing.T) {
 	identity := domain.Identity{UID: "u1", DouyinID: "account1", Nickname: "name"}
 	browser := &fakeBrowser{observations: []domain.Observation{
-		{Status: domain.WaitingQR},
+		{Status: domain.WaitingQR, QR: []byte("qr")},
 		{Status: domain.Identifying},
 		{Status: domain.Identifying, Identity: identity},
 		{Status: domain.Identifying, Identity: identity},
@@ -193,7 +202,65 @@ func TestLoginMovesFromJingxuanToChatBeforeIdentity(t *testing.T) {
 		t.Fatal(err)
 	}
 	result := awaitTerminal(t, s, session.ID)
-	if result.Status != domain.LoggedIn || !browser.identityOpened.Load() {
-		t.Fatal("chat identity page was not opened after login")
+	if result.Status != domain.LoggedIn {
+		t.Fatal("account was not identified on the chat page")
+	}
+}
+
+func TestLoginWindowDoesNotStartBeforeQRCodeIsAvailable(t *testing.T) {
+	browser := &fakeBrowser{observation: domain.Observation{Status: domain.WaitingQR}}
+	s := New(func(LoginRuntime) Browser { return browser }, &fakeRuntimePool{}, &fakeRepository{}, Config{
+		StartupTimeout: 200 * time.Millisecond,
+		LoginTimeout:   20 * time.Millisecond,
+		PollInterval:   5 * time.Millisecond,
+	})
+	defer s.Close()
+	session, err := s.Start("owner")
+	if err != nil {
+		t.Fatal(err)
+	}
+	time.Sleep(60 * time.Millisecond)
+	current, _, err := s.Get(session.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if current.Status.Terminal() || current.ExpiresAt != nil {
+		t.Fatalf("login timer started before a QR code was available: %+v", current)
+	}
+	if err = s.Submit(session.ID, domain.Action{Kind: "cancel"}); err != nil {
+		t.Fatal(err)
+	}
+	if result := awaitTerminal(t, s, session.ID); result.Status != domain.Cancelled {
+		t.Fatalf("unexpected terminal status: %s", result.Status)
+	}
+}
+
+func TestCredentialRestoreSharesQRCodeDeadline(t *testing.T) {
+	identity := domain.Identity{UID: "u1", DouyinID: "account1", Nickname: "name"}
+	browser := &fakeBrowser{
+		verifyUntilDeadline: true,
+		observations: []domain.Observation{
+			{Status: domain.WaitingQR, QR: []byte("qr")},
+			{Status: domain.Identifying, Identity: identity},
+			{Status: domain.Identifying, Identity: identity},
+			{Status: domain.Identifying, Identity: identity},
+		},
+	}
+	repository := &fakeRepository{}
+	s := New(func(LoginRuntime) Browser { return browser }, &fakeRuntimePool{}, repository, Config{
+		LoginTimeout: 40 * time.Millisecond,
+		PollInterval: 5 * time.Millisecond,
+	})
+	defer s.Close()
+	session, err := s.Start("owner")
+	if err != nil {
+		t.Fatal(err)
+	}
+	result := awaitTerminal(t, s, session.ID)
+	if result.Status != domain.Expired {
+		t.Fatalf("credential restore escaped the total login deadline: %+v", result)
+	}
+	if !browser.verified.Load() || repository.saved.Load() != 0 {
+		t.Fatal("expired credentials were not handled correctly")
 	}
 }

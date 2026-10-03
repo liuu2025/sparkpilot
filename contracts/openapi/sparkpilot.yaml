@@ -1478,7 +1478,7 @@ components:
         remote_url: { type: string, format: uri }
         created_at: { type: string, format: date-time }
         updated_at: { type: string, format: date-time }
-        expires_at: { type: string, format: date-time, description: 登录页面可操作后开始计算的五分钟截止时间 }
+        expires_at: { type: string, format: date-time, description: 有效二维码提供给前端后开始计算的五分钟总截止时间 }
     AutomationTargetTiming:
       type: object
       properties:
