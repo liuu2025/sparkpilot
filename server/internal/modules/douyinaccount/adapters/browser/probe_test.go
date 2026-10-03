@@ -28,12 +28,15 @@ func TestProbeWithRealChromium(t *testing.T) {
 	if err = page.SetContent(`<body><div>聊天记录：扫码登录 身份验证 请输入验证码</div></body>`); err != nil {
 		t.Fatal(err)
 	}
-	_, err = page.Evaluate(`() => { window['__VMOK_@pc-im/im:fixture'] = { get: async () => () => ({Context:{getInstance:()=>({store:{usersInfoStore:{curLoginUserInfo:{uid:'self',uniqueId:'account',nickname:'本人'}}}})}}) }; }`)
+	_, err = page.Evaluate(`() => { window['__VMOK_@pc-im/im:fixture'] = { get: async () => () => ({Context:{getInstance:()=>({
+		imSdkService:{conversationManager:{getAllConversationList:()=>[]}},
+		store:{usersInfoStore:{curLoginUserInfo:{uid:'self',uniqueId:'account',nickname:'本人'}},conversationStore:{sortedConversationIdList:[],isLoading:false}}
+	})}}) }; }`)
 	if err != nil {
 		t.Fatal(err)
 	}
 	o, err := observe(page)
-	if err != nil || o.Status != domain.Identifying || !o.Identity.Ready() {
+	if err != nil || o.Status != domain.Identifying || !o.Identity.Ready() || !o.ChatReady {
 		t.Fatalf("chat text confused login detection: %#v %v", o, err)
 	}
 	_, err = page.Evaluate(`() => {const el=document.createElement('article');el.id='uc-second-verify';el.innerHTML='<div>身份验证</div><input placeholder="请输入验证码">';document.body.append(el)}`)

@@ -12,7 +12,6 @@ type Browser interface {
 	Observe(context.Context) (domain.Observation, error)
 	Act(context.Context, domain.Action) error
 	Export(context.Context) ([]byte, error)
-	Verify(context.Context, []byte, domain.Identity) error
 	Close()
 }
 

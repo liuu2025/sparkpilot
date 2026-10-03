@@ -8,7 +8,7 @@ import (
 	"sparkpilot/server/internal/modules/douyinaccount/domain"
 )
 
-var smsCode = regexp.MustCompile(`^\d{4,8}$`)
+var smsCode = regexp.MustCompile(`^\d{6}$`)
 
 func (c *Client) Act(ctx context.Context, a domain.Action) error {
 	if err := ctx.Err(); err != nil {

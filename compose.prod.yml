@@ -2,7 +2,7 @@ name: sparkpilot
 
 services:
   app:
-    image: sparkpilot:0.1.2
+    image: sparkpilot:0.1.3
     container_name: sparkpilot
     restart: unless-stopped
     shm_size: 1gb

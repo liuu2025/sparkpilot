@@ -108,12 +108,12 @@ const smsAttention = useIdleAttention(
             v-model="code"
             inputmode="numeric"
             autocomplete="one-time-code"
-            maxlength="8"
-            placeholder="4–8位数字"></label
+            maxlength="6"
+            placeholder="6位数字"></label
         ><button
           class="btn"
           :class="{ 'idle-attention': smsAttention }"
-          :disabled="busy || !/^\d{4,8}$/.test(code)"
+          :disabled="busy || !/^\d{6}$/.test(code)"
         >
           提交验证码
 </button

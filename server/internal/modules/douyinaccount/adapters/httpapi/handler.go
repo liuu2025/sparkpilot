@@ -236,7 +236,7 @@ func (h Handler) get(w http.ResponseWriter, r *http.Request) {
 	write(w, 200, snapshot)
 }
 
-var codePattern = regexp.MustCompile(`^\d{4,8}$`)
+var codePattern = regexp.MustCompile(`^\d{6}$`)
 
 func (h Handler) action(w http.ResponseWriter, r *http.Request) {
 	var action domain.Action
@@ -251,7 +251,7 @@ func (h Handler) action(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if action.Kind == "submit_sms" && !codePattern.MatchString(action.Code) {
-		write(w, 400, map[string]string{"error": "短信验证码必须是4至8位数字"})
+		write(w, 400, map[string]string{"error": "短信验证码必须是6位数字"})
 		return
 	}
 	if err := h.Service.Submit(r.PathValue("id"), action); err != nil {

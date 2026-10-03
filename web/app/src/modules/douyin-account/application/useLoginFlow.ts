@@ -54,7 +54,7 @@ export function useLoginFlow() {
     waiting_verification: '请完成身份验证',
     waiting_sms: '输入手机验证码',
     identifying: '正在识别账号',
-    verifying_storage: '正在保存并检查凭证',
+    verifying_storage: '登录成功，正在保存登录状态',
     logged_in: '抖音号已添加',
     failed: '登录未完成',
     cancelled: '本次登录已取消',

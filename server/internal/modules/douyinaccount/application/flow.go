@@ -143,7 +143,8 @@ func (s *Service) login(ctx context.Context, item *session, browser Browser) err
 	defer ticker.Stop()
 	var loginDeadline time.Time
 	var previous domain.Identity
-	stable := 0
+	identityStable := 0
+	var chatReadySince time.Time
 
 	for {
 		select {
@@ -187,17 +188,42 @@ func (s *Service) login(ctx context.Context, item *session, browser Browser) err
 				}
 			}
 			if observation.Status != domain.Identifying || !observation.Identity.Ready() {
-				stable = 0
+				identityStable = 0
 				previous = domain.Identity{}
+				chatReadySince = time.Time{}
 				continue
 			}
 			if observation.Identity == previous {
-				stable++
+				identityStable++
 			} else {
 				previous = observation.Identity
-				stable = 1
+				identityStable = 1
+				chatReadySince = time.Time{}
 			}
-			if stable < 3 {
+			if identityStable < 3 {
+				continue
+			}
+			s.mu.Lock()
+			copy := previous
+			item.snapshot.Identity = &copy
+			s.mu.Unlock()
+			if observation.SavePromptVisible {
+				chatReadySince = time.Time{}
+				s.update(item, domain.VerifyingStorage, "登录成功，正在等待登录状态保存")
+				continue
+			}
+			if !observation.ChatReady {
+				chatReadySince = time.Time{}
+				s.update(item, domain.VerifyingStorage, "登录成功，正在等待聊天数据加载")
+				continue
+			}
+			if chatReadySince.IsZero() {
+				chatReadySince = now
+				s.update(item, domain.VerifyingStorage, "聊天数据已加载，正在等待登录状态稳定")
+				continue
+			}
+			if now.Sub(chatReadySince) < s.config.PostLoginStableFor {
+				s.update(item, domain.VerifyingStorage, "聊天数据已加载，正在等待登录状态稳定")
 				continue
 			}
 			return s.finalize(ctx, item, browser, previous, loginDeadline)
@@ -223,7 +249,7 @@ func loginWindowError(parent, bounded context.Context) error {
 }
 
 func (s *Service) finalize(ctx context.Context, item *session, browser Browser, identity domain.Identity, loginDeadline time.Time) error {
-	s.update(item, domain.VerifyingStorage, "正在确认登录凭证可以恢复到同一账号")
+	s.update(item, domain.VerifyingStorage, "聊天数据已加载，正在保存登录凭证")
 	finalizeContext, cancel := boundedContext(ctx, loginDeadline)
 	defer cancel()
 	state, err := browser.Export(finalizeContext)
@@ -232,15 +258,6 @@ func (s *Service) finalize(ctx context.Context, item *session, browser Browser, 
 			return windowErr
 		}
 		return stageError{"export_credential_failed", "credential", "导出登录凭证失败", err}
-	}
-	if err = browser.Verify(finalizeContext, state, identity); err != nil {
-		if windowErr := loginWindowError(ctx, finalizeContext); windowErr != nil {
-			return windowErr
-		}
-		return stageError{"restore_credential_failed", "credential", "登录成功，但凭证恢复验证失败，请重新登录", err}
-	}
-	if windowErr := loginWindowError(ctx, finalizeContext); windowErr != nil {
-		return windowErr
 	}
 	if err = s.repository.Save(finalizeContext, identity, state); err != nil {
 		if windowErr := loginWindowError(ctx, finalizeContext); windowErr != nil {
@@ -253,7 +270,7 @@ func (s *Service) finalize(ctx context.Context, item *session, browser Browser, 
 	item.snapshot.Identity = &copy
 	item.snapshot.Error = nil
 	s.mu.Unlock()
-	s.update(item, domain.LoggedIn, "登录成功，凭证已保存并通过恢复验证")
+	s.update(item, domain.LoggedIn, "登录成功，凭证已保存")
 	return nil
 }
 

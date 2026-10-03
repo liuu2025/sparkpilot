@@ -141,10 +141,14 @@ type ErrorRecord struct {
 }
 
 type Observation struct {
-	Status   Status
-	Identity Identity
-	QR       []byte
-	Message  string
+	Status              Status
+	Identity            Identity
+	QR                  []byte
+	Message             string
+	SavePromptVisible   bool
+	ChatReady           bool
+	ConversationCount   int
+	FirstConversationID string
 }
 
 type Action struct {

@@ -122,15 +122,23 @@ func observe(page playwright.Page) (domain.Observation, error) {
 		return domain.Observation{}, err
 	}
 	var raw struct {
-		Status   domain.Status   `json:"status"`
-		Identity domain.Identity `json:"identity"`
-		QR       string          `json:"qr"`
-		Message  string          `json:"message"`
+		Status              domain.Status   `json:"status"`
+		Identity            domain.Identity `json:"identity"`
+		QR                  string          `json:"qr"`
+		Message             string          `json:"message"`
+		SavePromptVisible   bool            `json:"save_prompt_visible"`
+		ChatReady           bool            `json:"chat_ready"`
+		ConversationCount   int             `json:"conversation_count"`
+		FirstConversationID string          `json:"first_conversation_id"`
 	}
 	if err = json.Unmarshal(data, &raw); err != nil {
 		return domain.Observation{}, err
 	}
-	result := domain.Observation{Status: raw.Status, Identity: raw.Identity, Message: raw.Message}
+	result := domain.Observation{
+		Status: raw.Status, Identity: raw.Identity, Message: raw.Message,
+		SavePromptVisible: raw.SavePromptVisible, ChatReady: raw.ChatReady,
+		ConversationCount: raw.ConversationCount, FirstConversationID: raw.FirstConversationID,
+	}
 	if strings.HasPrefix(raw.QR, "data:image/png;base64,") {
 		result.QR, err = base64.StdEncoding.DecodeString(strings.TrimPrefix(raw.QR, "data:image/png;base64,"))
 	}
@@ -165,11 +173,20 @@ func (c *Client) Export(ctx context.Context) ([]byte, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
-	state, err := c.context.StorageState()
+	file, err := os.CreateTemp(c.loginRuntime.TempDir, "sparkpilot-storage-state-*.json")
 	if err != nil {
 		return nil, err
 	}
-	return json.Marshal(state)
+	path := file.Name()
+	if err = file.Close(); err != nil {
+		os.Remove(path)
+		return nil, err
+	}
+	defer os.Remove(path)
+	if _, err = c.context.StorageState(path); err != nil {
+		return nil, err
+	}
+	return os.ReadFile(path)
 }
 func (c *Client) Screenshot(ctx context.Context) ([]byte, error) {
 	if err := ctx.Err(); err != nil {
@@ -188,5 +205,3 @@ func (c *Client) Close() {
 		_ = c.runtime.Stop()
 	}
 }
-
-var errIdentity = errors.New("restored login identity could not be confirmed")
