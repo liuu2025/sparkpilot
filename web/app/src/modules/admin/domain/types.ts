@@ -3,6 +3,7 @@ export type PlatformUser = components['schemas']['AdminPlatformUser']
 export type ManagedAccount = components['schemas']['AdminDouyinAccount']
 export type Binding = components['schemas']['DouyinBinding']
 export type Audit = components['schemas']['AuditRecord']
+export type LoginAttempt = components['schemas']['DouyinLoginAttempt']
 export interface PackageInput {
   target_account?: string
   validity_type: 'duration' | 'fixed_date'

@@ -1,6 +1,9 @@
 package application
 
-import "testing"
+import (
+	"errors"
+	"testing"
+)
 
 func TestNormalizeSettingsSupportsLegacyAndExplicitTimeFormats(t *testing.T) {
 	tests := []struct {
@@ -28,5 +31,21 @@ func TestNormalizeSettingsSupportsLegacyAndExplicitTimeFormats(t *testing.T) {
 	}
 	if _, err := normalizeSettings("uid", "hello", false, "invalid", nil); err == nil {
 		t.Fatal("invalid message time format was accepted")
+	}
+}
+
+func TestNormalizeSettingsRequiresNonBlankMessageBody(t *testing.T) {
+	for _, message := range []string{"", "   ", "\n\t"} {
+		if _, err := normalizeSettings("uid", message, true, "full", []string{"10:00"}); !errors.Is(err, ErrMessageRequired) {
+			t.Fatalf("message %q error=%v", message, err)
+		}
+	}
+
+	settings, err := normalizeSettings("uid", "  续火花啦🔥  ", true, "full", []string{"10:00"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if settings.MessageText != "  续火花啦🔥  " {
+		t.Fatalf("message formatting was changed: %q", settings.MessageText)
 	}
 }

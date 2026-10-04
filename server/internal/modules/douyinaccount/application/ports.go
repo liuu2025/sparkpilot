@@ -34,6 +34,13 @@ type Repository interface {
 	Save(context.Context, domain.Identity, []byte) error
 }
 
+type LoginAttemptRepository interface {
+	CreateLoginAttempt(domain.Snapshot) error
+	UpdateLoginAttempt(domain.Snapshot) error
+	RecoverLoginAttempts(time.Time) error
+	ListLoginAttempts(string, domain.LoginAttemptFilter) (domain.LoginAttemptPage, error)
+}
+
 type AccountRepository interface {
 	List(ownerID string) ([]domain.Account, error)
 	Capacity(ownerID string) (*int, error)

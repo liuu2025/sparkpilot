@@ -5,7 +5,7 @@ import { useResource } from '@/shared/composables/useResource'
 import { errorText } from '@/shared/lib/format'
 import { accountApi } from '@/modules/douyin-account/adapters/api'
 import { settingsApi } from '../adapters/api'
-import { validateTimes, type MessageTimeFormat } from '../domain/settings'
+import { validateMessage, validateTimes, type MessageTimeFormat } from '../domain/settings'
 import type { Account } from '@/modules/douyin-account/domain/types'
 import type { DailyUsage } from '../domain/usage'
 export function useSettings(uid: string, admin: boolean) {
@@ -14,18 +14,24 @@ export function useSettings(uid: string, admin: boolean) {
     message = ref(''),
     messageTimeFormat = ref<MessageTimeFormat>('none'),
     times = ref<string[]>([]),
-    baseline = ref(''),
+    savedMessage = ref(''),
+    savedMessageTimeFormat = ref<MessageTimeFormat>('none'),
+    savedTimes = ref<string[]>([]),
+    loaded = ref(false),
     saving = ref(false),
     actionError = ref(''),
     enabled = ref(false),
     usage = ref<DailyUsage | null>(null)
-  const draft = computed(() => ({
-    message_text: message.value,
-    include_real_time: messageTimeFormat.value !== 'none',
-    message_time_format: messageTimeFormat.value,
-    schedule_times: times.value,
-  }))
-  const dirty = computed(() => !!baseline.value && JSON.stringify(draft.value) !== baseline.value)
+  const messageDirty = computed(
+    () =>
+      loaded.value &&
+      (message.value !== savedMessage.value ||
+        messageTimeFormat.value !== savedMessageTimeFormat.value),
+  )
+  const timesDirty = computed(
+    () => loaded.value && JSON.stringify(times.value) !== JSON.stringify(savedTimes.value),
+  )
+  const dirty = computed(() => messageDirty.value || timesDirty.value)
   useResource(
     async () => {
       if (admin || account.value?.credential.status !== 'checking') return null
@@ -54,13 +60,16 @@ export function useSettings(uid: string, admin: boolean) {
     messageTimeFormat.value =
       settings.message_time_format || (settings.include_real_time ? 'full' : 'none')
     times.value = [...settings.schedule_times]
-    baseline.value = JSON.stringify(draft.value)
+    savedMessage.value = message.value
+    savedMessageTimeFormat.value = messageTimeFormat.value
+    savedTimes.value = [...times.value]
+    loaded.value = true
     enabled.value = status.real_sending_enabled
     usage.value = dailyUsage
     return settings
   }, null)
-  async function save() {
-    const error = validateTimes(times.value)
+  async function saveMessage() {
+    const error = validateMessage(message.value)
     if (error) {
       actionError.value = error
       return false
@@ -68,9 +77,48 @@ export function useSettings(uid: string, admin: boolean) {
     saving.value = true
     actionError.value = ''
     try {
-      await settingsApi.save(uid, draft.value, admin)
-      baseline.value = JSON.stringify(draft.value)
-      ElMessage.success('设置已保存')
+      await settingsApi.save(
+        uid,
+        {
+          message_text: message.value,
+          include_real_time: messageTimeFormat.value !== 'none',
+          message_time_format: messageTimeFormat.value,
+          schedule_times: savedTimes.value,
+        },
+        admin,
+      )
+      savedMessage.value = message.value
+      savedMessageTimeFormat.value = messageTimeFormat.value
+      ElMessage.success('消息内容已保存')
+      return true
+    } catch (e) {
+      actionError.value = errorText(e)
+      return false
+    } finally {
+      saving.value = false
+    }
+  }
+  async function saveTimes() {
+    const error = validateMessage(savedMessage.value) || validateTimes(times.value)
+    if (error) {
+      actionError.value = validateMessage(savedMessage.value) ? '请先保存消息内容' : error
+      return false
+    }
+    saving.value = true
+    actionError.value = ''
+    try {
+      await settingsApi.save(
+        uid,
+        {
+          message_text: savedMessage.value,
+          include_real_time: savedMessageTimeFormat.value !== 'none',
+          message_time_format: savedMessageTimeFormat.value,
+          schedule_times: times.value,
+        },
+        admin,
+      )
+      savedTimes.value = [...times.value]
+      ElMessage.success('发送时间已保存')
       return true
     } catch (e) {
       actionError.value = errorText(e)
@@ -81,9 +129,24 @@ export function useSettings(uid: string, admin: boolean) {
   }
   async function automatic(value: boolean) {
     if (!account.value) return
-    if (value && (dirty.value || !message.value.trim() || times.value.length === 0)) {
-      actionError.value = '请先保存消息内容和发送时间，再开启自动发送'
-      return
+    if (value) {
+      const messageError = validateMessage(message.value)
+      if (messageError) {
+        actionError.value = messageError
+        return
+      }
+      if (times.value.length === 0) {
+        actionError.value = '请至少设置一个发送时间，再开启自动发送'
+        return
+      }
+      if (messageDirty.value) {
+        actionError.value = '请先保存消息内容，再开启自动发送'
+        return
+      }
+      if (timesDirty.value) {
+        actionError.value = '请先保存发送时间，再开启自动发送'
+        return
+      }
     }
     saving.value = true
     try {
@@ -127,7 +190,10 @@ export function useSettings(uid: string, admin: boolean) {
     enabled,
     usage,
     dirty,
-    save,
+    messageDirty,
+    timesDirty,
+    saveMessage,
+    saveTimes,
     automatic,
   }
 }

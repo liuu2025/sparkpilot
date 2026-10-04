@@ -7,6 +7,7 @@ import type { PlatformUser } from '../domain/types'
 import CollectionShell from '../components/CollectionShell.vue'
 import StatusBadge from '@/shared/components/StatusBadge.vue'
 import { dateTime, errorText } from '@/shared/lib/format'
+import { subscriptionSummaryText } from '@/modules/subscription/domain/summary'
 const { data, error, loading, load, query } = useCollection(async (p) => {
   const result = await adminApi.users(p)
   return { items: result.users, total: result.total }
@@ -82,6 +83,7 @@ async function change(user: PlatformUser) {
             <th>平台账号</th>
             <th>抖音号 / 注册时间</th>
             <th>状态</th>
+            <th>套餐</th>
             <th>操作</th>
           </tr>
         </thead>
@@ -102,6 +104,9 @@ async function change(user: PlatformUser) {
                 :status="user.status"
                 :label="user.status === 'cancelled' ? '已注销' : undefined"
               /><small>{{ user.disabled_reason }}</small>
+            </td>
+            <td>
+              <span class="small">{{ subscriptionSummaryText(user.subscription) }}</span>
             </td>
             <td>
               <RouterLink
@@ -146,6 +151,7 @@ async function change(user: PlatformUser) {
           {{ user.douyin_account_count }} 个抖音号 · 注册周期 {{ user.lifecycle_no }}
         </p>
         <p class="small muted">创建于 {{ dateTime(user.created_at, true) }}</p>
+        <p class="small muted">套餐：{{ subscriptionSummaryText(user.subscription) }}</p>
         <p v-if="user.disabled_reason" class="notice">{{ user.disabled_reason }}</p>
         <div class="row wrap">
           <RouterLink

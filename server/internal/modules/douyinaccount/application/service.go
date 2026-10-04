@@ -5,6 +5,7 @@ import (
 	"crypto/rand"
 	"encoding/hex"
 	"errors"
+	"log"
 	"sparkpilot/server/internal/modules/douyinaccount/domain"
 	"sync"
 	"time"
@@ -58,6 +59,7 @@ type Service struct {
 	factory     BrowserFactory
 	runtimes    RuntimePool
 	repository  Repository
+	attempts    LoginAttemptRepository
 	screenshots ScreenshotStore
 	config      Config
 }
@@ -67,7 +69,13 @@ func New(factory BrowserFactory, runtimes RuntimePool, repository Repository, co
 	if len(stores) > 0 {
 		screenshots = stores[0]
 	}
-	return &Service{sessions: make(map[string]*session), factory: factory, runtimes: runtimes, repository: repository, screenshots: screenshots, config: config.defaults()}
+	attempts, _ := repository.(LoginAttemptRepository)
+	if attempts != nil {
+		if err := attempts.RecoverLoginAttempts(time.Now().UTC()); err != nil {
+			log.Printf("恢复抖音登录记录失败 err=%v", err)
+		}
+	}
+	return &Service{sessions: make(map[string]*session), factory: factory, runtimes: runtimes, repository: repository, attempts: attempts, screenshots: screenshots, config: config.defaults()}
 }
 
 func (s *Service) Start(owners ...string) (domain.Snapshot, error) {
@@ -97,11 +105,23 @@ func (s *Service) Start(owners ...string) (domain.Snapshot, error) {
 	owner := ownerFrom(owners)
 	ctx = domain.WithOwner(ctx, owner)
 	ctx = domain.WithLoginSession(ctx, id)
-	item := &session{snapshot: domain.Snapshot{ID: id, Status: domain.Starting, CreatedAt: now, UpdatedAt: now}, actions: make(chan domain.Action, 1), cancel: cancel, done: make(chan struct{})}
+	item := &session{snapshot: domain.Snapshot{OwnerID: owner, ID: id, Status: domain.Starting, CreatedAt: now, UpdatedAt: now}, actions: make(chan domain.Action, 1), cancel: cancel, done: make(chan struct{})}
+	if s.attempts != nil {
+		if err := s.attempts.CreateLoginAttempt(item.snapshot); err != nil {
+			cancel()
+			return domain.Snapshot{}, err
+		}
+	}
 	s.sessions[id] = item
-	item.snapshot.OwnerID = owner
 	go s.run(ctx, item)
 	return item.snapshot, nil
+}
+
+func (s *Service) ListLoginAttempts(adminID string, filter domain.LoginAttemptFilter) (domain.LoginAttemptPage, error) {
+	if s.attempts == nil {
+		return domain.LoginAttemptPage{}, errors.New("login attempt repository unavailable")
+	}
+	return s.attempts.ListLoginAttempts(adminID, filter)
 }
 
 func ownerFrom(owners []string) string {

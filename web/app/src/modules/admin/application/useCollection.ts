@@ -17,6 +17,8 @@ export function useCollection<T>(
         'actor_account',
         'action',
         'douyin_uid',
+        'created_from',
+        'created_to',
       ]) {
         const value = query.field(name)
         if (value) params[name] = value

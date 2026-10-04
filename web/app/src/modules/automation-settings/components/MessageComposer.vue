@@ -94,7 +94,7 @@ onBeforeUnmount(() => window.clearInterval(timer))
         <span>以当前北京时间为例</span>
       </div>
       <div class="message-bubble" :class="{ empty: !preview.trim() }">
-        {{ preview.trim() ? preview : '请先填写消息内容' }}
+        {{ preview.trim() ? preview : '请先填写自定义消息，时间不能单独发送' }}
       </div>
       <p class="small muted">真正发送时，会在每个对象发送前生成当时的真实时间。</p>
     </div>

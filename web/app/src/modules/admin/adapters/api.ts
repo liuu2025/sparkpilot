@@ -1,5 +1,12 @@
 import { get, put, post, key } from '@/shared/api/http'
-import type { PlatformUser, ManagedAccount, Binding, Audit, PackageInput } from '../domain/types'
+import type {
+  PlatformUser,
+  ManagedAccount,
+  Binding,
+  Audit,
+  LoginAttempt,
+  PackageInput,
+} from '../domain/types'
 export const adminApi = {
   users: (params: object) =>
     get<{ users: PlatformUser[]; total: number }>('/admin/platform-users', params),
@@ -9,6 +16,8 @@ export const adminApi = {
     get<{ accounts: ManagedAccount[]; total: number }>('/admin/douyin/accounts', params),
   bindings: (params: object) =>
     get<{ bindings: Binding[]; total: number }>('/admin/douyin/bindings', params),
+  loginAttempts: (params: object) =>
+    get<{ attempts: LoginAttempt[]; total: number }>('/admin/douyin/login-attempts', params),
   audit: (params: object) => get<{ records: Audit[]; total: number }>('/admin/audit-log', params),
   sending: () => get<{ real_sending_enabled: boolean }>('/automation/status'),
   setSending: (enabled: boolean) =>

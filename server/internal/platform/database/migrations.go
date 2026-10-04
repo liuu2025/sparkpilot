@@ -23,6 +23,7 @@ var migrations = []migration{
 	{version: 10, statements: schemaV10},
 	{version: 11, statements: schemaV11},
 	{version: 12, statements: schemaV12},
+	{version: 13, statements: schemaV13},
 }
 
 func migrate(db *sql.DB) error {

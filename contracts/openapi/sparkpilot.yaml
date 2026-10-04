@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: Sparkpilot local API
-  version: 0.1.0
+  version: 0.2.0
   description: Sparkpilot 正式前端与 Go 后端之间的接口契约。所有业务接口均需平台会话 Cookie。
 servers:
   - url: http://127.0.0.1:6010
@@ -237,7 +237,10 @@ paths:
               type: object
               required: [ message_text, include_real_time, schedule_times ]
               properties:
-                message_text: { type: string }
+                message_text:
+                  type: string
+                  minLength: 1
+                  description: 自定义消息正文，去除首尾空白后不能为空；附带时间不能单独作为发送内容
                 include_real_time: { type: boolean }
                 message_time_format:
                   type: string
@@ -766,6 +769,32 @@ paths:
                   bindings: { type: array, items: { $ref: '#/components/schemas/DouyinBinding' } }
                   total: { type: integer }
         '403': { $ref: '#/components/responses/Error' }
+  /api/v1/admin/douyin/login-attempts:
+    get:
+      summary: 管理员分页查询抖音号添加与登录记录
+      parameters:
+        - { name: owner_account, in: query, schema: { type: string } }
+        - {
+            name: status,
+            in: query,
+            schema: { type: string, enum: [ starting, waiting_qr, waiting_verification, waiting_sms, identifying, verifying_storage, logged_in, failed, cancelled, expired ] }
+          }
+        - { name: created_from, in: query, schema: { type: string, format: date-time } }
+        - { name: created_to, in: query, schema: { type: string, format: date-time } }
+        - { name: limit, in: query, schema: { type: integer, minimum: 1, maximum: 100, default: 20 } }
+        - { name: offset, in: query, schema: { type: integer, minimum: 0, default: 0 } }
+      responses:
+        '200':
+          description: 登录记录不包含二维码、短信验证码、Cookie、登录凭证或远程控制链接。
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [ attempts, total ]
+                properties:
+                  attempts: { type: array, items: { $ref: '#/components/schemas/DouyinLoginAttempt' } }
+                  total: { type: integer }
+        '403': { $ref: '#/components/responses/Error' }
   /api/v1/admin/automation/jobs:
     get:
       summary: 管理员分页查询全局发送队列
@@ -1282,6 +1311,8 @@ paths:
               properties:
                 message_text:
                   type: string
+                  minLength: 1
+                  description: 自定义消息正文，去除首尾空白后不能为空；附带时间不能单独作为发送内容
                 include_real_time:
                   type: boolean
                 message_time_format:
@@ -1371,7 +1402,7 @@ components:
         lifecycle_no: { type: integer, minimum: 1 }
     AdminPlatformUser:
       type: object
-      required: [ account, role, status, lifecycle_no, created_at, douyin_account_count ]
+      required: [ account, role, status, lifecycle_no, created_at, douyin_account_count, subscription ]
       properties:
         account: { type: string }
         role: { type: string, enum: [ admin, user ] }
@@ -1382,6 +1413,7 @@ components:
         disabled_reason: { type: string }
         cancelled_at: { type: string, format: date-time }
         douyin_account_count: { type: integer }
+        subscription: { $ref: '#/components/schemas/SubscriptionSummary' }
     DouyinIdentity:
       type: object
       required: [ uid, douyin_id, nickname ]
@@ -1398,7 +1430,7 @@ components:
         credential: { $ref: '#/components/schemas/CredentialState' }
     AdminDouyinAccount:
       type: object
-      required: [ identity, owner_platform_account, automatic_sending_enabled, credential, management_order, created_at ]
+      required: [ identity, owner_platform_account, automatic_sending_enabled, credential, management_order, created_at, subscription, participation ]
       properties:
         identity: { $ref: '#/components/schemas/DouyinIdentity' }
         owner_platform_account: { type: string }
@@ -1406,6 +1438,24 @@ components:
         credential: { $ref: '#/components/schemas/CredentialState' }
         management_order: { type: integer }
         created_at: { type: string, format: date-time }
+        subscription: { $ref: '#/components/schemas/SubscriptionSummary' }
+        participation: { $ref: '#/components/schemas/SendParticipation' }
+    SubscriptionSummary:
+      type: object
+      required: [ state ]
+      properties:
+        state: { type: string, enum: [ unlimited, active, scheduled, expired, none ] }
+        active_until: { type: string, format: date-time }
+        next_starts_at: { type: string, format: date-time }
+        last_expired_at: { type: string, format: date-time }
+    SendParticipation:
+      type: object
+      required: [ eligible, reason, message ]
+      properties:
+        eligible: { type: boolean }
+        reason: { type: string }
+        message: { type: string, description: 面向管理员展示的中文发送资格说明 }
+        next_occurrence: { type: string, format: date-time }
     DouyinBinding:
       type: object
       required: [ id, identity, owner_platform_account, owner_lifecycle_no, started_at, current ]
@@ -1445,7 +1495,9 @@ components:
       required: [ douyin_uid, message_text, include_real_time, message_time_format, schedule_times, timezone, updated_at ]
       properties:
         douyin_uid: { type: string }
-        message_text: { type: string }
+        message_text:
+          type: string
+          description: 自定义消息正文；保存设置时去除首尾空白后不能为空
         include_real_time: { type: boolean }
         message_time_format: { type: string, enum: [ none, full, compact ] }
         schedule_times:
@@ -1465,6 +1517,22 @@ components:
         occurred_at: { type: string, format: date-time }
         screenshot_url: { type: string }
         details: { type: object, additionalProperties: true }
+    DouyinLoginAttempt:
+      type: object
+      required: [ id, owner_platform_account, owner_lifecycle_no, status, created_at, updated_at ]
+      properties:
+        id: { type: string }
+        owner_platform_account: { type: string }
+        owner_lifecycle_no: { type: integer, minimum: 1 }
+        status: { type: string, enum: [ starting, waiting_qr, waiting_verification, waiting_sms, identifying, verifying_storage, logged_in, failed, cancelled, expired ] }
+        identity: { $ref: '#/components/schemas/DouyinIdentity' }
+        message: { type: string }
+        result_type: { type: string, enum: [ initial_bind, rebind, transfer, credential_updated ] }
+        error: { $ref: '#/components/schemas/ErrorRecord' }
+        created_at: { type: string, format: date-time }
+        updated_at: { type: string, format: date-time }
+        expires_at: { type: string, format: date-time }
+        finished_at: { type: string, format: date-time }
     LoginSession:
       type: object
       required: [ id, status, created_at, updated_at ]

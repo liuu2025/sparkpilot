@@ -37,8 +37,13 @@ export function formatMessageTime(format: MessageTimeFormat, at: Date) {
 }
 
 export function buildMessagePreview(message: string, format: MessageTimeFormat, at: Date) {
+  if (!message.trim()) return ''
   const time = formatMessageTime(format, at)
   return time ? `${message}\n${time}` : message
+}
+
+export function validateMessage(message: string) {
+  return message.trim() ? '' : '请填写自定义消息；附带时间不能单独作为发送内容'
 }
 
 export function validateTimes(times: string[]) {

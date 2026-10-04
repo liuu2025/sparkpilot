@@ -131,3 +131,27 @@ func TestRunningJobCanReserveQuotaAfterOwnershipTransfer(t *testing.T) {
 		t.Fatalf("running old-owner job was interrupted: %+v err=%v", allowance, err)
 	}
 }
+
+func TestSubscriptionSummaryDistinguishesAdministratorActiveAndScheduled(t *testing.T) {
+	repository := testRepository(t)
+	now := time.Date(2026, 10, 4, 10, 0, 0, 0, time.UTC)
+
+	admin, err := repository.Summary("admin", now)
+	if err != nil || admin.State != "unlimited" {
+		t.Fatalf("admin summary=%+v err=%v", admin, err)
+	}
+	ordinary, err := repository.Summary("user", now)
+	if err != nil || ordinary.State != "none" {
+		t.Fatalf("empty summary=%+v err=%v", ordinary, err)
+	}
+	if _, err = repository.DB.Exec(`INSERT INTO package_entitlements(
+	  owner_user_id,source,validity_type,starts_at,expires_at,created_at)
+	  VALUES('user','admin_grant','duration',?,?,?)`,
+		now.Add(time.Hour).UnixMilli(), now.AddDate(0, 0, 7).UnixMilli(), now.UnixMilli()); err != nil {
+		t.Fatal(err)
+	}
+	scheduled, err := repository.Summary("user", now)
+	if err != nil || scheduled.State != "scheduled" || scheduled.NextStartsAt == nil || !scheduled.NextStartsAt.Equal(now.Add(time.Hour)) {
+		t.Fatalf("scheduled summary=%+v err=%v", scheduled, err)
+	}
+}

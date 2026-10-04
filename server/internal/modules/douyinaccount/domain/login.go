@@ -2,6 +2,7 @@ package domain
 
 import (
 	"context"
+	subscriptiondomain "sparkpilot/server/internal/modules/subscription/domain"
 	"time"
 )
 
@@ -64,12 +65,23 @@ type AccountFilter struct {
 }
 
 type AdminAccount struct {
-	Identity                Identity        `json:"identity"`
-	OwnerPlatformAccount    string          `json:"owner_platform_account"`
-	AutomaticSendingEnabled bool            `json:"automatic_sending_enabled"`
-	Credential              CredentialState `json:"credential"`
-	ManagementOrder         int             `json:"management_order"`
-	CreatedAt               time.Time       `json:"created_at"`
+	OwnerID                 string                     `json:"-"`
+	OwnerStatus             string                     `json:"-"`
+	Identity                Identity                   `json:"identity"`
+	OwnerPlatformAccount    string                     `json:"owner_platform_account"`
+	AutomaticSendingEnabled bool                       `json:"automatic_sending_enabled"`
+	Credential              CredentialState            `json:"credential"`
+	ManagementOrder         int                        `json:"management_order"`
+	CreatedAt               time.Time                  `json:"created_at"`
+	Subscription            subscriptiondomain.Summary `json:"subscription"`
+	Participation           Participation              `json:"participation"`
+}
+
+type Participation struct {
+	Eligible       bool       `json:"eligible"`
+	Reason         string     `json:"reason"`
+	Message        string     `json:"message"`
+	NextOccurrence *time.Time `json:"next_occurrence,omitempty"`
 }
 
 type AccountPage struct {
@@ -130,6 +142,35 @@ type Snapshot struct {
 	CreatedAt time.Time    `json:"created_at"`
 	UpdatedAt time.Time    `json:"updated_at"`
 	ExpiresAt *time.Time   `json:"expires_at,omitempty"`
+}
+
+type LoginAttemptFilter struct {
+	OwnerAccount string
+	Status       string
+	CreatedFrom  *time.Time
+	CreatedTo    *time.Time
+	Limit        int
+	Offset       int
+}
+
+type LoginAttemptRecord struct {
+	ID                   string       `json:"id"`
+	OwnerPlatformAccount string       `json:"owner_platform_account"`
+	OwnerLifecycleNo     int          `json:"owner_lifecycle_no"`
+	Status               Status       `json:"status"`
+	Identity             *Identity    `json:"identity,omitempty"`
+	Message              string       `json:"message,omitempty"`
+	ResultType           string       `json:"result_type,omitempty"`
+	Error                *ErrorRecord `json:"error,omitempty"`
+	CreatedAt            time.Time    `json:"created_at"`
+	UpdatedAt            time.Time    `json:"updated_at"`
+	ExpiresAt            *time.Time   `json:"expires_at,omitempty"`
+	FinishedAt           *time.Time   `json:"finished_at,omitempty"`
+}
+
+type LoginAttemptPage struct {
+	Attempts []LoginAttemptRecord `json:"attempts"`
+	Total    int                  `json:"total"`
 }
 
 type ErrorRecord struct {

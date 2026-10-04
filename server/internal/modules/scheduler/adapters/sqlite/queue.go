@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"sparkpilot/server/internal/modules/scheduler/application"
 	"sparkpilot/server/internal/modules/scheduler/domain"
+	"strings"
 	"time"
 )
 
@@ -38,6 +39,9 @@ func (r QueueRepository) EnqueueDueScheduled(now time.Time, grace time.Duration)
 		if err = rows.Scan(&item.ownerID, &item.douyinUID, &item.message, &item.includeTime, &item.messageTimeFormat, &item.timezone, &item.first, &item.second, &item.role); err != nil {
 			rows.Close()
 			return 0, err
+		}
+		if strings.TrimSpace(item.message) == "" {
+			continue
 		}
 		candidates = append(candidates, item)
 	}
@@ -167,7 +171,7 @@ func (r QueueRepository) EnqueueTest(ownerID, douyinUID string, now time.Time) (
 	case "checking":
 		return domain.Job{}, application.ErrCredentialChecking
 	}
-	if message == "" {
+	if strings.TrimSpace(message) == "" {
 		return domain.Job{}, application.ErrMessageEmpty
 	}
 	location, err := time.LoadLocation(timezone)

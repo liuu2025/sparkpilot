@@ -1,5 +1,6 @@
 <script setup lang="ts">
-import { Plus, ArrowUpRight, CalendarClock, ShieldCheck } from 'lucide-vue-next'
+import { computed } from 'vue'
+import { Plus, ArrowUpRight, CalendarClock, ShieldCheck, Crown } from 'lucide-vue-next'
 import PageHeader from '@/shared/components/PageHeader.vue'
 import StatePanel from '@/shared/components/StatePanel.vue'
 import StatusBadge from '@/shared/components/StatusBadge.vue'
@@ -41,6 +42,19 @@ const {
   error: subscriptionError,
   loading: subscriptionLoading,
 } = useResource(subscriptionApi.status, null, 30000)
+const packageSummary = computed(() => {
+  if (subscriptionLoading.value) return '正在读取套餐状态'
+  if (subscriptionError.value || !subscription.value) return '套餐状态暂时无法读取'
+  if (subscription.value.unlimited) return '管理员权益 · 发送目标不限'
+  if (subscription.value.active && subscription.value.active_until)
+    return `套餐有效至 ${dateTime(subscription.value.active_until)}`
+  const now = Date.now()
+  const future = subscription.value.entitlements
+    .filter((item) => new Date(item.starts_at).getTime() > now)
+    .sort((a, b) => new Date(a.starts_at).getTime() - new Date(b.starts_at).getTime())[0]
+  if (future) return `套餐将于 ${dateTime(future.starts_at)} 生效`
+  return '当前暂无有效套餐'
+})
 const plan = (uid: string) => plans.value.schedules?.find((item) => item.douyin_uid === uid)
 const next = (uid: string) =>
   plan(uid)?.next_occurrences?.[0]
@@ -144,6 +158,13 @@ const { data: usages } = useResource(
       </div>
     </div>
   </div>
+  <RouterLink to="/subscription" class="package-summary panel row between">
+    <span class="row">
+      <Crown :size="19" />
+      <span><strong>我的套餐</strong><small>{{ packageSummary }}</small></span>
+    </span>
+    <span class="text-button small">查看 →</span>
+  </RouterLink>
   <div class="section-head">
     <h2>
       已绑定账号
@@ -259,5 +280,17 @@ const { data: usages } = useResource(
 .participation-link {
   color: var(--primary);
   white-space: nowrap;
+}
+
+.package-summary {
+  color: inherit;
+  text-decoration: none;
+  padding: 14px 18px;
+}
+
+.package-summary small {
+  display: block;
+  color: var(--muted);
+  margin-top: 3px;
 }
 </style>

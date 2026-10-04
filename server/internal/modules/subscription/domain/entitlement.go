@@ -34,6 +34,13 @@ type Status struct {
 	Entitlements     []Entitlement `json:"entitlements"`
 }
 
+type Summary struct {
+	State         string     `json:"state"`
+	ActiveUntil   *time.Time `json:"active_until,omitempty"`
+	NextStartsAt  *time.Time `json:"next_starts_at,omitempty"`
+	LastExpiredAt *time.Time `json:"last_expired_at,omitempty"`
+}
+
 type CreateOffer struct {
 	Name           string
 	ValidityType   string

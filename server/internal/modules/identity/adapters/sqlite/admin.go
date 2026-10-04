@@ -5,6 +5,7 @@ import (
 	"errors"
 	"sparkpilot/server/internal/modules/identity/application"
 	"sparkpilot/server/internal/modules/identity/domain"
+	subscriptionsqlite "sparkpilot/server/internal/modules/subscription/adapters/sqlite"
 	"strings"
 	"time"
 )
@@ -37,7 +38,7 @@ func (r Repository) ListUsers(adminID string, filter domain.UserFilter) (domain.
 		return domain.UserPage{}, err
 	}
 	queryArguments := append(append([]any{}, arguments...), filter.Limit, filter.Offset)
-	rows, err := r.DB.Query(`SELECT u.account,u.role,CASE WHEN u.cancelled_at IS NOT NULL THEN 'cancelled' ELSE u.status END,
+	rows, err := r.DB.Query(`SELECT u.id,u.account,u.role,CASE WHEN u.cancelled_at IS NOT NULL THEN 'cancelled' ELSE u.status END,
 	  u.created_at,u.disabled_at,u.disabled_reason,u.cancelled_at,u.account_lifecycle_no,
 	  (SELECT COUNT(*) FROM douyin_accounts a WHERE a.owner_user_id=u.id AND a.active=1)
 	  FROM platform_users u`+where+` ORDER BY u.created_seq LIMIT ? OFFSET ?`, queryArguments...)
@@ -46,12 +47,14 @@ func (r Repository) ListUsers(adminID string, filter domain.UserFilter) (domain.
 	}
 	defer rows.Close()
 	result := domain.UserPage{Users: []domain.AdminUser{}, Total: total}
+	userIDs := make([]string, 0, filter.Limit)
 	for rows.Next() {
 		var item domain.AdminUser
+		var userID string
 		var created int64
 		var disabled sql.NullInt64
 		var cancelled sql.NullInt64
-		if err = rows.Scan(&item.Account, &item.Role, &item.Status, &created, &disabled, &item.DisabledReason,
+		if err = rows.Scan(&userID, &item.Account, &item.Role, &item.Status, &created, &disabled, &item.DisabledReason,
 			&cancelled, &item.LifecycleNo, &item.DouyinAccountCount); err != nil {
 			return domain.UserPage{}, err
 		}
@@ -65,8 +68,23 @@ func (r Repository) ListUsers(adminID string, filter domain.UserFilter) (domain.
 			item.CancelledAt = &value
 		}
 		result.Users = append(result.Users, item)
+		userIDs = append(userIDs, userID)
 	}
-	return result, rows.Err()
+	if err = rows.Err(); err != nil {
+		return domain.UserPage{}, err
+	}
+	if err = rows.Close(); err != nil {
+		return domain.UserPage{}, err
+	}
+	subscriptions := subscriptionsqlite.Repository{DB: r.DB}
+	now := time.Now().UTC()
+	for index, userID := range userIDs {
+		result.Users[index].Subscription, err = subscriptions.Summary(userID, now)
+		if err != nil {
+			return domain.UserPage{}, err
+		}
+	}
+	return result, nil
 }
 
 func (r Repository) SetUserStatus(adminID, account, status, reason string, now time.Time) error {

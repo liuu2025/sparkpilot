@@ -1,6 +1,9 @@
 package domain
 
-import "time"
+import (
+	subscriptiondomain "sparkpilot/server/internal/modules/subscription/domain"
+	"time"
+)
 
 type User struct {
 	ID          string `json:"id"`
@@ -19,15 +22,16 @@ type UserFilter struct {
 }
 
 type AdminUser struct {
-	Account            string     `json:"account"`
-	Role               string     `json:"role"`
-	Status             string     `json:"status"`
-	CreatedAt          time.Time  `json:"created_at"`
-	DisabledAt         *time.Time `json:"disabled_at,omitempty"`
-	DisabledReason     string     `json:"disabled_reason,omitempty"`
-	CancelledAt        *time.Time `json:"cancelled_at,omitempty"`
-	LifecycleNo        int        `json:"lifecycle_no"`
-	DouyinAccountCount int        `json:"douyin_account_count"`
+	Account            string                     `json:"account"`
+	Role               string                     `json:"role"`
+	Status             string                     `json:"status"`
+	CreatedAt          time.Time                  `json:"created_at"`
+	DisabledAt         *time.Time                 `json:"disabled_at,omitempty"`
+	DisabledReason     string                     `json:"disabled_reason,omitempty"`
+	CancelledAt        *time.Time                 `json:"cancelled_at,omitempty"`
+	LifecycleNo        int                        `json:"lifecycle_no"`
+	DouyinAccountCount int                        `json:"douyin_account_count"`
+	Subscription       subscriptiondomain.Summary `json:"subscription"`
 }
 
 type UserPage struct {

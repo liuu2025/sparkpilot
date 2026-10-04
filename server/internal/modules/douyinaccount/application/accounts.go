@@ -10,7 +10,8 @@ import (
 
 var ErrAccountNotFound = errors.New("douyin account not found")
 var ErrInvalidSettings = errors.New("invalid automation settings")
-var ErrSettingsIncomplete = errors.New("请先填写消息并设置至少一个发送时间")
+var ErrMessageRequired = errors.New("请填写自定义消息；附带时间不能单独作为发送内容")
+var ErrSettingsIncomplete = errors.New("请至少设置一个发送时间")
 var ErrAccountLimit = errors.New("普通平台账号最多同时管理两个抖音号")
 
 type AccountService struct{ repository AccountRepository }
@@ -59,7 +60,10 @@ func (s *AccountService) SetAutomaticSending(ownerID, uid string, enabled bool) 
 		if err != nil {
 			return domain.Account{}, err
 		}
-		if strings.TrimSpace(settings.MessageText) == "" || len(settings.ScheduleTimes) == 0 {
+		if strings.TrimSpace(settings.MessageText) == "" {
+			return domain.Account{}, ErrMessageRequired
+		}
+		if len(settings.ScheduleTimes) == 0 {
 			return domain.Account{}, ErrSettingsIncomplete
 		}
 	}
@@ -79,6 +83,9 @@ func (s *AccountService) SaveAutomationSettings(ownerID, uid, message string, in
 }
 
 func normalizeSettings(uid, message string, includeRealTime bool, messageTimeFormat string, scheduleTimes []string) (domain.AutomationSettings, error) {
+	if strings.TrimSpace(message) == "" {
+		return domain.AutomationSettings{}, ErrMessageRequired
+	}
 	if messageTimeFormat == "" {
 		if includeRealTime {
 			messageTimeFormat = "full"

@@ -8,6 +8,9 @@ import (
 	"regexp"
 	"sparkpilot/server/internal/modules/douyinaccount/application"
 	"sparkpilot/server/internal/modules/douyinaccount/domain"
+	"strconv"
+	"strings"
+	"time"
 )
 
 type Handler struct {
@@ -51,10 +54,67 @@ func (h Handler) Register(mux *http.ServeMux) {
 	mux.HandleFunc("PUT /api/v1/douyin/accounts/{uid}/automation-settings", h.guard(h.saveAutomationSettings))
 	mux.HandleFunc("GET /api/v1/admin/douyin/accounts", h.adminGuard(h.adminAccounts))
 	mux.HandleFunc("GET /api/v1/admin/douyin/bindings", h.adminGuard(h.adminBindings))
+	mux.HandleFunc("GET /api/v1/admin/douyin/login-attempts", h.adminGuard(h.adminLoginAttempts))
 	mux.HandleFunc("GET /api/v1/admin/douyin/accounts/{uid}", h.adminGuard(h.managementAccount))
 	mux.HandleFunc("GET /api/v1/admin/douyin/accounts/{uid}/automation-settings", h.adminGuard(h.managementSettings))
 	mux.HandleFunc("PUT /api/v1/admin/douyin/accounts/{uid}/automation-settings", h.adminGuard(h.managementSave))
 	mux.HandleFunc("PUT /api/v1/admin/douyin/accounts/{uid}/automatic-sending", h.adminGuard(h.managementAutomatic))
+}
+
+func (h Handler) adminLoginAttempts(w http.ResponseWriter, r *http.Request) {
+	limit, err := strconv.Atoi(defaultValue(r.URL.Query().Get("limit"), "20"))
+	if err != nil {
+		write(w, http.StatusBadRequest, map[string]string{"error": "登录记录筛选条件无效"})
+		return
+	}
+	offset, err := strconv.Atoi(defaultValue(r.URL.Query().Get("offset"), "0"))
+	if err != nil || limit < 1 || limit > 100 || offset < 0 {
+		write(w, http.StatusBadRequest, map[string]string{"error": "登录记录筛选条件无效"})
+		return
+	}
+	filter := domain.LoginAttemptFilter{
+		OwnerAccount: strings.TrimSpace(r.URL.Query().Get("owner_account")),
+		Status:       strings.TrimSpace(r.URL.Query().Get("status")),
+		Limit:        limit,
+		Offset:       offset,
+	}
+	validStatus := map[string]bool{"": true, "starting": true, "waiting_qr": true, "waiting_verification": true,
+		"waiting_sms": true, "identifying": true, "verifying_storage": true, "logged_in": true,
+		"failed": true, "cancelled": true, "expired": true}
+	if !validStatus[filter.Status] {
+		write(w, http.StatusBadRequest, map[string]string{"error": "登录记录状态无效"})
+		return
+	}
+	if value := r.URL.Query().Get("created_from"); value != "" {
+		parsed, parseErr := time.Parse(time.RFC3339, value)
+		if parseErr != nil {
+			write(w, http.StatusBadRequest, map[string]string{"error": "开始时间无效"})
+			return
+		}
+		filter.CreatedFrom = &parsed
+	}
+	if value := r.URL.Query().Get("created_to"); value != "" {
+		parsed, parseErr := time.Parse(time.RFC3339, value)
+		if parseErr != nil {
+			write(w, http.StatusBadRequest, map[string]string{"error": "结束时间无效"})
+			return
+		}
+		filter.CreatedTo = &parsed
+	}
+	adminID, _ := h.Admin(r)
+	page, err := h.Service.ListLoginAttempts(adminID, filter)
+	if err != nil {
+		write(w, http.StatusInternalServerError, map[string]string{"error": "无法读取抖音号添加记录"})
+		return
+	}
+	write(w, http.StatusOK, page)
+}
+
+func defaultValue(value, fallback string) string {
+	if value == "" {
+		return fallback
+	}
+	return value
 }
 
 func (h Handler) adminGuard(next http.HandlerFunc) http.HandlerFunc {
@@ -115,7 +175,7 @@ func failure(w http.ResponseWriter, err error) {
 	case errors.Is(err, application.ErrSettingsIncomplete):
 		status = 409
 		message = err.Error()
-	case errors.Is(err, application.ErrInvalidSettings):
+	case errors.Is(err, application.ErrInvalidSettings), errors.Is(err, application.ErrMessageRequired):
 		status = 400
 		message = err.Error()
 	case errors.Is(err, application.ErrAccountLimit):

@@ -49,6 +49,35 @@ func (r Repository) Status(ownerID string, now time.Time) (domain.Status, error)
 	return status, nil
 }
 
+func (r Repository) Summary(ownerID string, now time.Time) (domain.Summary, error) {
+	status, err := r.Status(ownerID, now)
+	if err != nil {
+		return domain.Summary{}, err
+	}
+	if status.Unlimited {
+		return domain.Summary{State: "unlimited"}, nil
+	}
+	if status.Active {
+		return domain.Summary{State: "active", ActiveUntil: status.ActiveUntil}, nil
+	}
+	for _, item := range status.Entitlements {
+		if item.StartsAt.After(now) {
+			value := item.StartsAt
+			return domain.Summary{State: "scheduled", NextStartsAt: &value}, nil
+		}
+	}
+	var expired sql.NullInt64
+	if err = r.DB.QueryRow(`SELECT MAX(expires_at) FROM package_entitlements
+	  WHERE owner_user_id=? AND expires_at<=? AND terminated_at IS NULL`, ownerID, now.UTC().UnixMilli()).Scan(&expired); err != nil {
+		return domain.Summary{}, err
+	}
+	if expired.Valid {
+		value := time.UnixMilli(expired.Int64).UTC()
+		return domain.Summary{State: "expired", LastExpiredAt: &value}, nil
+	}
+	return domain.Summary{State: "none"}, nil
+}
+
 func (r Repository) ListOffers(ownerID string, now time.Time) ([]domain.Offer, error) {
 	rows, err := r.DB.Query(`SELECT o.id,o.name,o.validity_type,o.duration_days,o.fixed_expires_at,
       o.claim_start_at,o.claim_end_at,EXISTS(SELECT 1 FROM package_entitlements e

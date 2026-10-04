@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"sparkpilot/server/internal/modules/douyinaccount/application"
 	"sparkpilot/server/internal/modules/douyinaccount/domain"
+	"strings"
 	"time"
 )
 
@@ -33,13 +34,22 @@ func (r Repository) AdminAccount(adminID, uid string) (domain.AdminAccount, erro
 	}
 	for _, a := range accounts {
 		if a.Identity.UID == uid {
-			var number string
+			var number, ownerStatus string
 			var order int
 			var createdAt int64
-			if err = r.DB.QueryRow(`SELECT u.account,a.management_order,a.created_at FROM douyin_accounts a JOIN platform_users u ON u.id=a.owner_user_id WHERE a.uid=? AND a.owner_user_id=? AND a.active=1`, uid, owner).Scan(&number, &order, &createdAt); err != nil {
+			if err = r.DB.QueryRow(`SELECT u.account,u.status,a.management_order,a.created_at FROM douyin_accounts a JOIN platform_users u ON u.id=a.owner_user_id WHERE a.uid=? AND a.owner_user_id=? AND a.active=1`, uid, owner).Scan(&number, &ownerStatus, &order, &createdAt); err != nil {
 				return domain.AdminAccount{}, err
 			}
-			return domain.AdminAccount{Identity: a.Identity, OwnerPlatformAccount: number, ManagementOrder: order, CreatedAt: time.UnixMilli(createdAt).UTC(), AutomaticSendingEnabled: a.AutomaticSendingEnabled, Credential: a.Credential}, nil
+			item := domain.AdminAccount{OwnerID: owner, OwnerStatus: ownerStatus, Identity: a.Identity, OwnerPlatformAccount: number,
+				ManagementOrder: order, CreatedAt: time.UnixMilli(createdAt).UTC(), AutomaticSendingEnabled: a.AutomaticSendingEnabled, Credential: a.Credential}
+			var realSending bool
+			if err = r.DB.QueryRow("SELECT bool_value FROM system_settings WHERE key='real_sending_enabled'").Scan(&realSending); err != nil {
+				return domain.AdminAccount{}, err
+			}
+			if err = r.enrichAdminAccount(&item, realSending, time.Now().UTC()); err != nil {
+				return domain.AdminAccount{}, err
+			}
+			return item, nil
 		}
 	}
 	return domain.AdminAccount{}, application.ErrAccountNotFound
@@ -97,9 +107,16 @@ func (r Repository) AdminAutomatic(adminID, uid string, enabled bool) (domain.Ac
 		return domain.Account{}, err
 	}
 	if enabled {
-		var ready bool
-		err = tx.QueryRow(`SELECT length(trim(s.message_text))>0 AND s.schedule_first_minute IS NOT NULL AND u.status='active' FROM automation_settings s JOIN platform_users u ON u.id=? WHERE s.douyin_uid=?`, owner, uid).Scan(&ready)
-		if err != nil || !ready {
+		var message, userStatus string
+		var first sql.NullInt64
+		err = tx.QueryRow(`SELECT s.message_text,s.schedule_first_minute,u.status FROM automation_settings s JOIN platform_users u ON u.id=? WHERE s.douyin_uid=?`, owner, uid).Scan(&message, &first, &userStatus)
+		if err != nil {
+			return domain.Account{}, err
+		}
+		if strings.TrimSpace(message) == "" {
+			return domain.Account{}, application.ErrMessageRequired
+		}
+		if !first.Valid || userStatus != "active" {
 			return domain.Account{}, application.ErrSettingsIncomplete
 		}
 	}

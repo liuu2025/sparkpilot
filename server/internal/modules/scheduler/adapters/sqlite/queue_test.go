@@ -172,6 +172,37 @@ func TestQueuedJobKeepsMessageTimeFormatSnapshot(t *testing.T) {
 	}
 }
 
+func TestWhitespaceOnlyMessageCannotEnterTestQueue(t *testing.T) {
+	repository := openQueueTestDB(t)
+	now := time.Now().UTC()
+	if _, err := repository.DB.Exec("UPDATE automation_settings SET message_text='  ' WHERE douyin_uid='a1'"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := repository.EnqueueTest("u1", "a1", now); !errors.Is(err, application.ErrMessageEmpty) {
+		t.Fatalf("whitespace-only message enqueue error=%v", err)
+	}
+	var usage int
+	if err := repository.DB.QueryRow("SELECT COUNT(*) FROM daily_test_usage WHERE owner_user_id='u1' AND douyin_uid='a1'").Scan(&usage); err != nil || usage != 0 {
+		t.Fatalf("blocked test consumed quota: usage=%d err=%v", usage, err)
+	}
+}
+
+func TestWhitespaceOnlyLegacyMessageCannotEnterScheduledQueue(t *testing.T) {
+	repository := openQueueTestDB(t)
+	if _, err := repository.DB.Exec("UPDATE douyin_accounts SET automatic_sending_enabled=1 WHERE uid='a1'"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := repository.DB.Exec("UPDATE automation_settings SET message_text=? WHERE douyin_uid='a1'", "\n\t"); err != nil {
+		t.Fatal(err)
+	}
+	location, _ := time.LoadLocation("Asia/Shanghai")
+	now := time.Date(2026, 9, 27, 11, 16, 0, 0, location)
+	count, err := repository.EnqueueDueScheduled(now, 10*time.Minute)
+	if err != nil || count != 0 {
+		t.Fatalf("whitespace-only scheduled message count=%d err=%v", count, err)
+	}
+}
+
 func TestDailyTestQuotaPerDouyinAccount(t *testing.T) {
 	repository := openQueueTestDB(t)
 	now := time.Date(2026, 9, 27, 11, 0, 0, 0, time.FixedZone("CST", 8*60*60))

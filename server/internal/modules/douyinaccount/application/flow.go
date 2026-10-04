@@ -24,7 +24,10 @@ func (e stageError) Unwrap() error { return e.err }
 
 func (s *Service) update(item *session, status domain.Status, message string) {
 	s.mu.Lock()
-	defer s.mu.Unlock()
+	if item.snapshot.Status == status && item.snapshot.Message == message {
+		s.mu.Unlock()
+		return
+	}
 	item.snapshot.Status = status
 	item.snapshot.Message = message
 	item.snapshot.UpdatedAt = time.Now().UTC()
@@ -32,6 +35,9 @@ func (s *Service) update(item *session, status domain.Status, message string) {
 		item.qr = nil
 		item.snapshot.QRVersion = ""
 	}
+	snapshot := cloneSnapshot(item.snapshot)
+	s.mu.Unlock()
+	s.persistAttempt(snapshot)
 }
 
 func (s *Service) setRuntime(item *session, runtime LoginRuntime) {
@@ -43,20 +49,25 @@ func (s *Service) setRuntime(item *session, runtime LoginRuntime) {
 
 func (s *Service) recordQRCode(item *session, qr []byte, now time.Time) time.Time {
 	s.mu.Lock()
-	defer s.mu.Unlock()
 	item.qr = append([]byte(nil), qr...)
 	item.snapshot.QRVersion = ""
 	if len(qr) == 0 {
+		s.mu.Unlock()
 		return time.Time{}
 	}
 	sum := sha256.Sum256(qr)
 	item.snapshot.QRVersion = hex.EncodeToString(sum[:])
 	if item.snapshot.ExpiresAt != nil {
-		return *item.snapshot.ExpiresAt
+		expires := *item.snapshot.ExpiresAt
+		s.mu.Unlock()
+		return expires
 	}
 	expires := now.Add(s.config.LoginTimeout).UTC()
 	item.snapshot.ExpiresAt = &expires
 	item.snapshot.UpdatedAt = now.UTC()
+	snapshot := cloneSnapshot(item.snapshot)
+	s.mu.Unlock()
+	s.persistAttempt(snapshot)
 	return expires
 }
 
@@ -74,7 +85,18 @@ func (s *Service) recordError(item *session, browser Browser, code, phase, messa
 	}
 	s.mu.Lock()
 	item.snapshot.Error = &record
+	item.snapshot.UpdatedAt = time.Now().UTC()
+	snapshot := cloneSnapshot(item.snapshot)
 	s.mu.Unlock()
+	s.persistAttempt(snapshot)
+}
+
+func (s *Service) persistAttempt(snapshot domain.Snapshot) {
+	if s.attempts != nil {
+		if err := s.attempts.UpdateLoginAttempt(snapshot); err != nil {
+			log.Printf("保存抖音登录记录失败 session=%s err=%v", shortSessionID(snapshot.ID), err)
+		}
+	}
 }
 
 func (s *Service) run(ctx context.Context, item *session) {

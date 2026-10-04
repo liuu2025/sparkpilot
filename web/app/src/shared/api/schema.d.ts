@@ -560,6 +560,7 @@ export interface paths {
             requestBody: {
                 content: {
                     "application/json": {
+                        /** @description 自定义消息正文，去除首尾空白后不能为空；附带时间不能单独作为发送内容 */
                         message_text: string;
                         include_real_time: boolean;
                         /**
@@ -1677,6 +1678,53 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/admin/douyin/login-attempts": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 管理员分页查询抖音号添加与登录记录 */
+        get: {
+            parameters: {
+                query?: {
+                    owner_account?: string;
+                    status?: "starting" | "waiting_qr" | "waiting_verification" | "waiting_sms" | "identifying" | "verifying_storage" | "logged_in" | "failed" | "cancelled" | "expired";
+                    created_from?: string;
+                    created_to?: string;
+                    limit?: number;
+                    offset?: number;
+                };
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description 登录记录不包含二维码、短信验证码、Cookie、登录凭证或远程控制链接。 */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            attempts: components["schemas"]["DouyinLoginAttempt"][];
+                            total: number;
+                        };
+                    };
+                };
+                403: components["responses"]["Error"];
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/admin/automation/jobs": {
         parameters: {
             query?: never;
@@ -2250,6 +2298,7 @@ export interface paths {
             requestBody: {
                 content: {
                     "application/json": {
+                        /** @description 自定义消息正文，去除首尾空白后不能为空；附带时间不能单独作为发送内容 */
                         message_text: string;
                         include_real_time: boolean;
                         /**
@@ -2355,6 +2404,7 @@ export interface components {
             /** Format: date-time */
             cancelled_at?: string;
             douyin_account_count: number;
+            subscription: components["schemas"]["SubscriptionSummary"];
         };
         DouyinIdentity: {
             uid: string;
@@ -2374,6 +2424,26 @@ export interface components {
             management_order: number;
             /** Format: date-time */
             created_at: string;
+            subscription: components["schemas"]["SubscriptionSummary"];
+            participation: components["schemas"]["SendParticipation"];
+        };
+        SubscriptionSummary: {
+            /** @enum {string} */
+            state: "unlimited" | "active" | "scheduled" | "expired" | "none";
+            /** Format: date-time */
+            active_until?: string;
+            /** Format: date-time */
+            next_starts_at?: string;
+            /** Format: date-time */
+            last_expired_at?: string;
+        };
+        SendParticipation: {
+            eligible: boolean;
+            reason: string;
+            /** @description 面向管理员展示的中文发送资格说明 */
+            message: string;
+            /** Format: date-time */
+            next_occurrence?: string;
         };
         DouyinBinding: {
             /** Format: int64 */
@@ -2418,6 +2488,7 @@ export interface components {
         };
         AutomationSettings: {
             douyin_uid: string;
+            /** @description 自定义消息正文；保存设置时去除首尾空白后不能为空 */
             message_text: string;
             include_real_time: boolean;
             /** @enum {string} */
@@ -2439,6 +2510,26 @@ export interface components {
             details?: {
                 [key: string]: unknown;
             };
+        };
+        DouyinLoginAttempt: {
+            id: string;
+            owner_platform_account: string;
+            owner_lifecycle_no: number;
+            /** @enum {string} */
+            status: "starting" | "waiting_qr" | "waiting_verification" | "waiting_sms" | "identifying" | "verifying_storage" | "logged_in" | "failed" | "cancelled" | "expired";
+            identity?: components["schemas"]["DouyinIdentity"];
+            message?: string;
+            /** @enum {string} */
+            result_type?: "initial_bind" | "rebind" | "transfer" | "credential_updated";
+            error?: components["schemas"]["ErrorRecord"];
+            /** Format: date-time */
+            created_at: string;
+            /** Format: date-time */
+            updated_at: string;
+            /** Format: date-time */
+            expires_at?: string;
+            /** Format: date-time */
+            finished_at?: string;
         };
         LoginSession: {
             id: string;

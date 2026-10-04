@@ -3,6 +3,7 @@ import {
   buildMessagePreview,
   formatMessageTime,
   sparkMessageTemplates,
+  validateMessage,
   validateTimes,
 } from './settings'
 describe('daily minute schedules', () => {
@@ -33,5 +34,13 @@ describe('message templates and preview', () => {
       '续火花啦🔥\n2026-10-02 18:30',
     )
     expect(buildMessagePreview('续火花啦🔥', 'none', at)).toBe('续火花啦🔥')
+  })
+
+  it('requires a message body even when a time suffix is selected', () => {
+    expect(validateMessage('')).not.toBe('')
+    expect(validateMessage('  \n\t')).not.toBe('')
+    expect(validateMessage('续火花啦🔥')).toBe('')
+    expect(buildMessagePreview('', 'full', at)).toBe('')
+    expect(buildMessagePreview('  \n', 'compact', at)).toBe('')
   })
 })

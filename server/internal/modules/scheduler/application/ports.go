@@ -13,7 +13,7 @@ var (
 	ErrQueueEmpty         = errors.New("execution queue is empty")
 	ErrDailyTestLimit     = errors.New("该抖音号今天的两次测试发送机会已用完")
 	ErrInvalidDate        = errors.New("日期必须为 YYYY-MM-DD")
-	ErrMessageEmpty       = errors.New("请先填写并保存自定义消息")
+	ErrMessageEmpty       = errors.New("请填写自定义消息；附带时间不能单独作为发送内容")
 	ErrSubscriptionEnded  = errors.New("套餐尚未生效或已到期")
 	ErrCredentialInvalid  = errors.New("登录已失效，请重新登录抖音号")
 	ErrCredentialMismatch = errors.New("登录账号不匹配，请重新登录正确的抖音号")

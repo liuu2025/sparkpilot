@@ -4,6 +4,8 @@ import (
 	"database/sql"
 	"errors"
 	"sparkpilot/server/internal/modules/douyinaccount/domain"
+	schedulerdomain "sparkpilot/server/internal/modules/scheduler/domain"
+	subscriptionsqlite "sparkpilot/server/internal/modules/subscription/adapters/sqlite"
 	"strings"
 	"time"
 )
@@ -35,7 +37,7 @@ func (r Repository) ListAll(adminID string, filter domain.AccountFilter) (domain
 		return domain.AccountPage{}, err
 	}
 	queryArguments := append(append([]any{}, arguments...), filter.Limit, filter.Offset)
-	rows, err := r.DB.Query(`SELECT a.uid,a.douyin_id,a.nickname,u.account,a.automatic_sending_enabled,
+	rows, err := r.DB.Query(`SELECT a.owner_user_id,u.status,a.uid,a.douyin_id,a.nickname,u.account,a.automatic_sending_enabled,
 	  a.credential_status,a.credential_checked_at,a.credential_last_valid_at,a.credential_message,
 	  CASE WHEN a.credential_screenshot_id IS NULL THEN '' ELSE '/api/v1/error-screenshots/'||a.credential_screenshot_id END,
 	  a.management_order,a.created_at
@@ -50,7 +52,7 @@ func (r Repository) ListAll(adminID string, filter domain.AccountFilter) (domain
 		var item domain.AdminAccount
 		var checked, valid sql.NullInt64
 		var created int64
-		if err = rows.Scan(&item.Identity.UID, &item.Identity.DouyinID, &item.Identity.Nickname, &item.OwnerPlatformAccount,
+		if err = rows.Scan(&item.OwnerID, &item.OwnerStatus, &item.Identity.UID, &item.Identity.DouyinID, &item.Identity.Nickname, &item.OwnerPlatformAccount,
 			&item.AutomaticSendingEnabled, &item.Credential.Status, &checked, &valid, &item.Credential.Message,
 			&item.Credential.ScreenshotURL, &item.ManagementOrder, &created); err != nil {
 			return domain.AccountPage{}, err
@@ -60,5 +62,114 @@ func (r Repository) ListAll(adminID string, filter domain.AccountFilter) (domain
 		item.CreatedAt = time.UnixMilli(created).UTC()
 		page.Accounts = append(page.Accounts, item)
 	}
-	return page, rows.Err()
+	if err = rows.Err(); err != nil {
+		return domain.AccountPage{}, err
+	}
+	if err = rows.Close(); err != nil {
+		return domain.AccountPage{}, err
+	}
+	var realSending bool
+	if err = r.DB.QueryRow("SELECT bool_value FROM system_settings WHERE key='real_sending_enabled'").Scan(&realSending); err != nil {
+		return domain.AccountPage{}, err
+	}
+	now := time.Now().UTC()
+	for index := range page.Accounts {
+		if err = r.enrichAdminAccount(&page.Accounts[index], realSending, now); err != nil {
+			return domain.AccountPage{}, err
+		}
+	}
+	return page, nil
+}
+
+func (r Repository) enrichAdminAccount(item *domain.AdminAccount, realSending bool, now time.Time) error {
+	subscriptions := subscriptionsqlite.Repository{DB: r.DB}
+	var err error
+	item.Subscription, err = subscriptions.Summary(item.OwnerID, now)
+	if err != nil {
+		return err
+	}
+	set := func(reason, message string) {
+		item.Participation = domain.Participation{Reason: reason, Message: message}
+	}
+	if item.OwnerStatus != "active" {
+		set("owner_disabled", "暂不参与发送：平台账号已禁用")
+		return nil
+	}
+	switch item.Credential.Status {
+	case "invalid":
+		set("credential_invalid", "暂不参与发送：登录已失效")
+		return nil
+	case "mismatch":
+		set("credential_mismatch", "暂不参与发送：登录账号不匹配")
+		return nil
+	case "checking":
+		set("credential_checking", "暂不参与发送：正在检测登录状态")
+		return nil
+	}
+	if !item.AutomaticSendingEnabled {
+		set("automatic_disabled", "暂不参与发送：自动发送未开启")
+		return nil
+	}
+	var message, timezone string
+	var first, second sql.NullInt64
+	err = r.DB.QueryRow(`SELECT message_text,timezone,schedule_first_minute,schedule_second_minute
+	  FROM automation_settings WHERE douyin_uid=?`, item.Identity.UID).Scan(&message, &timezone, &first, &second)
+	if errors.Is(err, sql.ErrNoRows) || strings.TrimSpace(message) == "" || !first.Valid {
+		set("settings_incomplete", "暂不参与发送：请完善发送设置")
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	if !realSending {
+		set("system_disabled", "暂不参与发送：系统发送暂不可用")
+		return nil
+	}
+	location, err := time.LoadLocation(timezone)
+	if err != nil {
+		return err
+	}
+	local := now.In(location)
+	dayStart := time.Date(local.Year(), local.Month(), local.Day(), 0, 0, 0, 0, location)
+	var scheduledUsed int
+	if err = r.DB.QueryRow(`SELECT COUNT(*) FROM execution_queue
+	  WHERE douyin_uid=? AND source='scheduled' AND status<>'cancelled' AND scheduled_for>=? AND scheduled_for<?`,
+		item.Identity.UID, dayStart.UTC().UnixMilli(), dayStart.AddDate(0, 0, 1).UTC().UnixMilli()).Scan(&scheduledUsed); err != nil {
+		return err
+	}
+	times := []string{minuteText(first.Int64)}
+	if second.Valid {
+		times = append(times, minuteText(second.Int64))
+	}
+	occurrences, err := schedulerdomain.NextEligibleOccurrences(now, timezone, times, 1, scheduledUsed, schedulerdomain.DailyScheduledRunLimit)
+	if err != nil {
+		return err
+	}
+	if len(occurrences) == 0 {
+		set("settings_incomplete", "暂不参与发送：请完善发送设置")
+		return nil
+	}
+	next := occurrences[0]
+	item.Participation.NextOccurrence = &next
+	active, err := subscriptions.HasActive(item.OwnerID, next)
+	if err != nil {
+		return err
+	}
+	if !active {
+		if item.Subscription.State == "active" {
+			set("subscription_expires_before_next", "暂不参与发送：下次计划时无有效套餐")
+		} else if item.Subscription.State == "scheduled" {
+			set("subscription_not_started", "暂不参与发送：套餐尚未生效")
+		} else {
+			set("subscription_missing", "暂不参与发送：暂无有效套餐")
+		}
+		item.Participation.NextOccurrence = &next
+		return nil
+	}
+	item.Participation = domain.Participation{Eligible: true, Reason: "eligible", Message: "可参与定时发送", NextOccurrence: &next}
+	return nil
+}
+
+func minuteText(value int64) string {
+	return time.Date(2000, 1, 1, int(value)/60, int(value)%60, 0, 0, time.UTC).Format("15:04")
 }

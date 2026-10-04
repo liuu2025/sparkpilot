@@ -8,6 +8,7 @@ import CollectionShell from '../components/CollectionShell.vue'
 import StatusBadge from '@/shared/components/StatusBadge.vue'
 import { errorText } from '@/shared/lib/format'
 import { automaticSendingText } from '@/modules/douyin-account/domain/credential'
+import { subscriptionSummaryText } from '@/modules/subscription/domain/summary'
 const { data, error, loading, load, query } = useCollection(async (p) => {
   const result = await adminApi.accounts(p)
   return { items: result.accounts, total: result.total }
@@ -65,7 +66,8 @@ async function reset(account: ManagedAccount) {
           <tr>
             <th>抖音号</th>
             <th>归属账号</th>
-            <th>凭证 / 自动发送</th>
+            <th>发送状态</th>
+            <th>套餐</th>
             <th>管理</th>
           </tr>
         </thead>
@@ -79,8 +81,11 @@ async function reset(account: ManagedAccount) {
             <td>
               <StatusBadge :status="a.credential.status" /><small>{{
                 automaticSendingText(a.automatic_sending_enabled, a.credential.status)
+              }}</small><small :class="a.participation.eligible ? 'eligibility-good' : 'eligibility-warning'">{{
+                a.participation.message
               }}</small>
             </td>
+            <td><span class="small">{{ subscriptionSummaryText(a.subscription) }}</span></td>
             <td>
               <RouterLink
                 :to="'/admin/accounts/' + encodeURIComponent(a.identity.uid)"
@@ -106,6 +111,10 @@ async function reset(account: ManagedAccount) {
         <p class="small muted">
           {{ automaticSendingText(a.automatic_sending_enabled, a.credential.status) }}
         </p>
+        <p class="small" :class="a.participation.eligible ? 'eligibility-good' : 'eligibility-warning'">
+          {{ a.participation.message }}
+        </p>
+        <p class="small muted">套餐：{{ subscriptionSummaryText(a.subscription) }}</p>
         <div class="row wrap">
           <RouterLink
             :to="'/admin/accounts/' + encodeURIComponent(a.identity.uid)"
@@ -119,3 +128,13 @@ async function reset(account: ManagedAccount) {
     </div>
   </CollectionShell>
 </template>
+
+<style scoped>
+.eligibility-good {
+  color: var(--success-text);
+}
+
+.eligibility-warning {
+  color: var(--warning-text);
+}
+</style>

@@ -106,6 +106,11 @@ export const router = createRouter({
           meta: { admin: true, title: '归属历史' },
         },
         {
+          path: 'admin/login-attempts',
+          component: () => import('@/modules/admin/pages/LoginAttemptsPage.vue'),
+          meta: { admin: true, title: '添加抖音号记录' },
+        },
+        {
           path: 'admin/audit',
           component: () => import('@/modules/admin/pages/AuditPage.vue'),
           meta: { admin: true, title: '操作审计' },

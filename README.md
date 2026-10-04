@@ -2,7 +2,7 @@
 
 Sparkpilot 用于管理已获授权的抖音账号，为置顶会话安排定时消息，并记录每次运行的对象、结果与处理方式。平台账号通过微信公众号验证码登录，业务系统只保存自身账号、抖音号配置与运行记录。
 
-当前版本为 **v0.1.3 可测试版本**。生产环境已通过 Docker 部署到 `app.example.test`，部署、升级与数据保护规则见 `DEPLOYMENT.md`。
+当前版本为 **v0.2.0 可测试版本**。生产环境已通过 Docker 部署到 `app.example.test`，部署、升级与数据保护规则见 [部署与运维](https://github.com/liuu2025/sparkpilot/blob/main/docs/部署指南.md)。
 
 ## 主要功能
 
@@ -114,14 +114,15 @@ npm test
 
 ## 文档
 
-- [后端开发与运行说明](server/README.md)
-- [账号体系](server/ACCOUNTS.md)
-- [自动化与发送规则](server/AUTOMATION.md)
-- [数据库说明](server/DATABASE.md)
-- [抖音登录流程](server/LOGIN.md)
-- [正式前端说明](web/app/README.md)
-- [前后端接口契约](contracts/README.md)
-- [生产部署、升级与回滚说明](DEPLOYMENT.md)
+- [文档索引](docs/README.md)
+- [后端开发与运行说明](docs/后端/开发与运行.md)
+- [账号体系](docs/后端/平台账号.md)
+- [自动化与发送规则](docs/后端/自动化与发送.md)
+- [数据库说明](docs/后端/数据库.md)
+- [抖音登录流程](docs/后端/抖音登录.md)
+- [正式前端说明](docs/前端/开发与构建.md)
+- [前后端接口契约](docs/接口/README.md)
+- [生产部署、升级与回滚说明](https://github.com/liuu2025/sparkpilot/blob/main/docs/部署指南.md)
 
 ## 版本与许可证
 
