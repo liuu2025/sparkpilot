@@ -90,6 +90,9 @@ const smsAttention = useIdleAttention(
           当前二维码没有可直接唤起抖音 App 的官方链接，请扫码或打开远程登录页面。
         </p>
       </div>
+      <p v-else-if="session?.status === 'waiting_qr'" class="notice small">
+        正在读取抖音官方二维码，请稍候…
+      </p>
       <div v-if="session?.status === 'waiting_verification'" class="stack">
         <p class="notice">
           抖音需要确认你的身份。可以选择短信验证，或进入远程页面完成其他验证方式。

@@ -2,8 +2,9 @@ package browser
 
 import (
 	"context"
+	"crypto/sha256"
 	_ "embed"
-	"encoding/base64"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"github.com/playwright-community/playwright-go"
@@ -22,14 +23,15 @@ const ChatURL = "https://www.douyin.com/chat?isPopup=1"
 var probe string
 
 type Client struct {
-	runtime      *playwright.Playwright
-	browser      playwright.Browser
-	context      playwright.BrowserContext
-	page         playwright.Page
-	loginRuntime application.LoginRuntime
-	diagnostics  bool
-	diagnosticMu sync.Mutex
-	lastObserved string
+	runtime       *playwright.Playwright
+	browser       playwright.Browser
+	context       playwright.BrowserContext
+	page          playwright.Page
+	loginRuntime  application.LoginRuntime
+	diagnostics   bool
+	diagnosticMu  sync.Mutex
+	lastObserved  string
+	pendingQRHash string
 }
 
 func New(runtime application.LoginRuntime) *Client { return &Client{loginRuntime: runtime} }
@@ -124,7 +126,6 @@ func observe(page playwright.Page) (domain.Observation, error) {
 	var raw struct {
 		Status              domain.Status   `json:"status"`
 		Identity            domain.Identity `json:"identity"`
-		QR                  string          `json:"qr"`
 		Message             string          `json:"message"`
 		SavePromptVisible   bool            `json:"save_prompt_visible"`
 		ChatReady           bool            `json:"chat_ready"`
@@ -139,10 +140,7 @@ func observe(page playwright.Page) (domain.Observation, error) {
 		SavePromptVisible: raw.SavePromptVisible, ChatReady: raw.ChatReady,
 		ConversationCount: raw.ConversationCount, FirstConversationID: raw.FirstConversationID,
 	}
-	if strings.HasPrefix(raw.QR, "data:image/png;base64,") {
-		result.QR, err = base64.StdEncoding.DecodeString(strings.TrimPrefix(raw.QR, "data:image/png;base64,"))
-	}
-	return result, err
+	return result, nil
 }
 
 func (c *Client) Observe(ctx context.Context) (domain.Observation, error) {
@@ -157,6 +155,25 @@ func (c *Client) Observe(ctx context.Context) (domain.Observation, error) {
 	if err != nil {
 		c.trace("读取状态失败 path=%s err=%v", diagnosticLocation(c.page.URL()), err)
 		return domain.Observation{}, err
+	}
+	if result.Status == domain.WaitingQR {
+		image, captureErr := captureVisibleQRCode(c.page)
+		if captureErr == nil {
+			sum := sha256.Sum256(image)
+			currentHash := hex.EncodeToString(sum[:])
+			if currentHash == c.pendingQRHash {
+				result.QR = image
+			} else {
+				c.pendingQRHash = currentHash
+				result.Message = "抖音官方二维码正在稳定加载"
+			}
+		} else {
+			c.pendingQRHash = ""
+			result.Message = "抖音官方二维码正在加载"
+			c.trace("二维码尚未就绪 reason=%v", captureErr)
+		}
+	} else {
+		c.pendingQRHash = ""
 	}
 	if c.diagnostics {
 		current := string(result.Status) + "|" + result.Message + "|" + result.Identity.UID

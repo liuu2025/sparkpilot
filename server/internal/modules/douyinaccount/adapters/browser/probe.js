@@ -26,8 +26,7 @@ async () => {
   if (captcha) return {status: 'waiting_verification', message: '请在远程浏览器中完成人工验证'};
   const root = document.querySelector('#douyin_login_comp_scan_code');
   if (root && visible(root)) {
-    const image = root.querySelector('#animate_qrcode_container img[aria-label="二维码"], #animate_qrcode_container img[src^="data:image/"]');
-    return {status: 'waiting_qr', qr: image && image.complete && image.naturalWidth >= 100 ? image.src : '', message: '请扫码或在手机打开当前二维码链接确认登录'};
+    return {status: 'waiting_qr', message: '请扫码或在手机打开当前二维码链接确认登录'};
   }
   if (roots.some(el => /扫码登录|验证码登录|身份验证/.test(normalize(el.innerText))))
     return {status: 'waiting_verification', message: '请在远程浏览器中完成登录'};
