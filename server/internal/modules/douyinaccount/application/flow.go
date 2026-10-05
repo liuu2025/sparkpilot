@@ -12,6 +12,8 @@ import (
 
 var errLoginExpired = errors.New("login session expired")
 
+const transientQRCodeGrace = 5 * time.Second
+
 type stageError struct {
 	code    string
 	phase   string
@@ -33,6 +35,7 @@ func (s *Service) update(item *session, status domain.Status, message string) {
 	item.snapshot.UpdatedAt = time.Now().UTC()
 	if status != domain.WaitingQR {
 		item.qr = nil
+		item.qrObservedAt = time.Time{}
 		item.snapshot.QRVersion = ""
 	}
 	snapshot := cloneSnapshot(item.snapshot)
@@ -49,12 +52,22 @@ func (s *Service) setRuntime(item *session, runtime LoginRuntime) {
 
 func (s *Service) recordQRCode(item *session, qr []byte, now time.Time) time.Time {
 	s.mu.Lock()
-	item.qr = append([]byte(nil), qr...)
-	item.snapshot.QRVersion = ""
 	if len(qr) == 0 {
+		if len(item.qr) > 0 && !item.qrObservedAt.IsZero() && now.Sub(item.qrObservedAt) > transientQRCodeGrace {
+			item.qr = nil
+			item.qrObservedAt = time.Time{}
+			item.snapshot.QRVersion = ""
+		}
+		if item.snapshot.ExpiresAt != nil {
+			expires := *item.snapshot.ExpiresAt
+			s.mu.Unlock()
+			return expires
+		}
 		s.mu.Unlock()
 		return time.Time{}
 	}
+	item.qr = append([]byte(nil), qr...)
+	item.qrObservedAt = now
 	sum := sha256.Sum256(qr)
 	item.snapshot.QRVersion = hex.EncodeToString(sum[:])
 	if item.snapshot.ExpiresAt != nil {

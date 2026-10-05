@@ -211,6 +211,27 @@ func TestLoginWindowDoesNotStartBeforeQRCodeIsAvailable(t *testing.T) {
 	}
 }
 
+func TestTransientQRCodeReadFailureKeepsLastValidQRCode(t *testing.T) {
+	s := &Service{config: Config{LoginTimeout: time.Minute}}
+	item := &session{snapshot: domain.Snapshot{Status: domain.WaitingQR}}
+	now := time.Now().UTC()
+	expires := s.recordQRCode(item, []byte("valid-qr"), now)
+	version := item.snapshot.QRVersion
+
+	retainedExpiry := s.recordQRCode(item, nil, now.Add(time.Second))
+	if string(item.qr) != "valid-qr" || item.snapshot.QRVersion != version {
+		t.Fatalf("transient QR read failure cleared the last valid QR: %+v", item.snapshot)
+	}
+	if retainedExpiry.IsZero() || !retainedExpiry.Equal(expires) {
+		t.Fatalf("QR deadline changed after a transient read failure: %v != %v", retainedExpiry, expires)
+	}
+
+	s.recordQRCode(item, nil, now.Add(transientQRCodeGrace+time.Second))
+	if len(item.qr) != 0 || item.snapshot.QRVersion != "" {
+		t.Fatal("stale QR was retained after the transient failure grace period")
+	}
+}
+
 func TestPostLoginSettleSharesQRCodeDeadline(t *testing.T) {
 	identity := domain.Identity{UID: "u1", DouyinID: "account1", Nickname: "name"}
 	browser := &fakeBrowser{observations: []domain.Observation{

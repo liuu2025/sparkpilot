@@ -4,6 +4,33 @@ async () => {
     return r.width > 0 && r.height > 0 && s.display !== 'none' && s.visibility !== 'hidden' && Number(s.opacity) > 0;
   };
   const normalize = s => (s || '').replace(/\s+/g, ' ').trim();
+  const qrMarker = root => {
+    const parts = [];
+    for (const image of root.querySelectorAll('img')) {
+      const source = image.currentSrc || image.src || '';
+      if (source) parts.push(`image:${source}:${image.complete}:${image.naturalWidth}x${image.naturalHeight}`);
+    }
+    for (const canvas of root.querySelectorAll('canvas')) {
+      try {
+        parts.push(`canvas:${canvas.width}x${canvas.height}:${canvas.toDataURL('image/png')}`);
+      } catch {
+        parts.push(`canvas:${canvas.width}x${canvas.height}`);
+      }
+    }
+    for (const svg of root.querySelectorAll('svg')) parts.push(`svg:${svg.outerHTML}`);
+    for (const node of [root, ...root.querySelectorAll('*')]) {
+      const background = getComputedStyle(node).backgroundImage;
+      if (background && background !== 'none') parts.push(`background:${background}`);
+    }
+    if (!parts.length) return '';
+    const value = parts.join('\n');
+    let hash = 2166136261;
+    for (let index = 0; index < value.length; index++) {
+      hash ^= value.charCodeAt(index);
+      hash = Math.imul(hash, 16777619);
+    }
+    return `${(hash >>> 0).toString(16)}:${value.length}`;
+  };
   // Limit authentication text checks to actual dialogs, never the chat history.
   const roots = [...document.querySelectorAll('#douyin_login_comp_scan_code, #uc-second-verify, [role="dialog"], article[class*="uc_verification_component_layout-"]')].filter(visible);
   const savePromptVisible = roots.some(el => /是否保存登录信息|保存登录信息/.test(normalize(el.innerText))) ||
@@ -26,7 +53,7 @@ async () => {
   if (captcha) return {status: 'waiting_verification', message: '请在远程浏览器中完成人工验证'};
   const root = document.querySelector('#douyin_login_comp_scan_code');
   if (root && visible(root)) {
-    return {status: 'waiting_qr', message: '请扫码或在手机打开当前二维码链接确认登录'};
+    return {status: 'waiting_qr', message: '请扫码或在手机打开当前二维码链接确认登录', qr_marker: qrMarker(root)};
   }
   if (roots.some(el => /扫码登录|验证码登录|身份验证/.test(normalize(el.innerText))))
     return {status: 'waiting_verification', message: '请在远程浏览器中完成登录'};

@@ -185,6 +185,7 @@ type Observation struct {
 	Status              Status
 	Identity            Identity
 	QR                  []byte
+	QRMarker            string
 	Message             string
 	SavePromptVisible   bool
 	ChatReady           bool

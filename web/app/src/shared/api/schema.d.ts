@@ -1640,7 +1640,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** 管理员分页查询抖音号全部新旧绑定周期 */
+        /** 管理员分页查询抖音号全部新旧归属记录 */
         get: {
             parameters: {
                 query?: {
@@ -1655,7 +1655,7 @@ export interface paths {
             };
             requestBody?: never;
             responses: {
-                /** @description 包含已结束和当前绑定周期 */
+                /** @description 包含已结束和当前归属记录 */
                 200: {
                     headers: {
                         [name: string]: unknown;
@@ -2618,7 +2618,7 @@ export interface components {
             owner_platform_account?: string;
             /**
              * Format: int64
-             * @description 仅管理员接口返回，用于区分同一抖音号的新旧绑定周期
+             * @description 仅管理员接口返回，用于区分同一抖音号的新旧归属记录
              */
             binding_id?: number;
             /** @description 仅管理员接口返回 */

@@ -751,7 +751,7 @@ paths:
         '403': { $ref: '#/components/responses/Error' }
   /api/v1/admin/douyin/bindings:
     get:
-      summary: 管理员分页查询抖音号全部新旧绑定周期
+      summary: 管理员分页查询抖音号全部新旧归属记录
       parameters:
         - { name: owner_account, in: query, schema: { type: string } }
         - { name: douyin_uid, in: query, schema: { type: string } }
@@ -759,7 +759,7 @@ paths:
         - { name: offset, in: query, schema: { type: integer, minimum: 0, default: 0 } }
       responses:
         '200':
-          description: 包含已结束和当前绑定周期
+          description: 包含已结束和当前归属记录
           content:
             application/json:
               schema:
@@ -1611,7 +1611,7 @@ components:
         display_id: { type: string }
         account_nickname: { type: string }
         owner_platform_account: { type: string, description: 仅管理员全局接口返回 }
-        binding_id: { type: integer, format: int64, description: 仅管理员接口返回，用于区分同一抖音号的新旧绑定周期 }
+        binding_id: { type: integer, format: int64, description: 仅管理员接口返回，用于区分同一抖音号的新旧归属记录 }
         owner_lifecycle_no: { type: integer, minimum: 1, description: 仅管理员接口返回 }
         douyin_uid: { type: string, description: 仅管理员全局接口返回 }
         mode: { type: string, enum: [ dry_run, send ] }

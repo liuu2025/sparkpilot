@@ -1,5 +1,6 @@
 <script setup lang="ts">
-import { computed, ref } from 'vue'
+import { computed, ref, watch } from 'vue'
+import { ElMessageBox } from 'element-plus'
 import PageHeader from '@/shared/components/PageHeader.vue'
 import ErrorEvidence from '@/shared/components/ErrorEvidence.vue'
 import { useLoginFlow } from '../application/useLoginFlow'
@@ -24,14 +25,91 @@ const {
   markLaunchAttempted,
 } = useLoginFlow()
 const code = ref('')
+const remoteExpanded = ref(false)
+const remoteInteractive = ref(false)
+const remoteFrameKey = ref(0)
+const remoteFrameURL = computed(() => {
+  if (!remoteExpanded.value || !remoteURL.value) return ''
+  try {
+    const url = new URL(remoteURL.value)
+    url.searchParams.set('view_only', remoteInteractive.value ? 'false' : 'true')
+    return url.toString()
+  } catch {
+    return remoteURL.value
+  }
+})
 const startAttention = useIdleAttention(computed(() => !session.value && !busy.value))
 const launchAttention = useIdleAttention(
   computed(() => !!mobileLink.value && !launchAttempted.value && !busy.value),
 )
 const smsAttention = useIdleAttention(
   computed(
-    () => session.value?.status === 'waiting_sms' && /^\d{4,8}$/.test(code.value) && !busy.value,
+    () => session.value?.status === 'waiting_sms' && /^\d{6}$/.test(code.value) && !busy.value,
   ),
+)
+
+function disconnectRemote() {
+  remoteExpanded.value = false
+  remoteInteractive.value = false
+  remoteFrameKey.value++
+}
+
+function expandRemote() {
+  remoteInteractive.value = false
+  remoteExpanded.value = true
+  remoteFrameKey.value++
+}
+
+async function enableRemoteControl() {
+  try {
+    await ElMessageBox.confirm(
+      '启用后，点击和输入会直接作用于正在登录的真实浏览器。请仅按抖音页面提示完成验证，不要关闭浏览器、关闭登录标签页或跳转到其他网站。',
+      '启用远程操作？',
+      { confirmButtonText: '确认启用', cancelButtonText: '继续只读', type: 'warning' },
+    )
+    remoteInteractive.value = true
+    remoteFrameKey.value++
+  } catch {
+    // Keep the remote desktop connected in view-only mode.
+  }
+}
+
+function disableRemoteControl() {
+  remoteInteractive.value = false
+  remoteFrameKey.value++
+}
+
+function prepareExternalRemote(event: MouseEvent) {
+  const accepted = window.confirm(
+    '新窗口中的远程画面可以直接操作正在登录的真实浏览器。请仅用于完成验证，不要关闭浏览器或登录标签页。确认打开吗？',
+  )
+  if (!accepted) {
+    event.preventDefault()
+    return
+  }
+  window.setTimeout(disconnectRemote, 0)
+}
+
+async function confirmCancel() {
+  if (!session.value || terminal.value || busy.value) return
+  try {
+    await ElMessageBox.confirm(
+      '取消后当前登录进度将丢失，远程登录环境会立即释放。',
+      '取消本次登录？',
+      { confirmButtonText: '确认取消', cancelButtonText: '继续登录', type: 'warning' },
+    )
+    disconnectRemote()
+    await cancel()
+  } catch {
+    // Keep the current login session running.
+  }
+}
+
+watch(
+  () => [remoteURL.value, terminal.value] as const,
+  ([url, done], [previousURL]) => {
+    if (!url || done || (previousURL && url !== previousURL)) disconnectRemote()
+  },
 )
 </script>
 <template>
@@ -40,7 +118,16 @@ const smsAttention = useIdleAttention(
       title="添加抖音号"
       back="/accounts"
       description="在抖音官方页面登录，成功后自动识别并保存账号。"
-    />
+    >
+      <button
+        v-if="session && !terminal"
+        class="btn secondary compact cancel-login-button"
+        :disabled="busy"
+        @click="confirmCancel"
+      >
+        {{ busy ? '处理中…' : '取消登录' }}
+      </button>
+    </PageHeader>
     <section class="panel stack">
       <h2 class="motion-status">
         <span v-if="session && !terminal" class="motion-status-dot" />{{ title }}
@@ -87,7 +174,7 @@ const smsAttention = useIdleAttention(
           若系统询问是否打开抖音，请选择允许。仍没有反应时可尝试兼容方式，或使用二维码及远程页面。
         </p>
         <p v-if="linkUnavailable" class="notice warning small">
-          当前二维码没有可直接唤起抖音 App 的官方链接，请扫码或打开远程登录页面。
+          当前二维码没有可直接唤起抖音 App 的官方链接，请扫码或展开下方远程登录画面。
         </p>
       </div>
       <p v-else-if="session?.status === 'waiting_qr'" class="notice small">
@@ -95,7 +182,7 @@ const smsAttention = useIdleAttention(
       </p>
       <div v-if="session?.status === 'waiting_verification'" class="stack">
         <p class="notice">
-          抖音需要确认你的身份。可以选择短信验证，或进入远程页面完成其他验证方式。
+          抖音需要确认你的身份。可以选择短信验证，或展开下方远程登录画面完成其他验证方式。
         </p>
         <button class="btn secondary" :disabled="busy" @click="action('choose_sms')">
           选择短信验证
@@ -137,17 +224,6 @@ const smsAttention = useIdleAttention(
       </p>
       <p v-if="error" role="alert" class="notice error">{{ error }}</p>
       <ErrorEvidence :errors="session?.error ? [session.error] : []" />
-      <a
-        v-if="remoteURL && !terminal"
-        class="btn secondary"
-        :href="remoteURL"
-        target="_blank"
-        rel="noopener"
-        >打开远程登录页面 ↗</a
-      >
-      <button v-if="session && !terminal" class="btn secondary" :disabled="busy" @click="cancel">
-        {{ busy ? '正在处理…' : '取消登录并释放环境' }}
-      </button>
       <RouterLink
         v-if="session?.status === 'logged_in'"
         class="btn"
@@ -157,5 +233,179 @@ const smsAttention = useIdleAttention(
       </RouterLink>
       <button v-else-if="terminal" class="btn" :disabled="busy" @click="start">重新开始登录</button>
     </section>
+    <section v-if="remoteURL && !terminal" class="panel remote-panel stack">
+      <div class="remote-heading">
+        <div>
+          <div class="row wrap remote-title-row">
+            <h2>远程登录画面</h2>
+            <span class="badge" :class="{ warn: remoteInteractive }">
+              {{ remoteInteractive ? '远程操作中' : remoteExpanded ? '只读观看' : '按需查看' }}
+            </span>
+          </div>
+          <p class="muted small">
+            主登录流程仍在运行。远程画面仅用于查看进度或辅助处理特殊验证。
+          </p>
+        </div>
+        <button
+          v-if="!remoteExpanded"
+          class="btn secondary compact"
+          type="button"
+          @click="expandRemote"
+        >
+          展开画面
+        </button>
+      </div>
+
+      <template v-if="remoteExpanded">
+        <p v-if="remoteInteractive" class="notice warning">
+          当前可以直接操作真实浏览器。请仅完成抖音验证，不要关闭浏览器、登录标签页或跳转其他网站。
+        </p>
+        <p v-else class="notice">
+          当前为只读观看，点击和输入不会传给远程浏览器。打开画面会增加流量和耗电。
+        </p>
+        <div class="remote-frame-shell">
+          <iframe
+            :key="remoteFrameKey"
+            class="remote-frame"
+            :src="remoteFrameURL"
+            title="抖音远程登录画面"
+            allow="fullscreen; clipboard-read; clipboard-write"
+            allowfullscreen
+            referrerpolicy="no-referrer"
+          />
+          <div
+            v-if="!remoteInteractive"
+            class="remote-readonly-shield"
+            aria-label="远程画面当前为只读观看"
+            title="当前为只读观看，请点击下方按钮启用远程操作"
+          />
+        </div>
+        <div class="remote-actions">
+          <button
+            v-if="!remoteInteractive"
+            class="btn secondary compact"
+            type="button"
+            @click="enableRemoteControl"
+          >
+            启用远程操作
+          </button>
+          <button
+            v-else
+            class="btn secondary compact"
+            type="button"
+            @click="disableRemoteControl"
+          >
+            退出操作模式
+          </button>
+          <button class="btn secondary compact" type="button" @click="disconnectRemote">
+            收起画面
+          </button>
+          <a
+            class="text-button remote-window-link"
+            :href="remoteURL"
+            target="_blank"
+            rel="noopener noreferrer"
+            @click="prepareExternalRemote"
+          >
+            在新窗口打开 ↗
+          </a>
+        </div>
+        <p class="muted small">收起只会停止画面传输，不会中断登录流程。</p>
+      </template>
+      <p v-else class="muted small">
+        默认不会连接远程画面；需要人工验证或排查问题时再展开，可以减少流量、耗电和手机卡顿。
+      </p>
+    </section>
   </div>
 </template>
+
+<style scoped>
+.cancel-login-button {
+  color: var(--danger);
+  border-color: color-mix(in srgb, var(--danger) 32%, var(--line));
+}
+
+.remote-panel {
+  gap: 16px;
+}
+
+.remote-heading {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 16px;
+}
+
+.remote-title-row {
+  margin-bottom: 7px;
+}
+
+.remote-frame-shell {
+  position: relative;
+  width: 100%;
+  aspect-ratio: 1365 / 900;
+  overflow: hidden;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: #111;
+}
+
+.remote-readonly-shield {
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  cursor: default;
+  touch-action: pan-y pinch-zoom;
+}
+
+.remote-frame {
+  display: block;
+  width: 100%;
+  height: 100%;
+  border: 0;
+  background: #111;
+}
+
+.remote-actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+
+.remote-window-link {
+  margin-left: auto;
+  padding-left: 8px;
+  padding-right: 8px;
+}
+
+@media (max-width: 767px) {
+  :deep(.page-header) {
+    position: relative;
+  }
+
+  .cancel-login-button {
+    position: absolute;
+    top: 0;
+    right: 0;
+  }
+
+  .remote-heading {
+    display: grid;
+  }
+
+  .remote-heading > .btn {
+    width: 100%;
+  }
+
+  .remote-actions .btn {
+    flex: 1 1 140px;
+  }
+
+  .remote-window-link {
+    width: 100%;
+    margin-left: 0;
+    text-align: center;
+  }
+}
+</style>

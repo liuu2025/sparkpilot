@@ -152,7 +152,20 @@ func (m *Manager) start(ctx context.Context, item *lease) error {
 	}
 	commands := []*exec.Cmd{
 		exec.CommandContext(item.context, "Xvfb", item.display, "-screen", "0", "1365x900x24", "-nolisten", "tcp"),
-		exec.CommandContext(item.context, "x11vnc", "-display", item.display, "-localhost", "-rfbport", strconv.Itoa(m.config.VNCPortStart+item.slot), "-forever", "-shared", "-rfbauth", passwordFile, "-noxdamage"),
+		exec.CommandContext(
+			item.context,
+			"x11vnc",
+			"-display", item.display,
+			"-localhost",
+			"-rfbport", strconv.Itoa(m.config.VNCPortStart+item.slot),
+			"-forever",
+			"-shared",
+			"-rfbauth", passwordFile,
+			"-noxdamage",
+			"-noscrollcopyrect",
+			"-nowirecopyrect",
+			"-nowireframe",
+		),
 		exec.CommandContext(item.context, "websockify", "--web="+m.config.NoVNCWebDirectory, strconv.Itoa(m.config.WebPortStart+item.slot), "127.0.0.1:"+strconv.Itoa(m.config.VNCPortStart+item.slot)),
 	}
 	for index, command := range commands {

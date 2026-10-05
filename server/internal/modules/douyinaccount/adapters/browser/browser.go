@@ -2,9 +2,7 @@ package browser
 
 import (
 	"context"
-	"crypto/sha256"
 	_ "embed"
-	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"github.com/playwright-community/playwright-go"
@@ -15,6 +13,7 @@ import (
 	"sparkpilot/server/internal/modules/douyinaccount/domain"
 	"strings"
 	"sync"
+	"time"
 )
 
 const ChatURL = "https://www.douyin.com/chat?isPopup=1"
@@ -31,8 +30,13 @@ type Client struct {
 	diagnostics   bool
 	diagnosticMu  sync.Mutex
 	lastObserved  string
-	pendingQRHash string
+	qrMarker      string
+	qrImage       []byte
+	qrLink        string
+	lastQRCapture time.Time
 }
+
+const qrCaptureFallbackInterval = 10 * time.Second
 
 func New(runtime application.LoginRuntime) *Client { return &Client{loginRuntime: runtime} }
 
@@ -131,6 +135,7 @@ func observe(page playwright.Page) (domain.Observation, error) {
 		ChatReady           bool            `json:"chat_ready"`
 		ConversationCount   int             `json:"conversation_count"`
 		FirstConversationID string          `json:"first_conversation_id"`
+		QRMarker            string          `json:"qr_marker"`
 	}
 	if err = json.Unmarshal(data, &raw); err != nil {
 		return domain.Observation{}, err
@@ -139,6 +144,7 @@ func observe(page playwright.Page) (domain.Observation, error) {
 		Status: raw.Status, Identity: raw.Identity, Message: raw.Message,
 		SavePromptVisible: raw.SavePromptVisible, ChatReady: raw.ChatReady,
 		ConversationCount: raw.ConversationCount, FirstConversationID: raw.FirstConversationID,
+		QRMarker: raw.QRMarker,
 	}
 	return result, nil
 }
@@ -157,23 +163,9 @@ func (c *Client) Observe(ctx context.Context) (domain.Observation, error) {
 		return domain.Observation{}, err
 	}
 	if result.Status == domain.WaitingQR {
-		image, captureErr := captureVisibleQRCode(c.page)
-		if captureErr == nil {
-			sum := sha256.Sum256(image)
-			currentHash := hex.EncodeToString(sum[:])
-			if currentHash == c.pendingQRHash {
-				result.QR = image
-			} else {
-				c.pendingQRHash = currentHash
-				result.Message = "抖音官方二维码正在稳定加载"
-			}
-		} else {
-			c.pendingQRHash = ""
-			result.Message = "抖音官方二维码正在加载"
-			c.trace("二维码尚未就绪 reason=%v", captureErr)
-		}
+		c.observeQRCode(&result)
 	} else {
-		c.pendingQRHash = ""
+		c.resetQRCode()
 	}
 	if c.diagnostics {
 		current := string(result.Status) + "|" + result.Message + "|" + result.Identity.UID
@@ -185,6 +177,43 @@ func (c *Client) Observe(ctx context.Context) (domain.Observation, error) {
 		c.diagnosticMu.Unlock()
 	}
 	return result, nil
+}
+
+func (c *Client) observeQRCode(result *domain.Observation) {
+	marker := result.QRMarker
+	if marker != "" {
+		if marker == c.qrMarker && len(c.qrImage) > 0 {
+			result.QR = append([]byte(nil), c.qrImage...)
+			return
+		}
+	} else if len(c.qrImage) > 0 && time.Since(c.lastQRCapture) < qrCaptureFallbackInterval {
+		result.QR = append([]byte(nil), c.qrImage...)
+		return
+	}
+
+	image, link, err := captureVisibleQRCode(c.page)
+	c.lastQRCapture = time.Now()
+	if err != nil {
+		result.Message = "抖音官方二维码正在加载"
+		c.trace("二维码尚未就绪 reason=%v", err)
+		return
+	}
+	if link == c.qrLink && len(c.qrImage) > 0 {
+		c.qrMarker = marker
+		result.QR = append([]byte(nil), c.qrImage...)
+		return
+	}
+	c.qrMarker = marker
+	c.qrImage = append([]byte(nil), image...)
+	c.qrLink = link
+	result.QR = append([]byte(nil), c.qrImage...)
+}
+
+func (c *Client) resetQRCode() {
+	c.qrMarker = ""
+	c.qrImage = nil
+	c.qrLink = ""
+	c.lastQRCapture = time.Time{}
 }
 func (c *Client) Export(ctx context.Context) ([]byte, error) {
 	if err := ctx.Err(); err != nil {

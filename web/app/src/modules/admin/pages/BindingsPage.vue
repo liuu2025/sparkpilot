@@ -20,7 +20,7 @@ const reason = (v?: string) =>
 <template>
   <CollectionShell
     title="抖音号归属历史"
-    description="保留每次绑定与注册周期，历史归属不会随转移变化。"
+    description="保留每次归属变化与注册周期，历史归属不会随转移变化。"
     :loading="loading"
     :error="error"
     :total="data.total"
@@ -60,7 +60,7 @@ const reason = (v?: string) =>
             </td>
             <td>
               {{ b.owner_platform_account
-              }}<small>注册周期 {{ b.owner_lifecycle_no }} · 绑定周期 {{ b.id }}</small>
+              }}<small>注册周期 {{ b.owner_lifecycle_no }} · 归属记录 #{{ b.id }}</small>
             </td>
             <td>
               {{ dateTime(b.started_at, true)
@@ -85,7 +85,7 @@ const reason = (v?: string) =>
         </div>
         <p class="small muted break">
           抖音号 {{ b.identity.douyin_id }}<br>归属 {{ b.owner_platform_account }} · 注册周期
-          {{ b.owner_lifecycle_no }} · 绑定周期 {{ b.id }}
+          {{ b.owner_lifecycle_no }} · 归属记录 #{{ b.id }}
         </p>
         <p class="small muted">
           {{ dateTime(b.started_at) }}<br>{{

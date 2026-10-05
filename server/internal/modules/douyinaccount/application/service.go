@@ -19,11 +19,12 @@ var (
 )
 
 type session struct {
-	snapshot domain.Snapshot
-	qr       []byte
-	actions  chan domain.Action
-	cancel   context.CancelFunc
-	done     chan struct{}
+	snapshot     domain.Snapshot
+	qr           []byte
+	qrObservedAt time.Time
+	actions      chan domain.Action
+	cancel       context.CancelFunc
+	done         chan struct{}
 }
 
 type Config struct {

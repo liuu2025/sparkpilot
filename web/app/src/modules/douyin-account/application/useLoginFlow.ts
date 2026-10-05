@@ -41,7 +41,7 @@ export function useLoginFlow() {
   })
   const remoteURL = computed(() => accessibleRemoteURL(session.value?.remote_url))
   const qr = computed(() =>
-    session.value?.status === 'waiting_qr'
+    session.value?.status === 'waiting_qr' && session.value.qr_version
       ? '/api/v1/douyin/login-sessions/' +
         encodeURIComponent(session.value.id) +
         '/qr?v=' +

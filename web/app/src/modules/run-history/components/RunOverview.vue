@@ -81,8 +81,8 @@ defineProps<{ run: Run; admin: boolean }>()
             </dd>
           </div>
           <div>
-            <dt>注册周期 / 绑定周期</dt>
-            <dd>{{ run.owner_lifecycle_no }} / {{ run.binding_id }}</dd>
+            <dt>注册周期 / 归属记录</dt>
+            <dd>{{ run.owner_lifecycle_no }} / #{{ run.binding_id }}</dd>
           </div>
 </template
         >
