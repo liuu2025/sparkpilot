@@ -111,11 +111,9 @@ func TestMissingIdentityWaitsAndCanBeCancelled(t *testing.T) {
 	}
 }
 
-func TestLoginCapacityAndOwnerResume(t *testing.T) {
-	browsers := make(chan *fakeBrowser, 2)
-	for i := 0; i < 2; i++ {
-		browsers <- &fakeBrowser{observation: domain.Observation{Status: domain.WaitingQR}}
-	}
+func TestLoginCapacityIsHardLimitedToOneAndOwnerResume(t *testing.T) {
+	browsers := make(chan *fakeBrowser, 1)
+	browsers <- &fakeBrowser{observation: domain.Observation{Status: domain.WaitingQR}}
 	pool := &fakeRuntimePool{}
 	s := New(func(LoginRuntime) Browser { return <-browsers }, pool, &fakeRepository{}, Config{MaxConcurrent: 2, PollInterval: 10 * time.Millisecond})
 	defer s.Close()
@@ -127,17 +125,11 @@ func TestLoginCapacityAndOwnerResume(t *testing.T) {
 	if err != nil || resumed.ID != first.ID {
 		t.Fatal("owner session was not resumed")
 	}
-	second, err := s.Start("owner-b")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err = s.Start("owner-c"); !errors.Is(err, ErrCapacity) {
-		t.Fatal("third owner exceeded login capacity")
+	if _, err = s.Start("owner-b"); !errors.Is(err, ErrCapacity) {
+		t.Fatal("second owner exceeded login capacity")
 	}
 	_ = s.Submit(first.ID, domain.Action{Kind: "cancel"})
-	_ = s.Submit(second.ID, domain.Action{Kind: "cancel"})
 	_ = awaitTerminal(t, s, first.ID)
-	_ = awaitTerminal(t, s, second.ID)
 }
 
 func TestLoginWindowExpiresAfterQRCodeBecomesAvailable(t *testing.T) {

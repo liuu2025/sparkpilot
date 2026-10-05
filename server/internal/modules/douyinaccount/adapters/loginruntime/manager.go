@@ -20,6 +20,8 @@ import (
 
 var ErrCapacity = errors.New("login runtime capacity reached")
 
+const maxConcurrentLoginRuntimes = 1
+
 type Config struct {
 	DataDir           string
 	PublicBaseURL     string
@@ -52,8 +54,8 @@ type lease struct {
 }
 
 func New(config Config) *Manager {
-	if config.MaxConcurrent <= 0 {
-		config.MaxConcurrent = 2
+	if config.MaxConcurrent != maxConcurrentLoginRuntimes {
+		config.MaxConcurrent = maxConcurrentLoginRuntimes
 	}
 	if config.DisplayStart <= 0 {
 		config.DisplayStart = 120

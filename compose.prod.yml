@@ -2,7 +2,7 @@ name: sparkpilot
 
 services:
   app:
-    image: sparkpilot:0.2.0
+    image: sparkpilot:0.3.1
     container_name: sparkpilot
     restart: unless-stopped
     shm_size: 1gb
@@ -21,7 +21,7 @@ services:
       SPARKPILOT_VERIFICATION_HUB_KEY: ${SPARKPILOT_VERIFICATION_HUB_KEY}
       SPARKPILOT_LOGIN_STATE_DIR: /login-state
       SPARKPILOT_LOGIN_REMOTE_BASE_URL: https://login.example.test/novnc/{port}
-      SPARKPILOT_LOGIN_MAX_CONCURRENT: "2"
+      SPARKPILOT_LOGIN_MAX_CONCURRENT: "1"
       SPARKPILOT_LOGIN_TIMEOUT_SECONDS: "300"
       SPARKPILOT_PAGE_READY_TIMEOUT_SECONDS: "27"
       SPARKPILOT_ENABLE_REAL_SENDING: "true"

@@ -68,7 +68,7 @@ func Run(ctx context.Context) error {
 	automationCoordinator := automation.NewCoordinator()
 	login, credentials, err := douyinaccount.Register(mux, db, dataDir, env("SPARKPILOT_LOGIN_STATE_DIR", "/login-state"), douyinaccount.LoginOptions{
 		RemoteBaseURL: env("SPARKPILOT_LOGIN_REMOTE_BASE_URL", "http://127.0.0.1"),
-		MaxConcurrent: envInt("SPARKPILOT_LOGIN_MAX_CONCURRENT", 2),
+		MaxConcurrent: envInt("SPARKPILOT_LOGIN_MAX_CONCURRENT", 1),
 		LoginTimeout:  time.Duration(envInt("SPARKPILOT_LOGIN_TIMEOUT_SECONDS", 300)) * time.Second,
 	}, accounts.Owner, accounts.Admin, automationFactory, automationCoordinator, screenshots, scheduler.ApplyOwnershipTransfer)
 	if err != nil {

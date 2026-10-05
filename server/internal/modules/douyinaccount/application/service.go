@@ -12,11 +12,13 @@ import (
 )
 
 var (
-	ErrCapacity = errors.New("当前两个抖音登录环境均在使用，请稍后重新尝试")
+	ErrCapacity = errors.New("当前有其他用户正在添加抖音号，请稍后再试")
 	ErrBusy     = errors.New("登录操作正在处理中，请稍后重试")
 	ErrNotFound = errors.New("登录任务不存在")
 	ErrState    = errors.New("当前登录阶段不能执行该操作")
 )
+
+const maxConcurrentLoginSessions = 1
 
 type session struct {
 	snapshot     domain.Snapshot
@@ -36,8 +38,8 @@ type Config struct {
 }
 
 func (c Config) defaults() Config {
-	if c.MaxConcurrent <= 0 {
-		c.MaxConcurrent = 2
+	if c.MaxConcurrent != maxConcurrentLoginSessions {
+		c.MaxConcurrent = maxConcurrentLoginSessions
 	}
 	if c.StartupTimeout <= 0 {
 		c.StartupTimeout = time.Minute
