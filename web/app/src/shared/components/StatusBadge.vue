@@ -6,6 +6,7 @@ const names: Record<string, string> = {
   disabled: '已禁用',
   cancelled: '已取消',
   completed: '已完成',
+  completed_recovered: '已完成（发生过恢复）',
   completed_with_errors: '部分异常',
   aborted: '已中止',
   created: '等待开始',
@@ -54,7 +55,9 @@ const tone = computed(() =>
           'conversation_missing',
         ].includes(props.status)
       ? 'bad'
-      : ['completed_with_errors', 'unknown', 'send_unknown'].includes(props.status)
+      : ['completed_recovered', 'completed_with_errors', 'unknown', 'send_unknown'].includes(
+            props.status,
+          )
         ? 'warn'
         : 'neutral',
 )

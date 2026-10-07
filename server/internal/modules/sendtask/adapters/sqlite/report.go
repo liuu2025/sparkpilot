@@ -26,6 +26,16 @@ const methodSQL = `CASE WHEN COALESCE(json_extract(t.payload_json,'$.locate_meth
  WHEN t.locate_attempts>1 OR (COALESCE(json_extract(t.payload_json,'$.fast_scan_seen'),0)=0 AND t.locate_attempts>0) THEN 'precise_fallback'
  WHEN json_extract(t.payload_json,'$.fast_scan_seen')=1 THEN 'fast_scan' ELSE '' END`
 
+// completedRecoveredSQL identifies successful runs which only retain an error
+// status because the worker had to recover its browser once. It is a report
+// status only; persisted run statuses remain backward compatible.
+const completedRecoveredSQL = `(r.status='completed_with_errors'
+ AND COALESCE(json_extract(r.payload_json,'$.failed_count'),0)=0
+ AND COALESCE(json_extract(r.payload_json,'$.unknown_count'),0)=0
+ AND COALESCE(json_extract(r.payload_json,'$.pending_count'),0)=0
+ AND (COALESCE(json_extract(r.payload_json,'$.global_recovery_attempts'),0)>0
+   OR COALESCE(json_extract(r.payload_json,'$.worker_restart_attempts'),0)>0))`
+
 func (r RunRepository) reportWhere(viewer string, admin bool, f domain.RunFilter) (string, []any, error) {
 	conditions, args := []string{"1=1"}, []any{}
 	if admin {
@@ -54,7 +64,11 @@ func (r RunRepository) reportWhere(viewer string, admin bool, f domain.RunFilter
 		query := "%" + strings.NewReplacer(`\`, `\\`, "%", `\%`, "_", `\_`).Replace(f.Query) + "%"
 		args = append(args, query, query, query, query)
 	}
-	if f.Status != "" {
+	if f.Status == "completed_recovered" {
+		conditions = append(conditions, completedRecoveredSQL)
+	} else if f.Status == "completed_with_errors" {
+		conditions = append(conditions, "r.status='completed_with_errors' AND NOT "+completedRecoveredSQL)
+	} else if f.Status != "" {
 		conditions = append(conditions, "r.status=?")
 		args = append(args, f.Status)
 	}
@@ -127,9 +141,11 @@ func (r RunRepository) SummarizeRuns(viewer string, admin bool, f domain.RunFilt
 	}
 	var result domain.RunSummary
 	// One SQLite statement keeps task totals and target totals on the same snapshot.
-	q := `WITH filtered AS(SELECT r.id,r.mode,r.status,r.payload_json` + reportJoins + where + `),
+	q := `WITH filtered AS(SELECT r.id,r.mode,r.status,r.payload_json,
+  CASE WHEN ` + completedRecoveredSQL + ` THEN 1 ELSE 0 END AS recovered` + reportJoins + where + `),
  methods AS(SELECT t.status,(` + methodSQL + `) AS method FROM automation_targets t JOIN filtered f ON f.id=t.run_id)
- SELECT COUNT(*),COALESCE(SUM(status='completed'),0),COALESCE(SUM(status IN('completed_with_errors','aborted')),0),
+ SELECT COUNT(*),COALESCE(SUM(status='completed'),0),COALESCE(SUM(recovered),0),
+ COALESCE(SUM((status='completed_with_errors' AND recovered=0) OR status='aborted'),0),
  COALESCE(SUM(status NOT IN('completed','completed_with_errors','aborted')),0),
  COALESCE(SUM(CASE WHEN COALESCE(json_extract(payload_json,'$.selected_target_count'),0)=0 AND COALESCE(json_extract(payload_json,'$.skipped_daily_limit_count'),0)=0 THEN COALESCE(json_extract(payload_json,'$.snapshot_target_count'),0) ELSE COALESCE(json_extract(payload_json,'$.selected_target_count'),0) END),0),
  COALESCE(SUM(CASE WHEN mode='send' THEN COALESCE(json_extract(payload_json,'$.verified_count'),0) ELSE 0 END),0),
@@ -138,6 +154,6 @@ func (r RunRepository) SummarizeRuns(viewer string, admin bool, f domain.RunFilt
  COALESCE(SUM(CASE WHEN mode='dry_run' THEN COALESCE(json_extract(payload_json,'$.failed_count'),0) ELSE 0 END),0),
  (SELECT COUNT(*) FROM methods WHERE status<>'skipped_daily_limit' AND method='fast_scan'),
  (SELECT COUNT(*) FROM methods WHERE status<>'skipped_daily_limit' AND method='precise_fallback') FROM filtered`
-	err = r.DB.QueryRow(q, args...).Scan(&result.Total, &result.Completed, &result.WithErrors, &result.Active, &result.Selected, &result.Success, &result.Failed, &result.Unknown, &result.DryVerified, &result.DryFailed, &result.Fast, &result.Fallback)
+	err = r.DB.QueryRow(q, args...).Scan(&result.Total, &result.Completed, &result.Recovered, &result.WithErrors, &result.Active, &result.Selected, &result.Success, &result.Failed, &result.Unknown, &result.DryVerified, &result.DryFailed, &result.Fast, &result.Fallback)
 	return result, err
 }

@@ -9,10 +9,10 @@ defineProps<{ summary: Summary }>()
       ><small>当前筛选范围内全部记录</small>
     </div>
     <div class="summary-tile">
-      <span class="label">已完成 / 异常</span
+      <span class="label">已完成 / 恢复后完成</span
       ><strong
-        >{{ summary.completed }} <span class="muted">/</span> {{ summary.with_errors }}</strong
-      ><small>执行中 {{ summary.active }}</small>
+        >{{ summary.completed }} <span class="muted">/</span> {{ summary.recovered }}</strong
+      ><small>异常或中止 {{ summary.with_errors }} · 执行中 {{ summary.active }}</small>
     </div>
     <div class="summary-tile">
       <span class="label">发送成功 / 失败</span

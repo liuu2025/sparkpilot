@@ -6,7 +6,7 @@ import (
 	"time"
 )
 
-const defaultPageReadyTimeout = 27 * time.Second
+const defaultPageReadyTimeout = 35 * time.Second
 
 func configuredPageReadyTimeout() time.Duration {
 	seconds, err := strconv.Atoi(os.Getenv("SPARKPILOT_PAGE_READY_TIMEOUT_SECONDS"))

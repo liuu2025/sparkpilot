@@ -33,8 +33,8 @@ services:
       SPARKPILOT_LOCAL_TEST_ACCOUNTS: ""
       SPARKPILOT_LOGIN_DIAGNOSTICS: "true"
       SPARKPILOT_SERVER_BINARY: /data/bin/sparkpilot
-      # 5 cold starts: max page.goto-to-ready 17.678s; confirmed formula ceil(max*1.5)=27s.
-      SPARKPILOT_PAGE_READY_TIMEOUT_SECONDS: "27"
+      # Configurable page initialization budget.
+      SPARKPILOT_PAGE_READY_TIMEOUT_SECONDS: "35"
       # Allows the administrator to control the runtime switch in the frontend.
       # The persisted runtime switch still defaults to off.
       SPARKPILOT_ENABLE_REAL_SENDING: "true"

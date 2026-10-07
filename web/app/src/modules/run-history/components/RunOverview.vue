@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import type { Run } from '../domain/types'
 import { dateTime, duration } from '@/shared/lib/format'
-import { sourceName } from '../domain/types'
+import { displayRunStatus, sourceName } from '../domain/types'
 import StatusBadge from '@/shared/components/StatusBadge.vue'
 import ErrorEvidence from '@/shared/components/ErrorEvidence.vue'
 defineProps<{ run: Run; admin: boolean }>()
@@ -9,7 +9,7 @@ defineProps<{ run: Run; admin: boolean }>()
 <template>
   <section class="panel stack">
     <div class="row between wrap">
-      <StatusBadge :status="run.status" /><span class="small muted mono">{{
+      <StatusBadge :status="displayRunStatus(run)" /><span class="small muted mono">{{
         run.display_id || run.id
       }}</span>
     </div>

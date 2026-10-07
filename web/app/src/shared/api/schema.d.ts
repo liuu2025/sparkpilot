@@ -1453,7 +1453,7 @@ export interface paths {
                     douyin_uid?: string;
                     /** @description 管理员查询时筛选历史归属账号；普通接口仍受当前注册周期与绑定权限限制。 */
                     owner_account?: string;
-                    status?: "created" | "initializing" | "running_fast_scan" | "running_precise_fallback" | "recovering" | "completed" | "completed_with_errors" | "aborted";
+                    status?: "created" | "initializing" | "running_fast_scan" | "running_precise_fallback" | "recovering" | "completed" | "completed_recovered" | "completed_with_errors" | "aborted";
                     source?: "scheduled" | "test" | "dry_run";
                     /** @description 创建时间起点（包含），前端使用北京时间计算边界。 */
                     created_from?: string;
@@ -1833,7 +1833,7 @@ export interface paths {
                     douyin_uid?: string;
                     /** @description 管理员查询时筛选历史归属账号；普通接口仍受当前注册周期与绑定权限限制。 */
                     owner_account?: string;
-                    status?: "created" | "initializing" | "running_fast_scan" | "running_precise_fallback" | "recovering" | "completed" | "completed_with_errors" | "aborted";
+                    status?: "created" | "initializing" | "running_fast_scan" | "running_precise_fallback" | "recovering" | "completed" | "completed_recovered" | "completed_with_errors" | "aborted";
                     source?: "scheduled" | "test" | "dry_run";
                     /** @description 创建时间起点（包含），前端使用北京时间计算边界。 */
                     created_from?: string;
@@ -2019,7 +2019,7 @@ export interface paths {
                     douyin_uid?: string;
                     /** @description 管理员查询时筛选历史归属账号；普通接口仍受当前注册周期与绑定权限限制。 */
                     owner_account?: string;
-                    status?: "created" | "initializing" | "running_fast_scan" | "running_precise_fallback" | "recovering" | "completed" | "completed_with_errors" | "aborted";
+                    status?: "created" | "initializing" | "running_fast_scan" | "running_precise_fallback" | "recovering" | "completed" | "completed_recovered" | "completed_with_errors" | "aborted";
                     source?: "scheduled" | "test" | "dry_run";
                     /** @description 创建时间起点（包含），前端使用北京时间计算边界。 */
                     created_from?: string;
@@ -2124,7 +2124,7 @@ export interface paths {
                     douyin_uid?: string;
                     /** @description 管理员查询时筛选历史归属账号；普通接口仍受当前注册周期与绑定权限限制。 */
                     owner_account?: string;
-                    status?: "created" | "initializing" | "running_fast_scan" | "running_precise_fallback" | "recovering" | "completed" | "completed_with_errors" | "aborted";
+                    status?: "created" | "initializing" | "running_fast_scan" | "running_precise_fallback" | "recovering" | "completed" | "completed_recovered" | "completed_with_errors" | "aborted";
                     source?: "scheduled" | "test" | "dry_run";
                     /** @description 创建时间起点（包含），前端使用北京时间计算边界。 */
                     created_from?: string;
@@ -2826,10 +2826,11 @@ export interface components {
             precise_fallback: number;
             not_started: number;
         };
-        /** @description 对全部匹配记录聚合，不受limit/offset影响；success只含真实发送，dry_verified只含只读检查；failed不含unknown。 */
+        /** @description 对全部匹配记录聚合，不受limit/offset影响；recovered为最终无失败或未知结果、但浏览器或工作器发生过恢复的完成记录；with_errors不含recovered；success只含真实发送，dry_verified只含只读检查；failed不含unknown。 */
         RunSummary: {
             total: number;
             completed: number;
+            recovered: number;
             with_errors: number;
             active: number;
             selected: number;

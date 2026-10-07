@@ -101,6 +101,7 @@ async function reset() {
           >任务状态<select v-model="draft.status">
             <option value="">全部状态</option>
             <option value="completed">已完成</option>
+            <option value="completed_recovered">已完成（发生过恢复）</option>
             <option value="completed_with_errors">部分异常</option>
             <option value="aborted">已中止</option>
             <option value="running_fast_scan">快速扫描中</option>

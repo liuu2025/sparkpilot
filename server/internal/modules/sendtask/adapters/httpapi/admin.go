@@ -24,7 +24,7 @@ func (h Handler) listAll(w http.ResponseWriter, r *http.Request) {
 	}
 	if err != nil || filter.Limit < 1 || filter.Limit > 100 || filter.Offset < 0 ||
 		(filter.Source != "" && filter.Source != "scheduled" && filter.Source != "test" && filter.Source != "dry_run") ||
-		(filter.Status != "" && filter.Status != "created" && filter.Status != "initializing" && filter.Status != "running_fast_scan" && filter.Status != "running_precise_fallback" && filter.Status != "recovering" && filter.Status != "completed" && filter.Status != "completed_with_errors" && filter.Status != "aborted") {
+		(filter.Status != "" && filter.Status != "created" && filter.Status != "initializing" && filter.Status != "running_fast_scan" && filter.Status != "running_precise_fallback" && filter.Status != "recovering" && filter.Status != "completed" && filter.Status != "completed_recovered" && filter.Status != "completed_with_errors" && filter.Status != "aborted") {
 		write(w, http.StatusBadRequest, map[string]string{"error": "invalid run filter"})
 		return
 	}

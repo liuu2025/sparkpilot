@@ -23,7 +23,7 @@ services:
       SPARKPILOT_LOGIN_REMOTE_BASE_URL: https://login.example.test/novnc/{port}
       SPARKPILOT_LOGIN_MAX_CONCURRENT: "1"
       SPARKPILOT_LOGIN_TIMEOUT_SECONDS: "300"
-      SPARKPILOT_PAGE_READY_TIMEOUT_SECONDS: "27"
+      SPARKPILOT_PAGE_READY_TIMEOUT_SECONDS: "35"
       SPARKPILOT_ENABLE_REAL_SENDING: "true"
     volumes:
       - /srv/sparkpilot/data:/data

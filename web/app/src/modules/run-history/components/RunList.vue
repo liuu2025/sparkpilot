@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import type { Run } from '../domain/types'
-import { sourceName } from '../domain/types'
+import { displayRunStatus, sourceName } from '../domain/types'
 import { dateTime, duration } from '@/shared/lib/format'
 import StatusBadge from '@/shared/components/StatusBadge.vue'
 defineProps<{ runs: Run[]; admin: boolean }>()
@@ -44,7 +44,7 @@ const link = (id: string, admin: boolean) => (admin ? '/admin' : '') + '/runs/' 
             >
           </td>
           <td>
-            <StatusBadge :status="run.status" /><small>{{
+            <StatusBadge :status="displayRunStatus(run)" /><small>{{
               duration(run.timing.total_elapsed_ms)
             }}</small>
           </td>
@@ -69,7 +69,7 @@ const link = (id: string, admin: boolean) => (admin ? '/admin' : '') + '/runs/' 
           <h3 class="truncate-name">{{ run.account_nickname || '抖音账号' }}</h3>
           <p class="small muted break">{{ run.account_douyin_id }}</p>
         </div>
-        <StatusBadge :status="run.status" />
+        <StatusBadge :status="displayRunStatus(run)" />
       </div>
       <p v-if="admin" class="small muted">
         归属平台账号 {{ run.owner_platform_account

@@ -8,6 +8,7 @@ export type Run = components['schemas']['AutomationRun'] & {
 export interface Summary {
   total: number
   completed: number
+  recovered: number
   with_errors: number
   active: number
   selected: number
@@ -32,6 +33,7 @@ export interface TargetPage {
 export const emptySummary: Summary = {
   total: 0,
   completed: 0,
+  recovered: 0,
   with_errors: 0,
   active: 0,
   selected: 0,
@@ -45,5 +47,13 @@ export const emptySummary: Summary = {
 }
 export const sourceName = (source: string) =>
   ({ test: '测试发送', scheduled: '定时发送', dry_run: '只读检查' })[source] || source
+export const displayRunStatus = (run: Run) =>
+  run.status === 'completed_with_errors' &&
+  run.failed_count === 0 &&
+  run.unknown_count === 0 &&
+  run.pending_count === 0 &&
+  ((run.global_recovery_attempts || 0) > 0 || (run.worker_restart_attempts || 0) > 0)
+    ? 'completed_recovered'
+    : run.status
 export const finished = (status: string) =>
   ['completed', 'completed_with_errors', 'aborted'].includes(status)

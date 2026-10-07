@@ -100,3 +100,53 @@ func TestReportPaginationSummaryAndLifecycleIsolation(t *testing.T) {
 		t.Fatalf("dry/send summary separation: %+v %v", summary, err)
 	}
 }
+
+func TestReportSeparatesRecoveredCompletionFromPartialErrors(t *testing.T) {
+	db, err := database.Open(t.TempDir() + "/app.sqlite")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	_, err = db.Exec(`INSERT INTO platform_users(id,account,role,password_salt,password_hash) VALUES
+ ('owner','100001','user','s','h'),('admin','100000','admin','s','h');
+ INSERT INTO douyin_accounts(uid,owner_user_id,douyin_id,nickname,management_order,storage_state)
+ VALUES('dy','owner','12345','测试账号',1,'{}')`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	repo := RunRepository{DB: db}
+	now := time.Now().UTC()
+	recovered := domain.Run{
+		ID: "recovered", OwnerID: "owner", DouyinUID: "dy", Mode: "send", Source: "scheduled",
+		Status: domain.RunCompletedWithErrors, CreatedAt: now, SelectedTargetCount: 2, VerifiedCount: 2,
+		GlobalRecoveryAttempts: 1, Targets: []domain.Target{},
+	}
+	partial := domain.Run{
+		ID: "partial", OwnerID: "owner", DouyinUID: "dy", Mode: "send", Source: "scheduled",
+		Status: domain.RunCompletedWithErrors, CreatedAt: now.Add(time.Second), SelectedTargetCount: 2,
+		VerifiedCount: 1, FailedCount: 1, Targets: []domain.Target{},
+	}
+	if err = repo.Save(recovered); err != nil {
+		t.Fatal(err)
+	}
+	partial.BindingID = recovered.BindingID
+	if err = repo.Save(partial); err != nil {
+		t.Fatal(err)
+	}
+
+	filter := domain.RunFilter{Status: "completed_recovered", Limit: 20}
+	page, err := repo.QueryRuns("admin", true, filter)
+	if err != nil || page.Total != 1 || len(page.Runs) != 1 || page.Runs[0].ID != recovered.ID {
+		t.Fatalf("recovered filter: page=%+v err=%v", page, err)
+	}
+	filter.Status = "completed_with_errors"
+	page, err = repo.QueryRuns("admin", true, filter)
+	if err != nil || page.Total != 1 || len(page.Runs) != 1 || page.Runs[0].ID != partial.ID {
+		t.Fatalf("partial-error filter: page=%+v err=%v", page, err)
+	}
+	filter.Status = ""
+	summary, err := repo.SummarizeRuns("admin", true, filter)
+	if err != nil || summary.Total != 2 || summary.Recovered != 1 || summary.WithErrors != 1 {
+		t.Fatalf("summary=%+v err=%v", summary, err)
+	}
+}

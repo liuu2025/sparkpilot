@@ -631,6 +631,7 @@ paths:
               - running_precise_fallback
               - recovering
               - completed
+              - completed_recovered
               - completed_with_errors
               - aborted
         - in: query
@@ -877,6 +878,7 @@ paths:
               - running_precise_fallback
               - recovering
               - completed
+              - completed_recovered
               - completed_with_errors
               - aborted
         - in: query
@@ -1014,6 +1016,7 @@ paths:
               - running_precise_fallback
               - recovering
               - completed
+              - completed_recovered
               - completed_with_errors
               - aborted
         - in: query
@@ -1156,6 +1159,7 @@ paths:
               - running_precise_fallback
               - recovering
               - completed
+              - completed_recovered
               - completed_with_errors
               - aborted
         - in: query
@@ -1811,6 +1815,7 @@ components:
       required:
         - total
         - completed
+        - recovered
         - with_errors
         - active
         - selected
@@ -1826,6 +1831,7 @@ components:
           type: integer
           minimum: 0
         completed: *a1
+        recovered: *a1
         with_errors: *a1
         active: *a1
         selected: *a1
@@ -1836,4 +1842,4 @@ components:
         dry_failed: *a1
         fast_scan: *a1
         precise_fallback: *a1
-      description: 对全部匹配记录聚合，不受limit/offset影响；success只含真实发送，dry_verified只含只读检查；failed不含unknown。
+      description: 对全部匹配记录聚合，不受limit/offset影响；recovered为最终无失败或未知结果、但浏览器或工作器发生过恢复的完成记录；with_errors不含recovered；success只含真实发送，dry_verified只含只读检查；failed不含unknown。

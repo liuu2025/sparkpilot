@@ -41,6 +41,7 @@ func CountMethods(targets []Target) MethodCounts {
 type RunSummary struct {
 	Total       int `json:"total"`
 	Completed   int `json:"completed"`
+	Recovered   int `json:"recovered"`
 	WithErrors  int `json:"with_errors"`
 	Active      int `json:"active"`
 	Selected    int `json:"selected"`
