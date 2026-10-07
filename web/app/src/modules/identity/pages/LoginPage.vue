@@ -11,7 +11,7 @@ import officialAccountQr from '../assets/wechat-official-account.jpg'
 const session = useSession(),
   router = useRouter(),
   route = useRoute()
-const mode = ref<'page-code' | 'wechat-code'>('page-code')
+const mode = ref<'page-code' | 'wechat-code'>('wechat-code')
 const universalCode = ref(''),
   codeError = ref(''),
   codeBusy = ref(false)
@@ -126,11 +126,11 @@ onMounted(async () => {
           </div>
         </section>
         <div class="pills login-modes" aria-label="选择微信公众号验证方式">
-          <button :class="{ active: mode === 'page-code' }" @click="mode = 'page-code'">
-            网页获取验证码
-          </button>
           <button :class="{ active: mode === 'wechat-code' }" @click="mode = 'wechat-code'">
             公众号获取验证码
+          </button>
+          <button :class="{ active: mode === 'page-code' }" @click="mode = 'page-code'">
+            网页获取验证码
           </button>
         </div>
         <Transition name="content-swap" mode="out-in">

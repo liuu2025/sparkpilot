@@ -37,11 +37,11 @@ func (c Client) httpClient() *http.Client {
 	return &http.Client{Timeout: 8 * time.Second}
 }
 
-func (c Client) Create(expireSeconds int, extra string) (domain.HubCode, error) {
+func (c Client) Create(expireSeconds int, sessionTag string) (domain.HubCode, error) {
 	if !c.configured() {
 		return domain.HubCode{}, errors.New("verification hub is not configured")
 	}
-	payload, _ := json.Marshal(map[string]any{"project": c.Project, "key": c.Key, "expire_seconds": expireSeconds, "extra": extra})
+	payload, _ := json.Marshal(map[string]any{"project": c.Project, "key": c.Key, "expire_seconds": expireSeconds, "session_tag": sessionTag})
 	req, err := http.NewRequest(http.MethodPost, strings.TrimRight(c.BaseURL, "/")+"/api/code/create", bytes.NewReader(payload))
 	if err != nil {
 		return domain.HubCode{}, err
@@ -49,32 +49,64 @@ func (c Client) Create(expireSeconds int, extra string) (domain.HubCode, error) 
 	req.Header.Set("Content-Type", "application/json")
 	var data struct {
 		Code          string `json:"code"`
+		PollToken     string `json:"poll_token"`
+		Project       string `json:"project"`
+		ProjectName   string `json:"project_name"`
 		ExpireSeconds int    `json:"expire_seconds"`
 	}
 	if err = c.do(req, &data); err != nil {
 		return domain.HubCode{}, err
 	}
-	return domain.HubCode{Code: data.Code, ExpireSeconds: data.ExpireSeconds}, nil
+	if err = c.validateProject(data.Project); err != nil {
+		return domain.HubCode{}, err
+	}
+	if strings.TrimSpace(data.PollToken) == "" {
+		return domain.HubCode{}, errors.New("verification hub did not return a poll token")
+	}
+	return domain.HubCode{Code: data.Code, PollToken: data.PollToken, Project: data.Project,
+		ProjectName: data.ProjectName, ExpireSeconds: data.ExpireSeconds}, nil
 }
 
-func (c Client) Check(code string) (domain.HubCheck, error) {
+func (c Client) Check(pollToken string) (domain.HubCheck, error) {
 	if !c.configured() {
 		return domain.HubCheck{}, errors.New("verification hub is not configured")
 	}
-	endpoint := strings.TrimRight(c.BaseURL, "/") + "/api/code/check?code=" + url.QueryEscape(code)
+	endpoint := strings.TrimRight(c.BaseURL, "/") + "/api/code/check?poll_token=" + url.QueryEscape(pollToken)
 	req, err := http.NewRequest(http.MethodGet, endpoint, nil)
 	if err != nil {
 		return domain.HubCheck{}, err
 	}
-	var data struct {
-		Verified bool   `json:"verified"`
-		OpenID   string `json:"openid"`
-		Extra    string `json:"extra"`
-	}
-	if err = c.do(req, &data); err != nil {
+	response, result, err := c.request(req)
+	if err != nil {
 		return domain.HubCheck{}, err
 	}
-	return domain.HubCheck{Verified: data.Verified, Subject: data.OpenID, Extra: data.Extra}, nil
+	if response.StatusCode == http.StatusNotFound || result.Code == http.StatusNotFound {
+		return domain.HubCheck{Status: "expired", ErrorType: "code_not_found"}, nil
+	}
+	if response.StatusCode != http.StatusOK || result.Code != 0 {
+		return domain.HubCheck{}, rejectedError(response.StatusCode, result)
+	}
+	var data struct {
+		Verified    bool   `json:"verified"`
+		OpenID      string `json:"openid"`
+		Project     string `json:"project"`
+		ProjectName string `json:"project_name"`
+		Status      string `json:"status"`
+		ErrorType   string `json:"error_type"`
+	}
+	if err = json.Unmarshal(result.Data, &data); err != nil {
+		return domain.HubCheck{}, errors.New("verification hub returned invalid data")
+	}
+	if data.Status == "expired" || data.ErrorType == "code_not_found" {
+		return domain.HubCheck{Status: "expired", ErrorType: data.ErrorType}, nil
+	}
+	if data.Verified {
+		if err = c.validateProject(data.Project); err != nil {
+			return domain.HubCheck{}, err
+		}
+	}
+	return domain.HubCheck{Verified: data.Verified, Subject: data.OpenID, Project: data.Project,
+		ProjectName: data.ProjectName, Status: data.Status, ErrorType: data.ErrorType}, nil
 }
 
 func (c Client) VerifyUniversal(code string) (domain.HubCheck, error) {
@@ -87,60 +119,76 @@ func (c Client) VerifyUniversal(code string) (domain.HubCheck, error) {
 		return domain.HubCheck{}, err
 	}
 	req.Header.Set("Content-Type", "application/json")
-	response, err := c.httpClient().Do(req)
+	response, result, err := c.request(req)
 	if err != nil {
 		return domain.HubCheck{}, err
 	}
-	defer response.Body.Close()
-	var result envelope
-	decoder := json.NewDecoder(io.LimitReader(response.Body, 64*1024))
-	if err = decoder.Decode(&result); err != nil {
-		return domain.HubCheck{}, errors.New("verification hub returned an invalid response")
-	}
-	// The hub uses 404/code=404 for an expired, consumed or nonexistent
-	// universal code. That is a normal authentication rejection rather than a
-	// communication failure.
-	if response.StatusCode == http.StatusNotFound || result.Code == http.StatusNotFound {
+	// Expired, consumed and nonexistent codes are authentication rejections,
+	// not communication failures.
+	if response.StatusCode == http.StatusNotFound || result.Code == http.StatusNotFound || result.Code == 40002 {
 		return domain.HubCheck{Verified: false}, nil
 	}
 	if response.StatusCode != http.StatusOK || result.Code != 0 {
-		message := strings.TrimSpace(result.Message)
-		if len(message) > 160 {
-			message = message[:160]
-		}
-		return domain.HubCheck{}, fmt.Errorf("verification hub rejected request (http %d, code %d, message %q)", response.StatusCode, result.Code, message)
+		return domain.HubCheck{}, rejectedError(response.StatusCode, result)
 	}
 	var data struct {
-		Valid   bool   `json:"valid"`
-		OpenID  string `json:"openid"`
-		Project string `json:"project"`
+		Valid       bool   `json:"valid"`
+		OpenID      string `json:"openid"`
+		Project     string `json:"project"`
+		ProjectName string `json:"project_name"`
+		ErrorType   string `json:"error_type"`
 	}
 	if err = json.Unmarshal(result.Data, &data); err != nil {
 		return domain.HubCheck{}, errors.New("verification hub returned invalid data")
 	}
-	// The request has already been scoped and authenticated with the configured
-	// project ID and key. Some hub deployments return the project's Chinese
-	// display name here instead of its English ID, so this response field must
-	// not be used for a second equality check.
-	return domain.HubCheck{Verified: data.Valid, Subject: data.OpenID, Project: data.Project}, nil
+	if data.Valid {
+		if err = c.validateProject(data.Project); err != nil {
+			return domain.HubCheck{}, err
+		}
+	}
+	return domain.HubCheck{Verified: data.Valid, Subject: data.OpenID, Project: data.Project,
+		ProjectName: data.ProjectName, ErrorType: data.ErrorType}, nil
 }
 
 func (c Client) do(req *http.Request, target any) error {
-	response, err := c.httpClient().Do(req)
+	response, result, err := c.request(req)
 	if err != nil {
 		return err
 	}
-	defer response.Body.Close()
-	var result envelope
-	decoder := json.NewDecoder(io.LimitReader(response.Body, 64*1024))
-	if err = decoder.Decode(&result); err != nil {
-		return errors.New("verification hub returned an invalid response")
-	}
 	if response.StatusCode != http.StatusOK || result.Code != 0 {
-		return fmt.Errorf("verification hub rejected request (http %d, code %d)", response.StatusCode, result.Code)
+		return rejectedError(response.StatusCode, result)
 	}
 	if err = json.Unmarshal(result.Data, target); err != nil {
 		return errors.New("verification hub returned invalid data")
 	}
 	return nil
+}
+
+func (c Client) request(req *http.Request) (*http.Response, envelope, error) {
+	response, err := c.httpClient().Do(req)
+	if err != nil {
+		return nil, envelope{}, err
+	}
+	defer response.Body.Close()
+	var result envelope
+	decoder := json.NewDecoder(io.LimitReader(response.Body, 64*1024))
+	if err = decoder.Decode(&result); err != nil {
+		return nil, envelope{}, errors.New("verification hub returned an invalid response")
+	}
+	return response, result, nil
+}
+
+func (c Client) validateProject(project string) error {
+	if strings.TrimSpace(project) != strings.TrimSpace(c.Project) {
+		return fmt.Errorf("verification hub returned unexpected project %q", project)
+	}
+	return nil
+}
+
+func rejectedError(status int, result envelope) error {
+	message := strings.TrimSpace(result.Message)
+	if len(message) > 160 {
+		message = message[:160]
+	}
+	return fmt.Errorf("verification hub rejected request (http %d, code %d, message %q)", status, result.Code, message)
 }

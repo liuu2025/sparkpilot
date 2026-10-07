@@ -235,6 +235,9 @@ test('login fits small screen and keeps code flow explicit', async ({ page }) =>
   await page.route('**/api/v1/auth/me', (r) =>
     r.fulfill({ status: 401, json: { error: '请登录' } }),
   )
+  await page.route('**/api/v1/auth/local-test-accounts', (route) =>
+    route.fulfill({ json: { accounts: [] } }),
+  )
   await page.route('**/api/v1/auth/wechat/attempts', (route) =>
     route.fulfill({
       status: 201,
@@ -267,6 +270,8 @@ test('login fits small screen and keeps code flow explicit', async ({ page }) =>
   await expect(page.getByAltText('微信公众号睡大觉觉二维码')).toBeVisible()
   await expect(page.getByRole('link', { name: '查看公众号睡大觉觉二维码大图' })).toBeVisible()
   await expect(page.getByText('在微信中搜索「睡大觉觉」并关注公众号')).toBeVisible()
+  await expect(page.getByRole('button', { name: '公众号获取验证码' })).toHaveClass(/active/)
+  await page.getByRole('button', { name: '网页获取验证码' }).click()
   await expect(page.getByRole('button', { name: '获取微信验证码' })).toBeVisible()
   expect(
     await page.locator('.login-form').evaluate((node) => getComputedStyle(node).backgroundColor),
@@ -285,6 +290,7 @@ test('login fits small screen and keeps code flow explicit', async ({ page }) =>
   await page.getByRole('button', { name: '复制验证码' }).click()
   await expect(page.getByRole('button', { name: '验证码已复制' })).toBeVisible()
   await page.reload()
+  await page.getByRole('button', { name: '网页获取验证码' }).click()
   await expect(page.getByText('203358')).toBeVisible()
 })
 
@@ -295,11 +301,13 @@ test('official account code can be entered without exposing a platform number', 
   await page.route('**/api/v1/auth/me', (route) =>
     route.fulfill({ status: 401, json: { error: '请登录' } }),
   )
+  await page.route('**/api/v1/auth/local-test-accounts', (route) =>
+    route.fulfill({ json: { accounts: [] } }),
+  )
   await page.route('**/api/v1/auth/wechat/code-login', (route) =>
     route.fulfill({ status: 401, json: { error: '验证码无效、已过期或已经使用' } }),
   )
   await page.goto('/login')
-  await page.getByRole('button', { name: '公众号获取验证码' }).click()
   await page.getByLabel('公众号验证码').fill('123456')
   await page.getByRole('button', { name: '验证并登录' }).click()
   await expect(page.getByRole('alert')).toContainText('验证码无效、已过期或已经使用')

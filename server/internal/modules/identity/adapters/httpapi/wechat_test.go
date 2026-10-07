@@ -19,17 +19,23 @@ func (verificationTestRepository) RegisterVerified(_ domain.VerifiedRegistration
 }
 
 type verificationTestHub struct {
-	extra   string
-	creates int
+	pollToken string
+	creates   int
 }
 
-func (h *verificationTestHub) Create(_ int, extra string) (domain.HubCode, error) {
-	h.extra = extra
+func (h *verificationTestHub) Create(_ int, sessionTag string) (domain.HubCode, error) {
+	if sessionTag == "" {
+		return domain.HubCode{}, application.ErrVerificationUnavailable
+	}
+	h.pollToken = "poll-token"
 	h.creates++
-	return domain.HubCode{Code: "123456", ExpireSeconds: 300}, nil
+	return domain.HubCode{Code: "123456", PollToken: h.pollToken, Project: "sparkpilot", ExpireSeconds: 180}, nil
 }
-func (h *verificationTestHub) Check(string) (domain.HubCheck, error) {
-	return domain.HubCheck{Verified: true, Subject: "openid", Extra: h.extra}, nil
+func (h *verificationTestHub) Check(pollToken string) (domain.HubCheck, error) {
+	if pollToken != h.pollToken {
+		return domain.HubCheck{}, application.ErrAttemptIntegrity
+	}
+	return domain.HubCheck{Verified: true, Subject: "openid", Project: "sparkpilot"}, nil
 }
 func (h *verificationTestHub) VerifyUniversal(string) (domain.HubCheck, error) {
 	return domain.HubCheck{}, nil

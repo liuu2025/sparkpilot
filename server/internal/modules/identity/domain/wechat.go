@@ -23,12 +23,17 @@ type VerificationAttempt struct {
 
 type HubCode struct {
 	Code          string
+	PollToken     string
+	Project       string
+	ProjectName   string
 	ExpireSeconds int
 }
 
 type HubCheck struct {
-	Verified bool
-	Subject  string
-	Extra    string
-	Project  string
+	Verified    bool
+	Subject     string
+	Project     string
+	ProjectName string
+	Status      string
+	ErrorType   string
 }

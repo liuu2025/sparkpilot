@@ -22,14 +22,14 @@ var (
 )
 
 type VerificationHub interface {
-	Create(expireSeconds int, extra string) (domain.HubCode, error)
-	Check(code string) (domain.HubCheck, error)
+	Create(expireSeconds int, sessionTag string) (domain.HubCode, error)
+	Check(pollToken string) (domain.HubCheck, error)
 	VerifyUniversal(code string) (domain.HubCheck, error)
 }
 
 type pendingAttempt struct {
 	public       domain.VerificationAttempt
-	extra        string
+	pollToken    string
 	ownerUserID  string
 	browserToken string
 	sessionToken string
@@ -112,20 +112,20 @@ func (s *WechatService) Start(purpose domain.VerificationPurpose, ownerUserID, b
 	if err != nil {
 		return domain.VerificationAttempt{}, err
 	}
-	extra, err := randomHex(32)
+	sessionTag, err := randomHex(32)
 	if err != nil {
 		return domain.VerificationAttempt{}, err
 	}
-	created, err := s.hub.Create(300, extra)
+	created, err := s.hub.Create(180, sessionTag)
 	if err != nil {
 		return domain.VerificationAttempt{}, err
 	}
-	if len(created.Code) != 6 || created.ExpireSeconds < 1 {
+	if len(created.Code) != 6 || strings.TrimSpace(created.PollToken) == "" || created.ExpireSeconds < 1 {
 		return domain.VerificationAttempt{}, ErrVerificationUnavailable
 	}
 	item := &pendingAttempt{public: domain.VerificationAttempt{ID: id, Purpose: purpose, Code: created.Code,
 		Status: "pending", ExpiresAt: now.Add(time.Duration(created.ExpireSeconds) * time.Second), PollAfterMS: 1500},
-		extra: extra, ownerUserID: ownerUserID, browserToken: browserToken}
+		pollToken: created.PollToken, ownerUserID: ownerUserID, browserToken: browserToken}
 	s.mu.Lock()
 	s.cleanupLocked(now)
 	if current, ok := s.pendingForBrowserLocked(purpose, ownerUserID, browserToken, now); ok {
@@ -175,12 +175,24 @@ func (s *WechatService) Check(id, requesterUserID, browserToken string) (domain.
 		s.mu.Unlock()
 		return result, "", nil
 	}
-	code, expectedExtra := item.public.Code, item.extra
+	pollToken := item.pollToken
 	s.mu.Unlock()
 
-	checked, err := s.hub.Check(code)
+	checked, err := s.hub.Check(pollToken)
 	if err != nil {
 		return domain.VerificationAttempt{}, "", err
+	}
+	if checked.Status == "expired" {
+		s.mu.Lock()
+		defer s.mu.Unlock()
+		if item.public.Status == "pending" {
+			now := s.now().UTC()
+			item.public.Status = "expired"
+			item.public.Code = ""
+			item.pollToken = ""
+			item.completedAt = &now
+		}
+		return item.public, item.sessionToken, nil
 	}
 	if !checked.Verified {
 		s.mu.Lock()
@@ -188,7 +200,7 @@ func (s *WechatService) Check(id, requesterUserID, browserToken string) (domain.
 		s.mu.Unlock()
 		return result, "", nil
 	}
-	if strings.TrimSpace(checked.Subject) == "" || checked.Extra != expectedExtra {
+	if strings.TrimSpace(checked.Subject) == "" {
 		return domain.VerificationAttempt{}, "", ErrAttemptIntegrity
 	}
 
@@ -212,7 +224,7 @@ func (s *WechatService) Check(id, requesterUserID, browserToken string) (domain.
 		item.public.Status = "cancelled"
 	}
 	item.public.Code = ""
-	item.extra = ""
+	item.pollToken = ""
 	item.completedAt = &now
 	return item.public, item.sessionToken, nil
 }

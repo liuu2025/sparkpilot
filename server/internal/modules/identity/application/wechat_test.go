@@ -7,18 +7,28 @@ import (
 )
 
 type fakeHub struct {
-	extra       string
+	pollToken   string
 	createCount int
+	expired     bool
 }
 
-func (f *fakeHub) Create(_ int, extra string) (domain.HubCode, error) {
-	f.extra = extra
+func (f *fakeHub) Create(expireSeconds int, sessionTag string) (domain.HubCode, error) {
+	if expireSeconds != 180 || sessionTag == "" {
+		return domain.HubCode{}, ErrVerificationUnavailable
+	}
+	f.pollToken = "poll-token"
 	f.createCount++
-	return domain.HubCode{Code: "123456", ExpireSeconds: 300}, nil
+	return domain.HubCode{Code: "123456", PollToken: f.pollToken, Project: "sparkpilot", ExpireSeconds: 180}, nil
 }
 
-func (f *fakeHub) Check(string) (domain.HubCheck, error) {
-	return domain.HubCheck{Verified: true, Subject: "openid", Extra: f.extra}, nil
+func (f *fakeHub) Check(pollToken string) (domain.HubCheck, error) {
+	if pollToken != f.pollToken {
+		return domain.HubCheck{}, ErrAttemptIntegrity
+	}
+	if f.expired {
+		return domain.HubCheck{Status: "expired", ErrorType: "code_not_found"}, nil
+	}
+	return domain.HubCheck{Verified: true, Subject: "openid", Project: "sparkpilot"}, nil
 }
 
 func (f *fakeHub) VerifyUniversal(string) (domain.HubCheck, error) {
@@ -95,5 +105,23 @@ func TestUniversalCodeUsesSameVerifiedIdentityFlow(t *testing.T) {
 	}
 	if _, _, _, err = service.LoginWithUniversalCode("12a456"); err != ErrUniversalCodeFormat {
 		t.Fatalf("invalid format error=%v", err)
+	}
+}
+
+func TestWechatAttemptUsesHubExpiryImmediately(t *testing.T) {
+	repository := &memoryRegistration{}
+	identity, err := New(repository)
+	if err != nil {
+		t.Fatal(err)
+	}
+	hub := &fakeHub{expired: true}
+	service := NewWechatService(hub, identity)
+	attempt, err := service.Start(domain.PurposeLogin, "", "browser-a")
+	if err != nil {
+		t.Fatal(err)
+	}
+	result, token, err := service.Check(attempt.ID, "", "browser-a")
+	if err != nil || result.Status != "expired" || result.Code != "" || token != "" {
+		t.Fatalf("result=%+v token=%q err=%v", result, token, err)
 	}
 }
