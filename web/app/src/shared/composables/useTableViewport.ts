@@ -1,5 +1,7 @@
 import { onMounted, onBeforeUnmount } from 'vue'
-// Desktop tables consume the remaining viewport; mobile cards scroll naturally.
+
+// Desktop main tables may grow to show more rows before they start scrolling.
+// Their content still determines the actual height, so short lists do not gain blank space.
 export function useTableViewport() {
   let observer: MutationObserver | undefined,
     resize: ResizeObserver | undefined,
@@ -11,10 +13,10 @@ export function useTableViewport() {
         const panel = table.closest('.records-panel')
         const footer = panel?.querySelector('.pagination')?.getBoundingClientRect().height || 74
         const available = window.innerHeight - table.getBoundingClientRect().top - footer - 24
-        const large = panel?.hasAttribute('data-large-table')
-        const room = large
-          ? Math.min(820, Math.max(600, window.innerHeight * 0.65, available))
-          : Math.max(220, available)
+        const compact = panel?.hasAttribute('data-compact-table')
+        const room = compact
+          ? Math.max(220, available)
+          : Math.min(820, Math.max(600, window.innerHeight * 0.65, available))
         table.style.setProperty('--table-room', room + 'px')
       })
     })

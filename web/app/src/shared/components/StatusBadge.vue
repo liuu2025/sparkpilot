@@ -42,9 +42,15 @@ const names: Record<string, string> = {
   unused: '未使用',
   redeemed: '已兑换',
   revoked: '已作废',
+  scheduled: '未开始',
+  claiming: '领取中',
+  ended: '已结束',
+  withdrawn: '已撤回',
+  expired: '已过期',
+  terminated: '已终止',
 }
 const tone = computed(() =>
-  ['active', 'completed', 'valid', 'sent', 'dry_run_verified', 'redeemed'].includes(props.status)
+  ['active', 'completed', 'valid', 'sent', 'dry_run_verified', 'redeemed', 'claiming'].includes(props.status)
     ? 'good'
     : [
           'aborted',
@@ -57,6 +63,8 @@ const tone = computed(() =>
           'task_timeout',
           'conversation_missing',
           'revoked',
+          'withdrawn',
+          'terminated',
         ].includes(props.status)
       ? 'bad'
       : ['completed_recovered', 'completed_with_errors', 'unknown', 'send_unknown'].includes(
@@ -75,6 +83,7 @@ const live = computed(() =>
     'checking',
     'locating',
     'sending',
+    'claiming',
   ].includes(props.status),
 )
 </script>

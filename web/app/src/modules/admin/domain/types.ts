@@ -5,6 +5,9 @@ export type Binding = components['schemas']['DouyinBinding']
 export type Audit = components['schemas']['AuditRecord']
 export type LoginAttempt = components['schemas']['DouyinLoginAttempt']
 export type RedemptionCode = components['schemas']['RedemptionCode']
+export type AdminPackageOffer = components['schemas']['AdminPackageOffer']
+export type OfferClaim = components['schemas']['OfferClaim']
+export type AdminEntitlement = components['schemas']['AdminEntitlement']
 export interface PackageInput {
   target_account?: string
   validity_type: 'duration' | 'fixed_date'

@@ -48,11 +48,67 @@ func (s *Service) CreateOffer(adminID string, input domain.CreateOffer) (domain.
 	return s.repository.CreateOffer(adminID, input, time.Now())
 }
 
+func (s *Service) ListAdminOffers(adminID string, filter domain.AdminOfferFilter) (domain.AdminOfferPage, error) {
+	if filter.Limit < 1 || filter.Limit > 100 || filter.Offset < 0 || len([]rune(filter.Query)) > 200 ||
+		len([]rune(filter.TargetAccount)) > 100 || !validOfferState(filter.Status) {
+		return domain.AdminOfferPage{}, ErrInvalidPackage
+	}
+	return s.repository.ListAdminOffers(adminID, filter, time.Now())
+}
+
+func (s *Service) AdminOffer(adminID, offerID string) (domain.AdminOffer, error) {
+	if strings.TrimSpace(offerID) == "" {
+		return domain.AdminOffer{}, ErrOfferNotFound
+	}
+	return s.repository.AdminOffer(adminID, offerID, time.Now())
+}
+
+func (s *Service) ListOfferClaims(adminID, offerID string, filter domain.OfferClaimFilter) (domain.OfferClaimPage, error) {
+	if strings.TrimSpace(offerID) == "" || filter.Limit < 1 || filter.Limit > 100 || filter.Offset < 0 ||
+		len([]rune(filter.Query)) > 200 || !validEntitlementState(filter.State) {
+		return domain.OfferClaimPage{}, ErrInvalidPackage
+	}
+	return s.repository.ListOfferClaims(adminID, offerID, filter, time.Now())
+}
+
+func (s *Service) RenameOffer(adminID, offerID, name string) (domain.AdminOffer, error) {
+	name = strings.TrimSpace(name)
+	if strings.TrimSpace(offerID) == "" || name == "" || len([]rune(name)) > 100 {
+		return domain.AdminOffer{}, ErrInvalidPackage
+	}
+	return s.repository.RenameOffer(adminID, offerID, name, time.Now())
+}
+
+func (s *Service) WithdrawOffer(adminID, offerID, reason string) (domain.AdminOffer, error) {
+	reason = strings.TrimSpace(reason)
+	if strings.TrimSpace(offerID) == "" || len([]rune(reason)) > 500 {
+		return domain.AdminOffer{}, ErrInvalidPackage
+	}
+	return s.repository.WithdrawOffer(adminID, offerID, reason, time.Now())
+}
+
 func (s *Service) Grant(adminID string, input domain.DirectGrant) (domain.Entitlement, error) {
 	if strings.TrimSpace(input.TargetAccount) == "" || validate(input.ValidityType, input.DurationDays, input.FixedExpiresAt) != nil {
 		return domain.Entitlement{}, ErrInvalidPackage
 	}
 	return s.repository.Grant(adminID, input, time.Now())
+}
+
+func (s *Service) ListAdminEntitlements(adminID string, filter domain.AdminEntitlementFilter) (domain.AdminEntitlementPage, error) {
+	if filter.Limit < 1 || filter.Limit > 100 || filter.Offset < 0 || len([]rune(filter.Query)) > 200 ||
+		!validEntitlementState(filter.State) ||
+		(filter.Source != "" && filter.Source != "admin_grant" && filter.Source != "offer_claim" && filter.Source != "redemption_code") {
+		return domain.AdminEntitlementPage{}, ErrInvalidPackage
+	}
+	return s.repository.ListAdminEntitlements(adminID, filter, time.Now())
+}
+
+func validOfferState(value string) bool {
+	return value == "" || value == "scheduled" || value == "claiming" || value == "ended" || value == "withdrawn"
+}
+
+func validEntitlementState(value string) bool {
+	return value == "" || value == "active" || value == "scheduled" || value == "expired" || value == "terminated"
 }
 
 func (s *Service) HasActive(ownerID string, at time.Time) (bool, error) {

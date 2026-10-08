@@ -1406,7 +1406,36 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        get?: never;
+        /** 管理员分页查询全部套餐领取活动 */
+        get: {
+            parameters: {
+                query?: {
+                    /** @description 活动名称模糊匹配 */
+                    query?: string;
+                    status?: "scheduled" | "claiming" | "ended" | "withdrawn";
+                    /** @description 目标平台账号模糊匹配 */
+                    target_account?: string;
+                    limit?: number;
+                    offset?: number;
+                };
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description 领取活动历史与领取人数 */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["AdminPackageOfferPage"];
+                    };
+                };
+                403: components["responses"]["Error"];
+            };
+        };
         put?: never;
         /** 管理员创建可领取套餐活动 */
         post: {
@@ -1433,6 +1462,171 @@ export interface paths {
                 };
                 400: components["responses"]["Error"];
                 403: components["responses"]["Error"];
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/subscription/offers/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 管理员查看领取活动详情 */
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    id: components["parameters"]["ID"];
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description 活动详情 */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["AdminPackageOffer"];
+                    };
+                };
+                403: components["responses"]["Error"];
+                404: components["responses"]["Error"];
+            };
+        };
+        /** 管理员修改领取活动名称 */
+        put: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    id: components["parameters"]["ID"];
+                };
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": {
+                        name: string;
+                    };
+                };
+            };
+            responses: {
+                /** @description 修改后的活动 */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["AdminPackageOffer"];
+                    };
+                };
+                400: components["responses"]["Error"];
+                403: components["responses"]["Error"];
+                404: components["responses"]["Error"];
+            };
+        };
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/subscription/offers/{id}/claims": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 管理员分页查看活动已领取用户 */
+        get: {
+            parameters: {
+                query?: {
+                    /** @description 平台账号模糊匹配 */
+                    query?: string;
+                    state?: "active" | "scheduled" | "expired" | "terminated";
+                    limit?: number;
+                    offset?: number;
+                };
+                header?: never;
+                path: {
+                    id: components["parameters"]["ID"];
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description 活动领取用户与对应套餐状态 */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["OfferClaimPage"];
+                    };
+                };
+                403: components["responses"]["Error"];
+                404: components["responses"]["Error"];
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/subscription/offers/{id}/withdraw": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** 管理员撤回领取活动，只阻止后续领取，不修改已经生成的套餐权益 */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    id: components["parameters"]["ID"];
+                };
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": {
+                        reason?: string;
+                    };
+                };
+            };
+            responses: {
+                /** @description 已撤回的活动 */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["AdminPackageOffer"];
+                    };
+                };
+                400: components["responses"]["Error"];
+                403: components["responses"]["Error"];
+                404: components["responses"]["Error"];
+                409: components["responses"]["Error"];
             };
         };
         delete?: never;
@@ -1479,6 +1673,50 @@ export interface paths {
                 403: components["responses"]["Error"];
             };
         };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/subscription/entitlements": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 管理员分页查询全部套餐发放和领取记录 */
+        get: {
+            parameters: {
+                query?: {
+                    /** @description 平台账号模糊匹配 */
+                    query?: string;
+                    source?: "admin_grant" | "offer_claim" | "redemption_code";
+                    state?: "active" | "scheduled" | "expired" | "terminated";
+                    limit?: number;
+                    offset?: number;
+                };
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description 全部套餐权益记录 */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["AdminEntitlementPage"];
+                    };
+                };
+                403: components["responses"]["Error"];
+            };
+        };
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -3099,6 +3337,37 @@ export interface components {
             claim_end_at: string;
             claimed: boolean;
         };
+        AdminPackageOffer: {
+            id: string;
+            name: string;
+            /** @enum {string} */
+            validity_type: "duration" | "fixed_date";
+            /** @enum {integer} */
+            duration_days?: 7 | 30 | 90;
+            /** Format: date-time */
+            fixed_expires_at?: string;
+            /** Format: date-time */
+            claim_start_at: string;
+            /** Format: date-time */
+            claim_end_at: string;
+            /** @description 省略时面向全部平台账号 */
+            target_account?: string;
+            active: boolean;
+            /** @enum {string} */
+            state: "scheduled" | "claiming" | "ended" | "withdrawn";
+            claim_count: number;
+            created_by_account: string;
+            /** Format: date-time */
+            created_at: string;
+            /** Format: date-time */
+            withdrawn_at?: string;
+            withdrawn_by_account?: string;
+            withdrawal_reason?: string;
+        };
+        AdminPackageOfferPage: {
+            offers: components["schemas"]["AdminPackageOffer"][];
+            total: number;
+        };
         PackageEntitlement: {
             /** Format: int64 */
             id: number;
@@ -3120,6 +3389,26 @@ export interface components {
             /** Format: date-time */
             terminated_at?: string;
             termination_reason?: string;
+        };
+        OfferClaim: components["schemas"]["PackageEntitlement"] & {
+            platform_account: string;
+            /** @description 当前平台账号注册周期 */
+            lifecycle_no: number;
+        };
+        OfferClaimPage: {
+            claims: components["schemas"]["OfferClaim"][];
+            total: number;
+        };
+        AdminEntitlement: components["schemas"]["PackageEntitlement"] & {
+            platform_account: string;
+            /** @description 当前平台账号注册周期 */
+            lifecycle_no: number;
+            offer_name?: string;
+            granted_by_account?: string;
+        };
+        AdminEntitlementPage: {
+            entitlements: components["schemas"]["AdminEntitlement"][];
+            total: number;
         };
         EntitlementCounts: {
             all: number;

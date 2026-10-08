@@ -567,6 +567,21 @@ paths:
         '409': { $ref: '#/components/responses/Error' }
         '429': { $ref: '#/components/responses/Error' }
   /api/v1/admin/subscription/offers:
+    get:
+      summary: 管理员分页查询全部套餐领取活动
+      parameters:
+        - { name: query, in: query, schema: { type: string, maxLength: 200 }, description: 活动名称模糊匹配 }
+        - { name: status, in: query, schema: { type: string, enum: [ scheduled, claiming, ended, withdrawn ] } }
+        - { name: target_account, in: query, schema: { type: string }, description: 目标平台账号模糊匹配 }
+        - { name: limit, in: query, schema: { type: integer, minimum: 1, maximum: 100, default: 20 } }
+        - { name: offset, in: query, schema: { type: integer, minimum: 0, default: 0 } }
+      responses:
+        '200':
+          description: 领取活动历史与领取人数
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/AdminPackageOfferPage' }
+        '403': { $ref: '#/components/responses/Error' }
     post:
       summary: 管理员创建可领取套餐活动
       requestBody:
@@ -582,6 +597,80 @@ paths:
               schema: { $ref: '#/components/schemas/PackageOffer' }
         '400': { $ref: '#/components/responses/Error' }
         '403': { $ref: '#/components/responses/Error' }
+  /api/v1/admin/subscription/offers/{id}:
+    get:
+      summary: 管理员查看领取活动详情
+      parameters: [ { $ref: '#/components/parameters/ID' } ]
+      responses:
+        '200':
+          description: 活动详情
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/AdminPackageOffer' }
+        '403': { $ref: '#/components/responses/Error' }
+        '404': { $ref: '#/components/responses/Error' }
+    put:
+      summary: 管理员修改领取活动名称
+      parameters: [ { $ref: '#/components/parameters/ID' } ]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [ name ]
+              additionalProperties: false
+              properties:
+                name: { type: string, minLength: 1, maxLength: 100 }
+      responses:
+        '200':
+          description: 修改后的活动
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/AdminPackageOffer' }
+        '400': { $ref: '#/components/responses/Error' }
+        '403': { $ref: '#/components/responses/Error' }
+        '404': { $ref: '#/components/responses/Error' }
+  /api/v1/admin/subscription/offers/{id}/claims:
+    get:
+      summary: 管理员分页查看活动已领取用户
+      parameters:
+        - { $ref: '#/components/parameters/ID' }
+        - { name: query, in: query, schema: { type: string, maxLength: 200 }, description: 平台账号模糊匹配 }
+        - { name: state, in: query, schema: { type: string, enum: [ active, scheduled, expired, terminated ] } }
+        - { name: limit, in: query, schema: { type: integer, minimum: 1, maximum: 100, default: 20 } }
+        - { name: offset, in: query, schema: { type: integer, minimum: 0, default: 0 } }
+      responses:
+        '200':
+          description: 活动领取用户与对应套餐状态
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/OfferClaimPage' }
+        '403': { $ref: '#/components/responses/Error' }
+        '404': { $ref: '#/components/responses/Error' }
+  /api/v1/admin/subscription/offers/{id}/withdraw:
+    post:
+      summary: 管理员撤回领取活动，只阻止后续领取，不修改已经生成的套餐权益
+      parameters: [ { $ref: '#/components/parameters/ID' } ]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              properties:
+                reason: { type: string, maxLength: 500 }
+      responses:
+        '200':
+          description: 已撤回的活动
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/AdminPackageOffer' }
+        '400': { $ref: '#/components/responses/Error' }
+        '403': { $ref: '#/components/responses/Error' }
+        '404': { $ref: '#/components/responses/Error' }
+        '409': { $ref: '#/components/responses/Error' }
   /api/v1/admin/subscription/grants:
     post:
       summary: 管理员直接向指定平台账号发放套餐
@@ -603,6 +692,22 @@ paths:
             application/json:
               schema: { $ref: '#/components/schemas/PackageEntitlement' }
         '400': { $ref: '#/components/responses/Error' }
+        '403': { $ref: '#/components/responses/Error' }
+  /api/v1/admin/subscription/entitlements:
+    get:
+      summary: 管理员分页查询全部套餐发放和领取记录
+      parameters:
+        - { name: query, in: query, schema: { type: string, maxLength: 200 }, description: 平台账号模糊匹配 }
+        - { name: source, in: query, schema: { type: string, enum: [ admin_grant, offer_claim, redemption_code ] } }
+        - { name: state, in: query, schema: { type: string, enum: [ active, scheduled, expired, terminated ] } }
+        - { name: limit, in: query, schema: { type: integer, minimum: 1, maximum: 100, default: 20 } }
+        - { name: offset, in: query, schema: { type: integer, minimum: 0, default: 0 } }
+      responses:
+        '200':
+          description: 全部套餐权益记录
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/AdminEntitlementPage' }
         '403': { $ref: '#/components/responses/Error' }
   /api/v1/admin/subscription/codes:
     get:
@@ -1917,6 +2022,32 @@ components:
         claim_start_at: { type: string, format: date-time }
         claim_end_at: { type: string, format: date-time }
         claimed: { type: boolean }
+    AdminPackageOffer:
+      type: object
+      required: [ id, name, validity_type, claim_start_at, claim_end_at, active, state, claim_count, created_by_account, created_at ]
+      properties:
+        id: { type: string }
+        name: { type: string }
+        validity_type: { type: string, enum: [ duration, fixed_date ] }
+        duration_days: { type: integer, enum: [ 7, 30, 90 ] }
+        fixed_expires_at: { type: string, format: date-time }
+        claim_start_at: { type: string, format: date-time }
+        claim_end_at: { type: string, format: date-time }
+        target_account: { type: string, description: 省略时面向全部平台账号 }
+        active: { type: boolean }
+        state: { type: string, enum: [ scheduled, claiming, ended, withdrawn ] }
+        claim_count: { type: integer, minimum: 0 }
+        created_by_account: { type: string }
+        created_at: { type: string, format: date-time }
+        withdrawn_at: { type: string, format: date-time }
+        withdrawn_by_account: { type: string }
+        withdrawal_reason: { type: string }
+    AdminPackageOfferPage:
+      type: object
+      required: [ offers, total ]
+      properties:
+        offers: { type: array, items: { $ref: '#/components/schemas/AdminPackageOffer' } }
+        total: { type: integer, minimum: 0 }
     PackageEntitlement:
       type: object
       required: [ id, source, validity_type, starts_at, expires_at, currently_active ]
@@ -1933,6 +2064,36 @@ components:
         created_at: { type: string, format: date-time }
         terminated_at: { type: string, format: date-time }
         termination_reason: { type: string }
+    OfferClaim:
+      allOf:
+        - { $ref: '#/components/schemas/PackageEntitlement' }
+        - type: object
+          required: [ platform_account, lifecycle_no ]
+          properties:
+            platform_account: { type: string }
+            lifecycle_no: { type: integer, minimum: 1, description: 当前平台账号注册周期 }
+    OfferClaimPage:
+      type: object
+      required: [ claims, total ]
+      properties:
+        claims: { type: array, items: { $ref: '#/components/schemas/OfferClaim' } }
+        total: { type: integer, minimum: 0 }
+    AdminEntitlement:
+      allOf:
+        - { $ref: '#/components/schemas/PackageEntitlement' }
+        - type: object
+          required: [ platform_account, lifecycle_no ]
+          properties:
+            platform_account: { type: string }
+            lifecycle_no: { type: integer, minimum: 1, description: 当前平台账号注册周期 }
+            offer_name: { type: string }
+            granted_by_account: { type: string }
+    AdminEntitlementPage:
+      type: object
+      required: [ entitlements, total ]
+      properties:
+        entitlements: { type: array, items: { $ref: '#/components/schemas/AdminEntitlement' } }
+        total: { type: integer, minimum: 0 }
     EntitlementCounts:
       type: object
       required: [ all, active, scheduled, expired, terminated ]

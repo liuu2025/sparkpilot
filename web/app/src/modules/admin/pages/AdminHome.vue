@@ -31,7 +31,7 @@ const links = [
     icon: LogIn,
   },
   { path: 'audit', title: '操作审计', desc: '查看管理员操作记录', icon: FileCheck },
-  { path: 'packages', title: '套餐发放', desc: '直接发放或创建领取活动', icon: Crown },
+  { path: 'packages', title: '套餐发放', desc: '发放套餐、管理领取活动和查看记录', icon: Crown },
   { path: 'codes', title: '套餐卡密', desc: '生成、查看和作废兑换卡密', icon: KeyRound },
 ]
 async function toggle(value: boolean) {

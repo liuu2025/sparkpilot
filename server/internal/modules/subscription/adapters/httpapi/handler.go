@@ -30,7 +30,13 @@ func (h Handler) Register(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/v1/subscription/offers", h.guard(h.offers))
 	mux.HandleFunc("POST /api/v1/subscription/offers/{id}/claim", h.guard(h.claim))
 	mux.HandleFunc("POST /api/v1/admin/subscription/offers", h.guard(h.createOffer))
+	mux.HandleFunc("GET /api/v1/admin/subscription/offers", h.guard(h.adminOffers))
+	mux.HandleFunc("GET /api/v1/admin/subscription/offers/{id}", h.guard(h.adminOffer))
+	mux.HandleFunc("PUT /api/v1/admin/subscription/offers/{id}", h.guard(h.renameOffer))
+	mux.HandleFunc("GET /api/v1/admin/subscription/offers/{id}/claims", h.guard(h.offerClaims))
+	mux.HandleFunc("POST /api/v1/admin/subscription/offers/{id}/withdraw", h.guard(h.withdrawOffer))
 	mux.HandleFunc("POST /api/v1/admin/subscription/grants", h.guard(h.grant))
+	mux.HandleFunc("GET /api/v1/admin/subscription/entitlements", h.guard(h.adminEntitlements))
 	mux.HandleFunc("POST /api/v1/subscription/redemptions", h.guard(h.redeem))
 	mux.HandleFunc("GET /api/v1/admin/subscription/codes", h.guard(h.listCodes))
 	mux.HandleFunc("POST /api/v1/admin/subscription/codes", h.guard(h.generateCodes))
@@ -169,7 +175,9 @@ func writeServiceError(w http.ResponseWriter, err error) {
 		status = http.StatusForbidden
 	case errors.Is(err, application.ErrCodeNotFound):
 		status = http.StatusNotFound
-	case errors.Is(err, application.ErrCodeUsed), errors.Is(err, application.ErrCodeRevoked), errors.Is(err, application.ErrCodeAlreadyOwned):
+	case errors.Is(err, application.ErrOfferNotFound):
+		status = http.StatusNotFound
+	case errors.Is(err, application.ErrCodeUsed), errors.Is(err, application.ErrCodeRevoked), errors.Is(err, application.ErrCodeAlreadyOwned), errors.Is(err, application.ErrOfferWithdrawn), errors.Is(err, application.ErrOfferEnded):
 		status = http.StatusConflict
 	}
 	write(w, status, map[string]string{"error": err.Error()})
@@ -338,6 +346,92 @@ func (h Handler) createOffer(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	write(w, http.StatusCreated, result)
+}
+
+func (h Handler) adminOffers(w http.ResponseWriter, r *http.Request) {
+	filter := domain.AdminOfferFilter{
+		Query: strings.TrimSpace(r.URL.Query().Get("query")), Status: strings.TrimSpace(r.URL.Query().Get("status")),
+		TargetAccount: strings.TrimSpace(r.URL.Query().Get("target_account")),
+		Limit:         parseInt(r.URL.Query().Get("limit"), 20), Offset: parseInt(r.URL.Query().Get("offset"), 0),
+	}
+	admin, _ := h.Owner(r)
+	result, err := h.Service.ListAdminOffers(admin, filter)
+	if err != nil {
+		writeServiceError(w, err)
+		return
+	}
+	write(w, http.StatusOK, result)
+}
+
+func (h Handler) adminOffer(w http.ResponseWriter, r *http.Request) {
+	admin, _ := h.Owner(r)
+	result, err := h.Service.AdminOffer(admin, r.PathValue("id"))
+	if err != nil {
+		writeServiceError(w, err)
+		return
+	}
+	write(w, http.StatusOK, result)
+}
+
+func (h Handler) offerClaims(w http.ResponseWriter, r *http.Request) {
+	filter := domain.OfferClaimFilter{
+		Query: strings.TrimSpace(r.URL.Query().Get("query")), State: strings.TrimSpace(r.URL.Query().Get("state")),
+		Limit: parseInt(r.URL.Query().Get("limit"), 20), Offset: parseInt(r.URL.Query().Get("offset"), 0),
+	}
+	admin, _ := h.Owner(r)
+	result, err := h.Service.ListOfferClaims(admin, r.PathValue("id"), filter)
+	if err != nil {
+		writeServiceError(w, err)
+		return
+	}
+	write(w, http.StatusOK, result)
+}
+
+func (h Handler) renameOffer(w http.ResponseWriter, r *http.Request) {
+	var input struct {
+		Name string `json:"name"`
+	}
+	if !decode(w, r, &input) {
+		return
+	}
+	admin, _ := h.Owner(r)
+	result, err := h.Service.RenameOffer(admin, r.PathValue("id"), input.Name)
+	if err != nil {
+		writeServiceError(w, err)
+		return
+	}
+	write(w, http.StatusOK, result)
+}
+
+func (h Handler) withdrawOffer(w http.ResponseWriter, r *http.Request) {
+	var input struct {
+		Reason string `json:"reason"`
+	}
+	if !decode(w, r, &input) {
+		return
+	}
+	admin, _ := h.Owner(r)
+	result, err := h.Service.WithdrawOffer(admin, r.PathValue("id"), input.Reason)
+	if err != nil {
+		writeServiceError(w, err)
+		return
+	}
+	write(w, http.StatusOK, result)
+}
+
+func (h Handler) adminEntitlements(w http.ResponseWriter, r *http.Request) {
+	filter := domain.AdminEntitlementFilter{
+		Query: strings.TrimSpace(r.URL.Query().Get("query")), Source: strings.TrimSpace(r.URL.Query().Get("source")),
+		State: strings.TrimSpace(r.URL.Query().Get("state")), Limit: parseInt(r.URL.Query().Get("limit"), 20),
+		Offset: parseInt(r.URL.Query().Get("offset"), 0),
+	}
+	admin, _ := h.Owner(r)
+	result, err := h.Service.ListAdminEntitlements(admin, filter)
+	if err != nil {
+		writeServiceError(w, err)
+		return
+	}
+	write(w, http.StatusOK, result)
 }
 
 func (h Handler) grant(w http.ResponseWriter, r *http.Request) {

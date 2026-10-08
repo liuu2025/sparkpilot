@@ -121,6 +121,11 @@ export const router = createRouter({
           meta: { admin: true, title: '套餐发放' },
         },
         {
+          path: 'admin/packages/:id',
+          component: () => import('@/modules/admin/pages/PackageOfferDetailPage.vue'),
+          meta: { admin: true, title: '领取活动详情' },
+        },
+        {
           path: 'admin/codes',
           component: () => import('@/modules/admin/pages/CodesPage.vue'),
           meta: { admin: true, title: '套餐卡密' },

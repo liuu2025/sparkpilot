@@ -1,10 +1,12 @@
 package sqlite
 
 import (
+	"database/sql"
 	"errors"
 	"sparkpilot/server/internal/modules/subscription/application"
 	"sparkpilot/server/internal/modules/subscription/domain"
 	"sparkpilot/server/internal/platform/database"
+	"strconv"
 	"testing"
 	"time"
 )
@@ -56,6 +58,64 @@ func TestDurationClaimsStackAndOfferIsIdempotent(t *testing.T) {
 	}
 	if !second.StartsAt.Equal(first.ExpiresAt) || !second.ExpiresAt.Equal(first.ExpiresAt.AddDate(0, 0, 7)) {
 		t.Fatalf("duration did not stack: first=%+v second=%+v", first, second)
+	}
+}
+
+func TestWithdrawOfferPreservesClaimsAndBlocksNewClaims(t *testing.T) {
+	repository := testRepository(t)
+	now := time.Date(2026, 10, 8, 10, 0, 0, 0, time.UTC)
+	if _, err := repository.DB.Exec(`INSERT INTO platform_users(id,account,role,password_salt,password_hash)
+      VALUES('second','100002','user','s','h'),('alpha','ALPHA','user','s','h')`); err != nil {
+		t.Fatal(err)
+	}
+	days := 30
+	offer, err := repository.CreateOffer("admin", domain.CreateOffer{Name: "月度活动", ValidityType: "duration",
+		DurationDays: &days, ClaimStartAt: now.Add(-time.Hour), ClaimEndAt: now.Add(time.Hour)}, now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	claimed, err := repository.Claim("user", offer.ID, now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	direct, err := repository.Grant("admin", domain.DirectGrant{TargetAccount: "ALPHA", ValidityType: "duration", DurationDays: &days}, now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	withdrawn, err := repository.WithdrawOffer("admin", offer.ID, "活动提前结束", now.Add(time.Minute))
+	if err != nil || withdrawn.State != "withdrawn" || withdrawn.ClaimCount != 1 || withdrawn.WithdrawalReason != "活动提前结束" {
+		t.Fatalf("withdrawn=%+v err=%v", withdrawn, err)
+	}
+	if _, err = repository.Claim("second", offer.ID, now.Add(2*time.Minute)); !errors.Is(err, application.ErrOfferNotFound) {
+		t.Fatalf("new claim after withdrawal error=%v", err)
+	}
+	var terminated sql.NullInt64
+	if err = repository.DB.QueryRow("SELECT terminated_at FROM package_entitlements WHERE id=?", claimed.ID).Scan(&terminated); err != nil || terminated.Valid {
+		t.Fatalf("earlier claim changed: terminated=%+v err=%v", terminated, err)
+	}
+	claims, err := repository.ListOfferClaims("admin", offer.ID, domain.OfferClaimFilter{Limit: 20}, now.Add(2*time.Minute))
+	if err != nil || claims.Total != 1 || len(claims.Claims) != 1 || claims.Claims[0].PlatformAccount != "100001" {
+		t.Fatalf("claims=%+v err=%v", claims, err)
+	}
+	page, err := repository.ListAdminOffers("admin", domain.AdminOfferFilter{Status: "withdrawn", Limit: 20}, now.Add(2*time.Minute))
+	if err != nil || page.Total != 1 || len(page.Offers) != 1 || page.Offers[0].ID != offer.ID {
+		t.Fatalf("offers=%+v err=%v", page, err)
+	}
+	page, err = repository.ListAdminOffers("admin", domain.AdminOfferFilter{Query: offer.ID, Limit: 20}, now.Add(2*time.Minute))
+	if err != nil || page.Total != 0 {
+		t.Fatalf("internal offer id unexpectedly matched search: offers=%+v err=%v", page, err)
+	}
+	page, err = repository.ListAdminOffers("admin", domain.AdminOfferFilter{Query: "月度", Limit: 20}, now.Add(2*time.Minute))
+	if err != nil || page.Total != 1 {
+		t.Fatalf("offer name search failed: offers=%+v err=%v", page, err)
+	}
+	history, err := repository.ListAdminEntitlements("admin", domain.AdminEntitlementFilter{Source: "offer_claim", Query: "0001", Limit: 20}, now.Add(2*time.Minute))
+	if err != nil || history.Total != 1 || len(history.Entitlements) != 1 || history.Entitlements[0].OfferName != "月度活动" {
+		t.Fatalf("history=%+v err=%v", history, err)
+	}
+	history, err = repository.ListAdminEntitlements("admin", domain.AdminEntitlementFilter{Query: strconv.FormatInt(direct.ID, 10), Limit: 20}, now.Add(2*time.Minute))
+	if err != nil || history.Total != 0 {
+		t.Fatalf("record id unexpectedly matched platform account search: history=%+v err=%v", history, err)
 	}
 }
 

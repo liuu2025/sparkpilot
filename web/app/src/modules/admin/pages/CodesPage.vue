@@ -243,7 +243,6 @@ const statusText: Record<string, string> = {
     <section
       class="panel records-panel records-section"
       :class="{ 'mobile-active': mobileMode === 'records' }"
-      data-large-table
     >
       <div class="records-top">
         <div class="section-head">

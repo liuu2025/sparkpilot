@@ -15,6 +15,77 @@ type Offer struct {
 	Claimed        bool       `json:"claimed"`
 }
 
+type AdminOffer struct {
+	ID                 string     `json:"id"`
+	Name               string     `json:"name"`
+	ValidityType       string     `json:"validity_type"`
+	DurationDays       *int       `json:"duration_days,omitempty"`
+	FixedExpiresAt     *time.Time `json:"fixed_expires_at,omitempty"`
+	ClaimStartAt       time.Time  `json:"claim_start_at"`
+	ClaimEndAt         time.Time  `json:"claim_end_at"`
+	TargetAccount      string     `json:"target_account,omitempty"`
+	Active             bool       `json:"active"`
+	State              string     `json:"state"`
+	ClaimCount         int        `json:"claim_count"`
+	CreatedByAccount   string     `json:"created_by_account"`
+	CreatedAt          time.Time  `json:"created_at"`
+	WithdrawnAt        *time.Time `json:"withdrawn_at,omitempty"`
+	WithdrawnByAccount string     `json:"withdrawn_by_account,omitempty"`
+	WithdrawalReason   string     `json:"withdrawal_reason,omitempty"`
+}
+
+type AdminOfferPage struct {
+	Offers []AdminOffer `json:"offers"`
+	Total  int          `json:"total"`
+}
+
+type AdminOfferFilter struct {
+	Query         string
+	Status        string
+	TargetAccount string
+	Limit         int
+	Offset        int
+}
+
+type OfferClaim struct {
+	Entitlement
+	PlatformAccount string `json:"platform_account"`
+	LifecycleNo     int    `json:"lifecycle_no"`
+}
+
+type OfferClaimPage struct {
+	Claims []OfferClaim `json:"claims"`
+	Total  int          `json:"total"`
+}
+
+type OfferClaimFilter struct {
+	Query  string
+	State  string
+	Limit  int
+	Offset int
+}
+
+type AdminEntitlement struct {
+	Entitlement
+	PlatformAccount  string `json:"platform_account"`
+	LifecycleNo      int    `json:"lifecycle_no"`
+	OfferName        string `json:"offer_name,omitempty"`
+	GrantedByAccount string `json:"granted_by_account,omitempty"`
+}
+
+type AdminEntitlementPage struct {
+	Entitlements []AdminEntitlement `json:"entitlements"`
+	Total        int                `json:"total"`
+}
+
+type AdminEntitlementFilter struct {
+	Query  string
+	Source string
+	State  string
+	Limit  int
+	Offset int
+}
+
 type Entitlement struct {
 	ID                int64      `json:"id"`
 	Source            string     `json:"source"`

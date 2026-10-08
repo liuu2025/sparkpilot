@@ -7,6 +7,9 @@ import type {
   LoginAttempt,
   PackageInput,
   RedemptionCode,
+  AdminPackageOffer,
+  OfferClaim,
+  AdminEntitlement,
 } from '../domain/types'
 export const adminApi = {
   users: (params: object) =>
@@ -31,6 +34,23 @@ export const adminApi = {
     }),
   grant: (data: PackageInput) => post('/admin/subscription/grants', data),
   offer: (data: PackageInput) => post('/admin/subscription/offers', data),
+  packageOffers: (params: object) =>
+    get<{ offers: AdminPackageOffer[]; total: number }>('/admin/subscription/offers', params),
+  packageOffer: (id: string) => get<AdminPackageOffer>('/admin/subscription/offers/' + key(id)),
+  renamePackageOffer: (id: string, name: string) =>
+    put<AdminPackageOffer>('/admin/subscription/offers/' + key(id), { name }),
+  packageOfferClaims: (id: string, params: object) =>
+    get<{ claims: OfferClaim[]; total: number }>(
+      '/admin/subscription/offers/' + key(id) + '/claims',
+      params,
+    ),
+  withdrawPackageOffer: (id: string, reason: string) =>
+    post<AdminPackageOffer>('/admin/subscription/offers/' + key(id) + '/withdraw', { reason }),
+  packageEntitlements: (params: object) =>
+    get<{ entitlements: AdminEntitlement[]; total: number }>(
+      '/admin/subscription/entitlements',
+      params,
+    ),
   redemptionCodes: (params: object) =>
     get<{ codes: RedemptionCode[]; total: number }>('/admin/subscription/codes', params),
   generateRedemptionCodes: (duration_days: number, count: number) =>

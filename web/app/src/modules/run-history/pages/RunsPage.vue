@@ -55,7 +55,7 @@ async function reset() {
 </PageHeader
   >
   <RunSummary :summary="data.summary" />
-  <section class="records-panel panel" data-large-table>
+  <section class="records-panel panel">
     <div class="records-top">
       <div class="filter-bar">
         <form class="search-field" @submit.prevent="query.set({ query: search })">

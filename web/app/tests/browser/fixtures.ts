@@ -206,6 +206,80 @@ export async function fixtures(page: Page, admin = true) {
         ],
         total: 1,
       }
+    else if (path === '/api/v1/admin/subscription/offers')
+      data = {
+        offers: [
+          {
+            id: 'offer',
+            name: '月度体验套餐',
+            validity_type: 'duration',
+            duration_days: 30,
+            claim_start_at: '2026-09-01T00:00:00Z',
+            claim_end_at: '2026-12-30T00:00:00Z',
+            active: true,
+            state: 'claiming',
+            claim_count: 1,
+            created_by_account: '100000',
+            created_at: run.created_at,
+          },
+        ],
+        total: 1,
+      }
+    else if (path === '/api/v1/admin/subscription/offers/offer/claims')
+      data = {
+        claims: [
+          {
+            id: 8,
+            source: 'offer_claim',
+            offer_id: 'offer',
+            validity_type: 'duration',
+            duration_days: 30,
+            starts_at: '2026-10-01T00:00:00Z',
+            expires_at: '2026-10-31T00:00:00Z',
+            currently_active: true,
+            state: 'active',
+            created_at: '2026-10-01T00:00:00Z',
+            platform_account: '100001',
+            lifecycle_no: 2,
+          },
+        ],
+        total: 1,
+      }
+    else if (path === '/api/v1/admin/subscription/offers/offer')
+      data = {
+        id: 'offer',
+        name: '月度体验套餐',
+        validity_type: 'duration',
+        duration_days: 30,
+        claim_start_at: '2026-09-01T00:00:00Z',
+        claim_end_at: '2026-12-30T00:00:00Z',
+        active: true,
+        state: 'claiming',
+        claim_count: 1,
+        created_by_account: '100000',
+        created_at: run.created_at,
+      }
+    else if (path === '/api/v1/admin/subscription/entitlements')
+      data = {
+        entitlements: [
+          {
+            id: 8,
+            source: 'offer_claim',
+            offer_id: 'offer',
+            offer_name: '月度体验套餐',
+            validity_type: 'duration',
+            duration_days: 30,
+            starts_at: '2026-10-01T00:00:00Z',
+            expires_at: '2026-10-31T00:00:00Z',
+            currently_active: true,
+            state: 'active',
+            created_at: '2026-10-01T00:00:00Z',
+            platform_account: '100001',
+            lifecycle_no: 2,
+          },
+        ],
+        total: 1,
+      }
     else if (path.endsWith('/subscription/redemptions'))
       data = {
         entitlement: {
