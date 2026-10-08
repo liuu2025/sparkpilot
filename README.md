@@ -2,7 +2,7 @@
 
 Sparkpilot 用于管理已获授权的抖音账号，为置顶会话安排定时消息，并记录每次运行的对象、结果与处理方式。平台账号通过微信公众号验证码登录，业务系统只保存自身账号、抖音号配置与运行记录。
 
-当前版本为 **v0.4.0 可测试版本**。生产环境已通过 Docker 部署到 `app.example.test`，部署、升级与数据保护规则见 [部署与运维](https://github.com/liuu2025/sparkpilot/blob/main/docs/部署指南.md)。
+当前版本为 **v0.5.0 可测试版本**。生产环境已通过 Docker 部署到 `app.example.test`，部署、升级与数据保护规则见 [部署与运维](https://github.com/liuu2025/sparkpilot/blob/main/docs/部署指南.md)。
 
 ## 主要功能
 
