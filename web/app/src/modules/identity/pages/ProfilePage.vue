@@ -4,7 +4,6 @@ import { useRouter } from 'vue-router'
 import {
   ChevronRight,
   Crown,
-  ShieldCheck,
   LogOut,
   UserRound,
   Clock3,
@@ -12,11 +11,13 @@ import {
 } from 'lucide-vue-next'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { useSession } from '../application/session'
+import { useClaimableOffers } from '@/modules/subscription/application/claimableOffers'
 import PageHeader from '@/shared/components/PageHeader.vue'
 import SupportGroupDialog from '@/modules/support/components/SupportGroupDialog.vue'
 import { errorText } from '@/shared/lib/format'
 const session = useSession(),
-  router = useRouter()
+  router = useRouter(),
+  claimableOffers = useClaimableOffers()
 const supportOpen = ref(false)
 async function logout() {
   try {
@@ -43,13 +44,10 @@ async function logout() {
     </section>
     <section class="panel">
       <RouterLink to="/subscription" class="section-link">
-        <span class="row"><Crown :size="20" />我的套餐</span><ChevronRight :size="18" />
+        <span class="row"><Crown :size="20" />我的套餐<span v-if="claimableOffers.hasClaimable" class="attention-dot" aria-label="有可领取套餐" /></span><ChevronRight :size="18" />
       </RouterLink>
       <RouterLink to="/queue" class="section-link">
         <span class="row"><Clock3 :size="20" />任务队列</span><ChevronRight :size="18" />
-      </RouterLink>
-      <RouterLink v-if="session.isAdmin" to="/admin" class="section-link">
-        <span class="row"><ShieldCheck :size="20" />管理中心</span><ChevronRight :size="18" />
       </RouterLink>
       <button type="button" class="section-link profile-action-link" @click="supportOpen = true">
         <span class="row"><MessageCircle :size="20" />官方交流群</span><ChevronRight :size="18" />

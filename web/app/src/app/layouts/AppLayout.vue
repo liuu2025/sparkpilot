@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed } from 'vue'
+import { computed, onBeforeUnmount, onMounted, watch } from 'vue'
 import { useRoute } from 'vue-router'
 import {
   AudioLines,
@@ -11,22 +11,34 @@ import {
   ArrowUpRight,
 } from 'lucide-vue-next'
 import { useSession } from '@/modules/identity/application/session'
+import { useClaimableOffers } from '@/modules/subscription/application/claimableOffers'
 import { useTableViewport } from '@/shared/composables/useTableViewport'
 import { useMobileKeyboard } from '@/shared/composables/useMobileKeyboard'
 useTableViewport()
 useMobileKeyboard()
 const session = useSession(),
-  route = useRoute()
+  route = useRoute(),
+  claimableOffers = useClaimableOffers()
 const links = [
   { to: '/accounts', name: '抖音号', icon: UsersRound },
   { to: '/runs', name: '运行记录', icon: ListChecks },
   { to: '/me', name: '我的', icon: UserRound },
 ]
+const adminLink = { to: '/admin', name: '管理中心', icon: ShieldCheck }
+const bottomLinks = computed(() =>
+  session.isAdmin ? [links[0], links[1], adminLink, links[2]] : links,
+)
 const active = (path: string) =>
-  path === '/me'
-    ? ['/me', '/subscription', '/admin'].some((p) => route.path.startsWith(p))
-    : route.path.startsWith(path)
+  path === '/admin'
+    ? route.path.startsWith('/admin')
+    : path === '/me'
+      ? ['/me', '/subscription'].some((p) => route.path.startsWith(p))
+      : route.path.startsWith(path)
 const admin = computed(() => route.path.startsWith('/admin'))
+const refreshClaimableOffers = () => void claimableOffers.refresh()
+watch(() => route.path, refreshClaimableOffers, { immediate: true })
+onMounted(() => window.addEventListener('focus', refreshClaimableOffers))
+onBeforeUnmount(() => window.removeEventListener('focus', refreshClaimableOffers))
 </script>
 <template>
   <div class="app-shell">
@@ -86,12 +98,18 @@ const admin = computed(() => route.path.startsWith('/admin'))
     </div>
     <nav class="bottom-nav" aria-label="主导航">
       <RouterLink
-        v-for="link in links"
+        v-for="link in bottomLinks"
         :key="link.to"
         :to="link.to"
         :class="{ selected: active(link.to) }"
+        :aria-label="link.to === '/me' && claimableOffers.hasClaimable ? '我的，有可领取套餐' : link.name"
       >
         <component :is="link.icon" :size="22" /><span>{{ link.name }}</span>
+        <span
+          v-if="link.to === '/me' && claimableOffers.hasClaimable"
+          class="attention-dot bottom-nav-attention"
+          aria-hidden="true"
+        />
       </RouterLink>
     </nav>
   </div>

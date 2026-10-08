@@ -178,6 +178,20 @@
 .section-link svg {
   flex-shrink: 0;
 }
+.label-with-dot {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+}
+.attention-dot {
+  display: inline-block;
+  flex: 0 0 auto;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--danger);
+  box-shadow: 0 0 0 2px var(--surface);
+}
 .form-actions {
   display: flex;
   gap: 12px;

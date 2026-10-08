@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref } from 'vue'
+import { computed, ref, watch } from 'vue'
 import { ChevronDown, Crown, MessageCircle } from 'lucide-vue-next'
 import { ElMessage } from 'element-plus'
 import PageHeader from '@/shared/components/PageHeader.vue'
@@ -8,6 +8,7 @@ import PaginationBar from '@/shared/components/PaginationBar.vue'
 import SupportGroupDialog from '@/modules/support/components/SupportGroupDialog.vue'
 import { useResource } from '@/shared/composables/useResource'
 import { subscriptionApi } from '../adapters/api'
+import { useClaimableOffers } from '../application/claimableOffers'
 import { dateTime, errorText } from '@/shared/lib/format'
 import type { Entitlement } from '../domain/types'
 
@@ -47,9 +48,17 @@ const redemptionText = ref('')
 const redeeming = ref(false)
 const supportOpen = ref(false)
 const activeSection = ref<Section | null>(null)
+const claimableOffers = useClaimableOffers()
+
+watch(
+  () => data.value?.offers,
+  (offers) => {
+    if (offers) claimableOffers.sync(offers)
+  },
+)
 
 const offerSummary = computed(() =>
-  data.value?.offers.length ? `${data.value.offers.length}个套餐可以领取` : '目前没有可领取套餐',
+  claimableOffers.count ? `${claimableOffers.count}个套餐可以领取` : '目前没有可领取套餐',
 )
 const historySummary = computed(() => {
   const counts = historyData.value.counts
@@ -178,11 +187,11 @@ const stateNames: Record<string, string> = {
 
       <div class="subscription-section" :class="{ active: activeSection === 'offers' }">
         <button type="button" class="subscription-section-trigger" :aria-expanded="activeSection === 'offers'" @click="toggleSection('offers')">
-          <span><strong>可领取套餐</strong><small>{{ offerSummary }}</small></span><ChevronDown :size="19" />
+          <span><strong class="label-with-dot">可领取套餐<span v-if="claimableOffers.hasClaimable" class="attention-dot" aria-label="有可领取套餐" /></strong><small>{{ offerSummary }}</small></span><ChevronDown :size="19" />
         </button>
         <div class="subscription-section-content">
           <section class="panel stack">
-            <h2 class="desktop-section-heading">可领取套餐</h2>
+            <h2 class="desktop-section-heading label-with-dot">可领取套餐<span v-if="claimableOffers.hasClaimable" class="attention-dot" aria-label="有可领取套餐" /></h2>
             <p v-if="!data.offers?.length" class="muted small">目前没有可领取的套餐。</p>
             <article v-for="offer in data.offers" :key="offer.id" class="record-card">
               <div class="row between"><h3 class="break">{{ offer.name }}</h3><span class="badge">{{ offer.validity_type === 'duration' ? offer.duration_days + '天' : '活动套餐' }}</span></div>

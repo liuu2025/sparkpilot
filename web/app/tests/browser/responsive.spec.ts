@@ -1,5 +1,5 @@
 import { test, expect } from '@playwright/test'
-import { fixtures } from './fixtures'
+import { fixtures, run } from './fixtures'
 const paths = [
   '/accounts',
   '/accounts/dy-test',
@@ -78,6 +78,52 @@ test('regular user cannot open admin route', async ({ page }) => {
   await page.goto('/admin/runs')
   await expect(page).toHaveURL(/\/accounts$/)
   await expect(page.getByRole('link', { name: '管理中心' })).toHaveCount(0)
+})
+test('claimable package reminder follows the user path and clears after claiming', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 })
+  await fixtures(page, false)
+  let claimed = false
+  await page.route('**/api/v1/subscription/offers', async (route) => {
+    await route.fulfill({
+      contentType: 'application/json',
+      body: JSON.stringify({
+        offers: [{
+          id: 'offer', name: '月度体验套餐', validity_type: 'duration', duration_days: 30,
+          claim_start_at: run.created_at, claim_end_at: '2026-12-30T00:00:00Z', claimed,
+        }],
+      }),
+    })
+  })
+  await page.route('**/api/v1/subscription/offers/offer/claim', async (route) => {
+    claimed = true
+    await route.fulfill({ status: 201, contentType: 'application/json', body: '{}' })
+  })
+
+  await page.goto('/me')
+  const mainNavigation = page.getByRole('navigation', { name: '主导航' })
+  await expect(mainNavigation.getByRole('link', { name: '我的，有可领取套餐' })).toBeVisible()
+  const subscriptionLink = page.getByRole('link', { name: /我的套餐/ })
+  await expect(subscriptionLink.locator('.attention-dot')).toBeVisible()
+  await subscriptionLink.click()
+  const offersSection = page.getByRole('button', { name: /可领取套餐/ })
+  await expect(offersSection.locator('.attention-dot')).toBeVisible()
+  await offersSection.click()
+  await page.getByRole('button', { name: '领取套餐', exact: true }).click()
+  await expect(mainNavigation.getByRole('link', { name: '我的' })).toBeVisible()
+  await expect(page.locator('.attention-dot')).toHaveCount(0)
+})
+test('administrator mobile navigation exposes management as a root destination', async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 740 })
+  await fixtures(page)
+  await page.goto('/accounts')
+  const navigation = page.getByRole('navigation', { name: '主导航' })
+  await expect(navigation.getByRole('link')).toHaveCount(4)
+  expect(await navigation.getByRole('link').allTextContents()).toEqual(['抖音号', '运行记录', '管理中心', '我的'])
+  await navigation.getByRole('link', { name: '管理中心' }).click()
+  await expect(page).toHaveURL(/\/admin$/)
+  await expect(navigation.getByRole('link', { name: '管理中心' })).toHaveClass(/selected/)
+  await page.goto('/me')
+  await expect(page.locator('main').getByRole('link', { name: /管理中心/ })).toHaveCount(0)
 })
 test('global theme control follows system, cycles, and persists', async ({ page }) => {
   await page.emulateMedia({ colorScheme: 'dark' })

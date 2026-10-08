@@ -54,7 +54,7 @@ async function toggle(value: boolean) {
 </script>
 <template>
   <div class="stack">
-    <PageHeader title="管理中心" description="查看全局运行情况，协助用户管理抖音号。" back="/me" />
+    <PageHeader title="管理中心" description="查看全局运行情况，协助用户管理抖音号。" />
     <section class="panel">
       <div class="row between">
         <div>

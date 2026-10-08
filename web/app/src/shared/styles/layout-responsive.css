@@ -69,15 +69,23 @@
     backdrop-filter: blur(16px);
   }
   .bottom-nav a {
+    position: relative;
+    flex: 1 1 0;
     display: flex;
     flex-direction: column;
     align-items: center;
     justify-content: center;
     gap: 4px;
     min-height: 48px;
-    min-width: 72px;
+    min-width: 0;
     color: var(--muted);
     font-size: 11px;
+  }
+  .bottom-nav .bottom-nav-attention {
+    position: absolute;
+    top: 4px;
+    left: calc(50% + 7px);
+    box-shadow: 0 0 0 2px var(--nav-translucent);
   }
   .bottom-nav a.selected {
     color: var(--primary);
