@@ -60,3 +60,30 @@ func TestAdminAssistancePreservesOwnerAndAuditsChanges(t *testing.T) {
 		t.Fatalf("non-atomic audit %v %v", settings, err)
 	}
 }
+
+func TestAdminAccountSearchUsesContainsAndRanksExactFirst(t *testing.T) {
+	db, err := database.Open(t.TempDir() + "/app.sqlite")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	if _, err = db.Exec(`INSERT INTO platform_users(id,account,role,password_salt,password_hash) VALUES
+	  ('admin','100000','admin','s','h'),('owner','100001','user','s','h')`); err != nil {
+		t.Fatal(err)
+	}
+	repo := Repository{DB: db, SharedDir: t.TempDir()}
+	ctx := domain.WithOwner(context.Background(), "owner")
+	if err = repo.Save(ctx, domain.Identity{UID: "contains", DouyinID: "35119", Nickname: "包含结果"}, []byte(`{}`)); err != nil {
+		t.Fatal(err)
+	}
+	if err = repo.Save(ctx, domain.Identity{UID: "exact", DouyinID: "511", Nickname: "精确结果"}, []byte(`{}`)); err != nil {
+		t.Fatal(err)
+	}
+	page, err := repo.ListAll("admin", domain.AccountFilter{Query: "511", Limit: 20})
+	if err != nil || page.Total != 2 || len(page.Accounts) != 2 {
+		t.Fatalf("page=%+v err=%v", page, err)
+	}
+	if page.Accounts[0].Identity.DouyinID != "511" || page.Accounts[1].Identity.DouyinID != "35119" {
+		t.Fatalf("unexpected relevance order: %+v", page.Accounts)
+	}
+}

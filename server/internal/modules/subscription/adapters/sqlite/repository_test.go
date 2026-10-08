@@ -155,3 +155,38 @@ func TestSubscriptionSummaryDistinguishesAdministratorActiveAndScheduled(t *test
 		t.Fatalf("scheduled summary=%+v err=%v", scheduled, err)
 	}
 }
+
+func TestEntitlementHistoryIncludesExpiredAndPaginatesByState(t *testing.T) {
+	repository := testRepository(t)
+	now := time.Date(2026, 10, 8, 10, 0, 0, 0, time.UTC)
+	rows := []struct {
+		start, end time.Time
+		terminated *time.Time
+	}{
+		{now.Add(-24 * time.Hour), now.Add(24 * time.Hour), nil},
+		{now.Add(24 * time.Hour), now.Add(48 * time.Hour), nil},
+		{now.Add(-48 * time.Hour), now.Add(-24 * time.Hour), nil},
+		{now.Add(-72 * time.Hour), now.Add(-48 * time.Hour), pointerTime(now.Add(-60 * time.Hour))},
+	}
+	for _, row := range rows {
+		if _, err := repository.DB.Exec(`INSERT INTO package_entitlements(
+		  owner_user_id,source,validity_type,duration_days,starts_at,expires_at,created_at,terminated_at,termination_reason)
+		  VALUES('user','admin_grant','duration',1,?,?,?,?,?)`, row.start.UnixMilli(), row.end.UnixMilli(),
+			now.Add(-96*time.Hour).UnixMilli(), nullableTime(row.terminated), "account_cancelled"); err != nil {
+			t.Fatal(err)
+		}
+	}
+	page, err := repository.ListEntitlements("user", domain.EntitlementFilter{Limit: 2}, now)
+	if err != nil || page.Total != 4 || len(page.Entitlements) != 2 || page.Entitlements[0].State != "active" || page.Entitlements[1].State != "scheduled" {
+		t.Fatalf("page=%+v err=%v", page, err)
+	}
+	if page.Counts.All != 4 || page.Counts.Active != 1 || page.Counts.Scheduled != 1 || page.Counts.Expired != 1 || page.Counts.Terminated != 1 {
+		t.Fatalf("counts=%+v", page.Counts)
+	}
+	expired, err := repository.ListEntitlements("user", domain.EntitlementFilter{State: "expired", Limit: 10}, now)
+	if err != nil || expired.Total != 1 || len(expired.Entitlements) != 1 || expired.Entitlements[0].State != "expired" {
+		t.Fatalf("expired=%+v err=%v", expired, err)
+	}
+}
+
+func pointerTime(value time.Time) *time.Time { return &value }

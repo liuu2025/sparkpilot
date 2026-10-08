@@ -57,6 +57,7 @@ type Account struct {
 }
 
 type AccountFilter struct {
+	Query            string
 	OwnerAccount     string
 	CredentialStatus string
 	Automatic        *bool
@@ -66,7 +67,8 @@ type AccountFilter struct {
 
 type AdminAccount struct {
 	OwnerID                 string                     `json:"-"`
-	OwnerStatus             string                     `json:"-"`
+	OwnerStatus             string                     `json:"owner_status"`
+	OwnerLifecycleNo        int                        `json:"owner_lifecycle_no"`
 	Identity                Identity                   `json:"identity"`
 	OwnerPlatformAccount    string                     `json:"owner_platform_account"`
 	AutomaticSendingEnabled bool                       `json:"automatic_sending_enabled"`

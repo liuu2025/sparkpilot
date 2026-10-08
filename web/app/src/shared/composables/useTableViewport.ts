@@ -8,13 +8,13 @@ export function useTableViewport() {
     cancelAnimationFrame(frame)
     frame = requestAnimationFrame(() => {
       document.querySelectorAll<HTMLElement>('.table-scroll').forEach((table) => {
-        const footer =
-          table.closest('.records-panel')?.querySelector('.pagination')?.getBoundingClientRect()
-            .height || 74
-        const room = Math.max(
-          220,
-          window.innerHeight - table.getBoundingClientRect().top - footer - 24,
-        )
+        const panel = table.closest('.records-panel')
+        const footer = panel?.querySelector('.pagination')?.getBoundingClientRect().height || 74
+        const available = window.innerHeight - table.getBoundingClientRect().top - footer - 24
+        const large = panel?.hasAttribute('data-large-table')
+        const room = large
+          ? Math.min(820, Math.max(600, window.innerHeight * 0.65, available))
+          : Math.max(220, available)
         table.style.setProperty('--table-room', room + 'px')
       })
     })

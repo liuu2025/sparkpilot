@@ -9,7 +9,7 @@ import (
 
 func (h Handler) adminAccounts(w http.ResponseWriter, r *http.Request) {
 	filter := domain.AccountFilter{
-		OwnerAccount: r.URL.Query().Get("owner_account"), CredentialStatus: r.URL.Query().Get("credential_status"),
+		Query: strings.TrimSpace(r.URL.Query().Get("query")), OwnerAccount: r.URL.Query().Get("owner_account"), CredentialStatus: r.URL.Query().Get("credential_status"),
 		Limit: parseAdminInt(r.URL.Query().Get("limit"), 20), Offset: parseAdminInt(r.URL.Query().Get("offset"), 0),
 	}
 	if value := r.URL.Query().Get("automatic_sending_enabled"); value != "" {

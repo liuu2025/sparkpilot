@@ -9,6 +9,7 @@ import {
   FileCheck,
   Crown,
   LogIn,
+  KeyRound,
 } from 'lucide-vue-next'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import PageHeader from '@/shared/components/PageHeader.vue'
@@ -23,9 +24,15 @@ const links = [
   { path: 'accounts', title: '全部抖音号', desc: '查看归属并协助设置', icon: AudioLines },
   { path: 'queue', title: '全局任务队列', desc: '运行中与等待执行的任务', icon: Clock3 },
   { path: 'bindings', title: '归属历史', desc: '查看绑定、转移与注销记录', icon: History },
-  { path: 'login-attempts', title: '添加抖音号记录', desc: '查看登录过程、结果与错误现场', icon: LogIn },
+  {
+    path: 'login-attempts',
+    title: '添加抖音号记录',
+    desc: '查看登录过程、结果与错误现场',
+    icon: LogIn,
+  },
   { path: 'audit', title: '操作审计', desc: '查看管理员操作记录', icon: FileCheck },
   { path: 'packages', title: '套餐发放', desc: '直接发放或创建领取活动', icon: Crown },
+  { path: 'codes', title: '套餐卡密', desc: '生成、查看和作废兑换卡密', icon: KeyRound },
 ]
 async function toggle(value: boolean) {
   try {
@@ -74,12 +81,11 @@ async function toggle(value: boolean) {
         :key="link.path"
         :to="'/admin/' + link.path"
         class="panel link-card"
-        >
-<component :is="link.icon" :size="24" />
+      >
+        <component :is="link.icon" :size="24" />
         <h3>{{ link.title }}</h3>
         <p>{{ link.desc }}</p>
-</RouterLink
-      >
+      </RouterLink>
     </div>
   </div>
 </template>

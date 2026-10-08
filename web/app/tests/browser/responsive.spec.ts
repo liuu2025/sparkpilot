@@ -17,6 +17,7 @@ const paths = [
   '/admin/bindings',
   '/admin/audit',
   '/admin/packages',
+  '/admin/codes',
 ]
 for (const width of [360, 390, 430, 1365]) {
   test('all pages fit ' + width, async ({ page }) => {
@@ -179,11 +180,99 @@ test('official support group is available from profile and subscription', async 
   await expect(page.getByRole('dialog', { name: '官方QQ群二维码' })).toBeHidden()
 
   await page.goto('/subscription')
+  await page.getByRole('button', { name: /套餐与使用帮助/ }).click()
   await page.getByRole('button', { name: '查看官方QQ群' }).click()
   await expect(page.getByRole('dialog', { name: 'Sparkpilot 官方交流群' })).toBeVisible()
   expect(
     await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth),
   ).toBeLessThanOrEqual(1)
+})
+test('card codes stay hidden until requested and complete messages can be redeemed', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 390, height: 844 })
+  await fixtures(page)
+  await page.goto('/admin/codes')
+  await expect(
+    page.locator('strong:visible').filter({ hasText: 'SPK-••••-••••-••••-8T3R' }),
+  ).toBeVisible()
+  await expect(page.getByText('SPK-7K9M-H2QF-ABCD-8T3R')).toHaveCount(0)
+  await page.getByRole('button', { name: '显示卡密' }).click()
+  await expect(
+    page.locator('strong:visible').filter({ hasText: 'SPK-7K9M-H2QF-ABCD-8T3R' }),
+  ).toBeVisible()
+  await page.getByRole('button', { name: '隐藏卡密' }).click()
+  await expect(page.getByText('SPK-7K9M-H2QF-ABCD-8T3R')).toHaveCount(0)
+  await page.getByRole('button', { name: '复制给用户' }).click()
+  await expect(page.getByText('已复制完整卡密及兑换说明')).toBeVisible()
+
+  await page.goto('/subscription')
+  await page.getByRole('button', { name: /兑换卡密/ }).click()
+  await page
+    .getByLabel('套餐卡密')
+    .fill('这是一个30天套餐卡密：SPK-7K9M-H2QF-ABCD-8T3R。可以整段复制兑换。')
+  await page.getByRole('button', { name: '立即兑换' }).click()
+  await expect(page.getByText('卡密兑换成功')).toBeVisible()
+})
+test('mobile card management stays compact and uses the themed date time picker', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 390, height: 844 })
+  await page.addInitScript(() => localStorage.setItem('sparkpilot-theme', 'dark'))
+  await fixtures(page)
+  await page.goto('/admin/codes')
+  await expect(page.getByRole('heading', { name: '生成卡密' })).toBeHidden()
+  await page.getByRole('button', { name: '筛选' }).click()
+  await expect(page.getByLabel('创建开始时间')).toBeVisible()
+  await page.getByLabel('创建开始时间').click()
+  const dialog = page.getByRole('dialog', { name: '设置创建开始时间' })
+  await expect(dialog).toBeVisible()
+  const colors = await dialog.locator('section').evaluate((element) => {
+    const style = getComputedStyle(element)
+    return { color: style.color, background: style.backgroundColor }
+  })
+  expect(colors).toEqual({ color: 'rgb(237, 241, 250)', background: 'rgb(32, 39, 56)' })
+})
+test('mobile subscription uses accordions and exposes expired package history', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 })
+  await fixtures(page, false)
+  await page.goto('/subscription')
+  await expect(page.getByLabel('套餐卡密')).toBeHidden()
+  await expect(page.locator('.history-panel')).toBeHidden()
+  await page.getByRole('button', { name: /兑换卡密/ }).click()
+  await expect(page.getByLabel('套餐卡密')).toBeVisible()
+  await page.getByRole('button', { name: /兑换卡密/ }).click()
+  await expect(page.getByLabel('套餐卡密')).toBeHidden()
+  await page.getByRole('button', { name: /套餐记录/ }).click()
+  await expect(page.locator('.history-panel')).toBeVisible()
+  await expect(page.locator('.history-list .record-card').filter({ hasText: '已结束' })).toBeVisible()
+  await expect(page.getByRole('button', { name: '已结束 1', exact: true })).toBeVisible()
+})
+test('mobile run history exposes a compact page-size selector', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 })
+  await fixtures(page)
+  await page.goto('/admin/runs')
+  await expect(page.getByLabel('每页数量')).toBeVisible()
+  await expect(page.getByLabel('每页数量')).toHaveValue('10')
+  await expect(page.getByLabel('每页数量').locator('option')).toContainText([
+    '10 条/页',
+    '20 条/页',
+    '30 条/页',
+    '50 条/页',
+    '100 条/页',
+  ])
+})
+test('desktop record-heavy tables use a larger adaptive viewport', async ({ page }) => {
+  await page.setViewportSize({ width: 1365, height: 1000 })
+  await fixtures(page)
+  for (const path of ['/admin/runs', '/admin/codes']) {
+    await page.goto(path)
+    const table = page.locator('[data-large-table] .table-scroll')
+    await expect(table).toBeVisible()
+    await expect
+      .poll(() => table.evaluate((element) => parseFloat(getComputedStyle(element).maxHeight)))
+      .toBeGreaterThanOrEqual(600)
+  }
 })
 test('mobile settings use clear quotas, wheel time selection, and separate confirmations', async ({
   page,

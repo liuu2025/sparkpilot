@@ -19,6 +19,8 @@ export function useCollection<T>(
         'douyin_uid',
         'created_from',
         'created_to',
+        'duration_days',
+        'code',
       ]) {
         const value = query.field(name)
         if (value) params[name] = value

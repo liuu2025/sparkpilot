@@ -74,9 +74,8 @@
     gap: 8px;
     margin-left: auto;
   }
-  .page-size {
-    display: none;
-  }
+  .page-size { display: block; }
+  .page-size select { min-height: 38px; padding: 7px 8px; }
   .pagination .btn {
     padding: 9px 11px;
     font-size: 12px;

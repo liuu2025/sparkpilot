@@ -497,6 +497,19 @@ paths:
           content:
             application/json:
               schema: { $ref: '#/components/schemas/SubscriptionStatus' }
+  /api/v1/subscription/entitlements:
+    get:
+      summary: 分页查询当前平台账号的全部套餐记录
+      parameters:
+        - { name: state, in: query, schema: { type: string, enum: [ active, scheduled, expired, terminated ] } }
+        - { name: limit, in: query, schema: { type: integer, minimum: 1, maximum: 100, default: 20 } }
+        - { name: offset, in: query, schema: { type: integer, minimum: 0, default: 0 } }
+      responses:
+        '200':
+          description: 包含生效中、待生效、已结束和已终止套餐，并返回各状态总数。
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/EntitlementPage' }
   /api/v1/subscription/offers:
     get:
       summary: 当前平台账号可以领取的套餐活动
@@ -525,6 +538,34 @@ paths:
               schema: { $ref: '#/components/schemas/PackageEntitlement' }
         '404': { $ref: '#/components/responses/Error' }
         '409': { $ref: '#/components/responses/Error' }
+  /api/v1/subscription/redemptions:
+    post:
+      summary: 从纯卡密或整段说明中识别并兑换一张天数型套餐卡密
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [ text ]
+              additionalProperties: false
+              properties:
+                text: { type: string, minLength: 1, maxLength: 4096 }
+      responses:
+        '200':
+          description: 当前平台账号此前已经兑换过同一卡密，没有重复创建套餐
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/RedemptionResult' }
+        '201':
+          description: 兑换成功
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/RedemptionResult' }
+        '400': { $ref: '#/components/responses/Error' }
+        '404': { $ref: '#/components/responses/Error' }
+        '409': { $ref: '#/components/responses/Error' }
+        '429': { $ref: '#/components/responses/Error' }
   /api/v1/admin/subscription/offers:
     post:
       summary: 管理员创建可领取套餐活动
@@ -563,6 +604,105 @@ paths:
               schema: { $ref: '#/components/schemas/PackageEntitlement' }
         '400': { $ref: '#/components/responses/Error' }
         '403': { $ref: '#/components/responses/Error' }
+  /api/v1/admin/subscription/codes:
+    get:
+      summary: 管理员分页查询长期保存的套餐卡密
+      parameters:
+        - { name: status, in: query, schema: { type: string, enum: [ unused, redeemed, revoked ] } }
+        - { name: duration_days, in: query, schema: { type: integer, minimum: 1, maximum: 365 } }
+        - { name: target_account, in: query, schema: { type: string } }
+        - { name: code, in: query, schema: { type: string }, description: 完整卡密精确查询 }
+        - { name: created_from, in: query, schema: { type: string, format: date-time } }
+        - { name: created_to, in: query, schema: { type: string, format: date-time } }
+        - { name: limit, in: query, schema: { type: integer, minimum: 1, maximum: 100, default: 50 } }
+        - { name: offset, in: query, schema: { type: integer, minimum: 0, default: 0 } }
+      responses:
+        '200':
+          description: 普通列表仅返回掩码，不返回完整卡密
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [ codes, total ]
+                properties:
+                  codes: { type: array, items: { $ref: '#/components/schemas/RedemptionCode' } }
+                  total: { type: integer, minimum: 0 }
+        '403': { $ref: '#/components/responses/Error' }
+    post:
+      summary: 管理员生成一至一百张长期有效的天数型套餐卡密
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [ duration_days, count ]
+              additionalProperties: false
+              properties:
+                duration_days: { type: integer, minimum: 1, maximum: 365 }
+                count: { type: integer, minimum: 1, maximum: 100 }
+      responses:
+        '201':
+          description: 已生成；响应仍只返回掩码
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [ codes ]
+                properties:
+                  codes: { type: array, items: { $ref: '#/components/schemas/RedemptionCode' } }
+        '400': { $ref: '#/components/responses/Error' }
+        '403': { $ref: '#/components/responses/Error' }
+  /api/v1/admin/subscription/codes/reveal:
+    post:
+      summary: 管理员显式查看当前页指定卡密的完整值
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [ ids ]
+              additionalProperties: false
+              properties:
+                ids: { type: array, minItems: 1, maxItems: 100, items: { type: string } }
+      responses:
+        '200':
+          description: 指定卡密，包含完整code字段；响应禁止缓存
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [ codes ]
+                properties:
+                  codes: { type: array, items: { $ref: '#/components/schemas/RedemptionCode' } }
+        '400': { $ref: '#/components/responses/Error' }
+        '403': { $ref: '#/components/responses/Error' }
+  /api/v1/admin/subscription/codes/{id}/copy:
+    post:
+      summary: 管理员取得一段包含完整卡密的用户兑换说明
+      parameters: [ { $ref: '#/components/parameters/ID' } ]
+      responses:
+        '200':
+          description: 可直接复制给用户的单段文字
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [ message ]
+                properties:
+                  message: { type: string }
+        '403': { $ref: '#/components/responses/Error' }
+        '404': { $ref: '#/components/responses/Error' }
+  /api/v1/admin/subscription/codes/{id}/revoke:
+    post:
+      summary: 管理员永久作废一张尚未使用的卡密
+      parameters: [ { $ref: '#/components/parameters/ID' } ]
+      responses:
+        '204': { description: 已作废 }
+        '403': { $ref: '#/components/responses/Error' }
+        '404': { $ref: '#/components/responses/Error' }
+        '409': { $ref: '#/components/responses/Error' }
   /api/v1/automation/runs/{id}:
     get:
       summary: 查询只读运行及目标错误截图
@@ -729,6 +869,7 @@ paths:
     get:
       summary: 管理员分页查询全部有效抖音号绑定
       parameters:
+        - { name: query, in: query, schema: { type: string }, description: 精确匹配平台账号或抖音号，模糊匹配抖音昵称 }
         - { name: owner_account, in: query, schema: { type: string } }
         - {
             name: credential_status,
@@ -1434,10 +1575,12 @@ components:
         credential: { $ref: '#/components/schemas/CredentialState' }
     AdminDouyinAccount:
       type: object
-      required: [ identity, owner_platform_account, automatic_sending_enabled, credential, management_order, created_at, subscription, participation ]
+      required: [ identity, owner_platform_account, owner_status, owner_lifecycle_no, automatic_sending_enabled, credential, management_order, created_at, subscription, participation ]
       properties:
         identity: { $ref: '#/components/schemas/DouyinIdentity' }
         owner_platform_account: { type: string }
+        owner_status: { type: string, enum: [ active, disabled ] }
+        owner_lifecycle_no: { type: integer, minimum: 1 }
         automatic_sending_enabled: { type: boolean }
         credential: { $ref: '#/components/schemas/CredentialState' }
         management_order: { type: integer }
@@ -1779,13 +1922,56 @@ components:
       required: [ id, source, validity_type, starts_at, expires_at, currently_active ]
       properties:
         id: { type: integer, format: int64 }
-        source: { type: string, enum: [ offer_claim, admin_grant ] }
+        source: { type: string, enum: [ offer_claim, admin_grant, redemption_code ] }
         offer_id: { type: string }
         validity_type: { type: string, enum: [ duration, fixed_date ] }
-        duration_days: { type: integer, enum: [ 7, 30, 90 ] }
+        duration_days: { type: integer, minimum: 1 }
         starts_at: { type: string, format: date-time }
         expires_at: { type: string, format: date-time }
         currently_active: { type: boolean }
+        state: { type: string, enum: [ active, scheduled, expired, terminated ] }
+        created_at: { type: string, format: date-time }
+        terminated_at: { type: string, format: date-time }
+        termination_reason: { type: string }
+    EntitlementCounts:
+      type: object
+      required: [ all, active, scheduled, expired, terminated ]
+      properties:
+        all: { type: integer, minimum: 0 }
+        active: { type: integer, minimum: 0 }
+        scheduled: { type: integer, minimum: 0 }
+        expired: { type: integer, minimum: 0 }
+        terminated: { type: integer, minimum: 0 }
+    EntitlementPage:
+      type: object
+      required: [ entitlements, total, counts ]
+      properties:
+        entitlements:
+          type: array
+          items: { $ref: '#/components/schemas/PackageEntitlement' }
+        total: { type: integer, minimum: 0 }
+        counts: { $ref: '#/components/schemas/EntitlementCounts' }
+    RedemptionResult:
+      type: object
+      required: [ entitlement, already_redeemed ]
+      properties:
+        entitlement: { $ref: '#/components/schemas/PackageEntitlement' }
+        already_redeemed: { type: boolean }
+    RedemptionCode:
+      type: object
+      required: [ id, masked_code, duration_days, status, created_at ]
+      properties:
+        id: { type: string }
+        masked_code: { type: string }
+        code: { type: string, description: 仅管理员显式显示接口返回 }
+        duration_days: { type: integer, minimum: 1, maximum: 365 }
+        status: { type: string, enum: [ unused, redeemed, revoked ] }
+        created_at: { type: string, format: date-time }
+        redeemed_account: { type: string }
+        redeemed_lifecycle_no: { type: integer, minimum: 1 }
+        redeemed_at: { type: string, format: date-time }
+        entitlement_id: { type: integer, format: int64 }
+        revoked_at: { type: string, format: date-time }
     SubscriptionStatus:
       type: object
       required: [ unlimited, active, entitlements ]

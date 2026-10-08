@@ -39,9 +39,12 @@ const names: Record<string, string> = {
   skipped_daily_limit: '额度未选',
   task_timeout: '任务超时',
   account_management_ended: '管理已结束',
+  unused: '未使用',
+  redeemed: '已兑换',
+  revoked: '已作废',
 }
 const tone = computed(() =>
-  ['active', 'completed', 'valid', 'sent', 'dry_run_verified'].includes(props.status)
+  ['active', 'completed', 'valid', 'sent', 'dry_run_verified', 'redeemed'].includes(props.status)
     ? 'good'
     : [
           'aborted',
@@ -53,6 +56,7 @@ const tone = computed(() =>
           'conversation_mismatch',
           'task_timeout',
           'conversation_missing',
+          'revoked',
         ].includes(props.status)
       ? 'bad'
       : ['completed_recovered', 'completed_with_errors', 'unknown', 'send_unknown'].includes(

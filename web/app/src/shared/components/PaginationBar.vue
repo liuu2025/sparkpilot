@@ -15,7 +15,7 @@ const pages = computed(() => Math.max(1, Math.ceil(props.total / props.size)))
           @change="$emit('resize', Number(($event.target as HTMLSelectElement).value))"
         >
           <option
-            v-for="n in [...new Set([20, 30, 50, 100, size])].sort((a, b) => a - b)"
+            v-for="n in [...new Set([10, 20, 30, 50, 100, size])].sort((a, b) => a - b)"
             :key="n"
             :value="n"
           >

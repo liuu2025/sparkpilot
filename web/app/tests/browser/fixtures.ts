@@ -116,8 +116,16 @@ export async function fixtures(page: Page, admin = true) {
           {
             ...account,
             owner_platform_account: '100001',
+            owner_status: 'active',
+            owner_lifecycle_no: 2,
             management_order: 1,
             created_at: run.created_at,
+            subscription: { state: 'active', active_until: '2026-12-30T00:00:00Z' },
+            participation: {
+              eligible: false,
+              reason: 'automatic_disabled',
+              message: '暂不参与发送：自动发送未开启',
+            },
           },
         ],
         total: 1,
@@ -167,6 +175,91 @@ export async function fixtures(page: Page, admin = true) {
               ],
         total: 1,
       }
+    else if (path.endsWith('/admin/subscription/codes/reveal'))
+      data = {
+        codes: [
+          {
+            id: 'code-1',
+            masked_code: 'SPK-••••-••••-••••-8T3R',
+            code: 'SPK-7K9M-H2QF-ABCD-8T3R',
+            duration_days: 30,
+            status: 'unused',
+            created_at: run.created_at,
+          },
+        ],
+      }
+    else if (path.endsWith('/admin/subscription/codes/code-1/copy'))
+      data = {
+        message:
+          '这是一个30天套餐卡密：SPK-7K9M-H2QF-ABCD-8T3R。兑换步骤：进入“我的”，打开“我的套餐”，找到“兑换卡密”，粘贴后点击“立即兑换”。你可以只复制卡密，也可以将本条完整消息复制到兑换框，系统会自动识别卡密。',
+      }
+    else if (path.endsWith('/admin/subscription/codes'))
+      data = {
+        codes: [
+          {
+            id: 'code-1',
+            masked_code: 'SPK-••••-••••-••••-8T3R',
+            duration_days: 30,
+            status: 'unused',
+            created_at: run.created_at,
+          },
+        ],
+        total: 1,
+      }
+    else if (path.endsWith('/subscription/redemptions'))
+      data = {
+        entitlement: {
+          id: 1,
+          source: 'redemption_code',
+          validity_type: 'duration',
+          duration_days: 30,
+          starts_at: run.created_at,
+          expires_at: '2026-12-30T00:00:00Z',
+          currently_active: true,
+        },
+        already_redeemed: false,
+      }
+    else if (path.endsWith('/subscription/entitlements')) {
+      const entitlements = [
+        {
+          id: 1,
+          source: 'redemption_code',
+          validity_type: 'duration',
+          duration_days: 30,
+          starts_at: '2026-10-01T00:00:00Z',
+          expires_at: '2026-10-31T00:00:00Z',
+          currently_active: true,
+          state: 'active',
+        },
+        {
+          id: 2,
+          source: 'admin_grant',
+          validity_type: 'duration',
+          duration_days: 7,
+          starts_at: '2026-10-31T00:00:00Z',
+          expires_at: '2026-11-07T00:00:00Z',
+          currently_active: false,
+          state: 'scheduled',
+        },
+        {
+          id: 3,
+          source: 'offer_claim',
+          validity_type: 'duration',
+          duration_days: 7,
+          starts_at: '2026-09-01T00:00:00Z',
+          expires_at: '2026-09-08T00:00:00Z',
+          currently_active: false,
+          state: 'expired',
+        },
+      ]
+      const state = url.searchParams.get('state')
+      const filtered = state ? entitlements.filter((item) => item.state === state) : entitlements
+      data = {
+        entitlements: filtered.slice(offset, offset + limit),
+        total: filtered.length,
+        counts: { all: 3, active: 1, scheduled: 1, expired: 1, terminated: 0 },
+      }
+    }
     else if (path.endsWith('/subscription/offers'))
       data = {
         offers: [
@@ -190,7 +283,17 @@ export async function fixtures(page: Page, admin = true) {
         entitlements: [],
       }
     else if (path.endsWith('/platform-users'))
-      data = { users: [{ ...user, created_at: run.created_at, douyin_account_count: 1 }], total: 1 }
+      data = {
+        users: [
+          {
+            ...user,
+            created_at: run.created_at,
+            douyin_account_count: 1,
+            subscription: { state: 'active', active_until: '2026-12-30T00:00:00Z' },
+          },
+        ],
+        total: 1,
+      }
     else if (path.endsWith('/douyin/bindings'))
       data = {
         bindings: [

@@ -5,7 +5,8 @@ import { dateRange } from '@/shared/lib/format'
 import { runsApi } from '../adapters/api'
 import { emptySummary } from '../domain/types'
 export function useRuns(admin: boolean) {
-  const query = usePageQuery(admin && window.matchMedia('(min-width:768px)').matches ? 50 : 20)
+  const desktop = window.matchMedia('(min-width:768px)').matches
+  const query = usePageQuery(desktop ? (admin ? 50 : 20) : 10)
   const filters = computed(() => {
     const days = Number(query.field('days', admin ? '1' : '7'))
     return {

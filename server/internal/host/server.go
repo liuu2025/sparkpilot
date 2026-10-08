@@ -55,7 +55,10 @@ func Run(ctx context.Context) error {
 		return err
 	}
 	adminops.Register(mux, db, accounts.Admin)
-	subscriptions := subscription.Register(mux, db, accounts.Owner)
+	subscriptions, err := subscription.Register(mux, db, accounts.Owner, os.Getenv("SPARKPILOT_CARD_CODE_ENCRYPTION_KEY"))
+	if err != nil {
+		return err
+	}
 	screenshots := screenshot.Store{DB: db, Root: filepath.Join(dataDir, "error-screenshots"), Retention: 30 * 24 * time.Hour}
 	if err = screenshots.ImportLegacy(); err != nil {
 		return err

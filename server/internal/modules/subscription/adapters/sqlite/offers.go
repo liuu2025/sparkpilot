@@ -89,7 +89,7 @@ func (r Repository) Grant(adminID string, input domain.DirectGrant, now time.Tim
 		return domain.Entitlement{}, err
 	}
 	var ownerID string
-	if err = tx.QueryRow("SELECT id FROM platform_users WHERE account=?", input.TargetAccount).Scan(&ownerID); err != nil {
+	if err = tx.QueryRow("SELECT id FROM platform_users WHERE account=? AND status='active' AND cancelled_at IS NULL", input.TargetAccount).Scan(&ownerID); err != nil {
 		return domain.Entitlement{}, application.ErrInvalidPackage
 	}
 	days := sql.NullInt64{}

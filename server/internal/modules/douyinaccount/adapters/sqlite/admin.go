@@ -19,6 +19,21 @@ func (r Repository) ListAll(adminID string, filter domain.AccountFilter) (domain
 	}
 	conditions := []string{"a.active=1"}
 	arguments := []any{}
+	orderArguments := []any{}
+	order := " ORDER BY u.created_seq,a.management_order"
+	if filter.Query != "" {
+		pattern := "%" + escapeLike(filter.Query) + "%"
+		conditions = append(conditions, `(u.account LIKE ? ESCAPE '\' OR a.douyin_id LIKE ? ESCAPE '\' OR a.nickname LIKE ? ESCAPE '\')`)
+		arguments = append(arguments, pattern, pattern, pattern)
+		order = ` ORDER BY CASE
+          WHEN a.douyin_id=? THEN 0
+          WHEN u.account=? THEN 1
+          WHEN a.nickname=? THEN 2
+          WHEN a.douyin_id LIKE ? ESCAPE '\' THEN 3
+          WHEN u.account LIKE ? ESCAPE '\' THEN 4
+          ELSE 5 END,u.created_seq,a.management_order`
+		orderArguments = append(orderArguments, filter.Query, filter.Query, filter.Query, pattern, pattern)
+	}
 	if filter.OwnerAccount != "" {
 		conditions = append(conditions, "u.account=?")
 		arguments = append(arguments, filter.OwnerAccount)
@@ -36,13 +51,12 @@ func (r Repository) ListAll(adminID string, filter domain.AccountFilter) (domain
 	if err := r.DB.QueryRow(`SELECT COUNT(*) FROM douyin_accounts a JOIN platform_users u ON u.id=a.owner_user_id`+where, arguments...).Scan(&total); err != nil {
 		return domain.AccountPage{}, err
 	}
-	queryArguments := append(append([]any{}, arguments...), filter.Limit, filter.Offset)
-	rows, err := r.DB.Query(`SELECT a.owner_user_id,u.status,a.uid,a.douyin_id,a.nickname,u.account,a.automatic_sending_enabled,
+	queryArguments := append(append(append([]any{}, arguments...), orderArguments...), filter.Limit, filter.Offset)
+	rows, err := r.DB.Query(`SELECT a.owner_user_id,u.status,u.account_lifecycle_no,a.uid,a.douyin_id,a.nickname,u.account,a.automatic_sending_enabled,
 	  a.credential_status,a.credential_checked_at,a.credential_last_valid_at,a.credential_message,
 	  CASE WHEN a.credential_screenshot_id IS NULL THEN '' ELSE '/api/v1/error-screenshots/'||a.credential_screenshot_id END,
 	  a.management_order,a.created_at
-	  FROM douyin_accounts a JOIN platform_users u ON u.id=a.owner_user_id`+where+`
-	  ORDER BY u.created_seq,a.management_order LIMIT ? OFFSET ?`, queryArguments...)
+	  FROM douyin_accounts a JOIN platform_users u ON u.id=a.owner_user_id`+where+order+` LIMIT ? OFFSET ?`, queryArguments...)
 	if err != nil {
 		return domain.AccountPage{}, err
 	}
@@ -52,7 +66,7 @@ func (r Repository) ListAll(adminID string, filter domain.AccountFilter) (domain
 		var item domain.AdminAccount
 		var checked, valid sql.NullInt64
 		var created int64
-		if err = rows.Scan(&item.OwnerID, &item.OwnerStatus, &item.Identity.UID, &item.Identity.DouyinID, &item.Identity.Nickname, &item.OwnerPlatformAccount,
+		if err = rows.Scan(&item.OwnerID, &item.OwnerStatus, &item.OwnerLifecycleNo, &item.Identity.UID, &item.Identity.DouyinID, &item.Identity.Nickname, &item.OwnerPlatformAccount,
 			&item.AutomaticSendingEnabled, &item.Credential.Status, &checked, &valid, &item.Credential.Message,
 			&item.Credential.ScreenshotURL, &item.ManagementOrder, &created); err != nil {
 			return domain.AccountPage{}, err
@@ -79,6 +93,12 @@ func (r Repository) ListAll(adminID string, filter domain.AccountFilter) (domain
 		}
 	}
 	return page, nil
+}
+
+func escapeLike(value string) string {
+	value = strings.ReplaceAll(value, `\`, `\\`)
+	value = strings.ReplaceAll(value, `%`, `\%`)
+	return strings.ReplaceAll(value, `_`, `\_`)
 }
 
 func (r Repository) enrichAdminAccount(item *domain.AdminAccount, realSending bool, now time.Time) error {

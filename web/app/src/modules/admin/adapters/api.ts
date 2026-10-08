@@ -6,6 +6,7 @@ import type {
   Audit,
   LoginAttempt,
   PackageInput,
+  RedemptionCode,
 } from '../domain/types'
 export const adminApi = {
   users: (params: object) =>
@@ -30,4 +31,13 @@ export const adminApi = {
     }),
   grant: (data: PackageInput) => post('/admin/subscription/grants', data),
   offer: (data: PackageInput) => post('/admin/subscription/offers', data),
+  redemptionCodes: (params: object) =>
+    get<{ codes: RedemptionCode[]; total: number }>('/admin/subscription/codes', params),
+  generateRedemptionCodes: (duration_days: number, count: number) =>
+    post<{ codes: RedemptionCode[] }>('/admin/subscription/codes', { duration_days, count }),
+  revealRedemptionCodes: (ids: string[]) =>
+    post<{ codes: RedemptionCode[] }>('/admin/subscription/codes/reveal', { ids }),
+  copyRedemptionCode: (id: string) =>
+    post<{ message: string }>('/admin/subscription/codes/' + key(id) + '/copy'),
+  revokeRedemptionCode: (id: string) => post('/admin/subscription/codes/' + key(id) + '/revoke'),
 }

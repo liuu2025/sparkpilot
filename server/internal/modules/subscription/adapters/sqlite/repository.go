@@ -6,7 +6,10 @@ import (
 	"time"
 )
 
-type Repository struct{ DB *sql.DB }
+type Repository struct {
+	DB      *sql.DB
+	CodeKey []byte
+}
 
 func (r Repository) Status(ownerID string, now time.Time) (domain.Status, error) {
 	var role string

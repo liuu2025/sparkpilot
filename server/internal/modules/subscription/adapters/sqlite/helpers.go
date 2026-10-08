@@ -48,7 +48,7 @@ func insertEntitlement(tx *sql.Tx, ownerID, source, offerID, kind string, days, 
 	if kind == "duration" {
 		var latest sql.NullInt64
 		if err := tx.QueryRow(`SELECT MAX(expires_at) FROM package_entitlements
-          WHERE owner_user_id=? AND validity_type='duration'`, ownerID).Scan(&latest); err != nil {
+          WHERE owner_user_id=? AND validity_type='duration' AND terminated_at IS NULL`, ownerID).Scan(&latest); err != nil {
 			return domain.Entitlement{}, err
 		}
 		if latest.Valid && time.UnixMilli(latest.Int64).After(start) {

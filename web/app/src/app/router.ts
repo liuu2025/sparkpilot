@@ -121,6 +121,11 @@ export const router = createRouter({
           meta: { admin: true, title: '套餐发放' },
         },
         {
+          path: 'admin/codes',
+          component: () => import('@/modules/admin/pages/CodesPage.vue'),
+          meta: { admin: true, title: '套餐卡密' },
+        },
+        {
           path: ':pathMatch(.*)*',
           component: () => import('./pages/NotFound.vue'),
           meta: { title: '页面不存在' },

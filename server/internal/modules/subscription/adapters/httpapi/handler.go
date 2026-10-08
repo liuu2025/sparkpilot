@@ -4,23 +4,250 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
+	"net"
 	"net/http"
 	"sparkpilot/server/internal/modules/subscription/application"
 	"sparkpilot/server/internal/modules/subscription/domain"
+	"strconv"
+	"strings"
+	"sync"
 	"time"
 )
 
 type Handler struct {
 	Service *application.Service
 	Owner   func(*http.Request) (string, bool)
+	Limiter *redeemLimiter
+}
+
+func NewHandler(service *application.Service, owner func(*http.Request) (string, bool)) Handler {
+	return Handler{Service: service, Owner: owner, Limiter: &redeemLimiter{failures: map[string][]time.Time{}}}
 }
 
 func (h Handler) Register(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/v1/subscription", h.guard(h.status))
+	mux.HandleFunc("GET /api/v1/subscription/entitlements", h.guard(h.entitlements))
 	mux.HandleFunc("GET /api/v1/subscription/offers", h.guard(h.offers))
 	mux.HandleFunc("POST /api/v1/subscription/offers/{id}/claim", h.guard(h.claim))
 	mux.HandleFunc("POST /api/v1/admin/subscription/offers", h.guard(h.createOffer))
 	mux.HandleFunc("POST /api/v1/admin/subscription/grants", h.guard(h.grant))
+	mux.HandleFunc("POST /api/v1/subscription/redemptions", h.guard(h.redeem))
+	mux.HandleFunc("GET /api/v1/admin/subscription/codes", h.guard(h.listCodes))
+	mux.HandleFunc("POST /api/v1/admin/subscription/codes", h.guard(h.generateCodes))
+	mux.HandleFunc("POST /api/v1/admin/subscription/codes/reveal", h.guard(h.revealCodes))
+	mux.HandleFunc("POST /api/v1/admin/subscription/codes/{id}/copy", h.guard(h.copyCode))
+	mux.HandleFunc("POST /api/v1/admin/subscription/codes/{id}/revoke", h.guard(h.revokeCode))
+}
+
+func (h Handler) redeem(w http.ResponseWriter, r *http.Request) {
+	owner, _ := h.Owner(r)
+	keys := []string{"owner:" + owner, "ip:" + clientIP(r)}
+	if !h.Limiter.allow(keys, time.Now()) {
+		write(w, http.StatusTooManyRequests, map[string]string{"error": "兑换失败次数过多，请稍后再试"})
+		return
+	}
+	var input struct {
+		Text string `json:"text"`
+	}
+	if !decode(w, r, &input) {
+		h.Limiter.fail(keys, time.Now())
+		return
+	}
+	result, err := h.Service.RedeemCode(owner, input.Text)
+	if err != nil {
+		h.Limiter.fail(keys, time.Now())
+		writeServiceError(w, err)
+		return
+	}
+	h.Limiter.reset(keys)
+	status := http.StatusCreated
+	if result.AlreadyRedeemed {
+		status = http.StatusOK
+	}
+	write(w, status, result)
+}
+
+func (h Handler) generateCodes(w http.ResponseWriter, r *http.Request) {
+	var input struct {
+		DurationDays int `json:"duration_days"`
+		Count        int `json:"count"`
+	}
+	if !decode(w, r, &input) {
+		return
+	}
+	admin, _ := h.Owner(r)
+	result, err := h.Service.GenerateRedemptionCodes(admin, domain.GenerateRedemptionCodes{DurationDays: input.DurationDays, Count: input.Count})
+	if err != nil {
+		writeServiceError(w, err)
+		return
+	}
+	write(w, http.StatusCreated, map[string]any{"codes": result})
+}
+
+func (h Handler) listCodes(w http.ResponseWriter, r *http.Request) {
+	filter := domain.RedemptionCodeFilter{
+		Status: strings.TrimSpace(r.URL.Query().Get("status")), TargetAccount: strings.TrimSpace(r.URL.Query().Get("target_account")),
+		Limit: parseInt(r.URL.Query().Get("limit"), 50), Offset: parseInt(r.URL.Query().Get("offset"), 0),
+	}
+	if filter.Limit < 1 || filter.Limit > 100 || filter.Offset < 0 || (filter.Status != "" && filter.Status != "unused" && filter.Status != "redeemed" && filter.Status != "revoked") {
+		write(w, http.StatusBadRequest, map[string]string{"error": "卡密筛选条件无效"})
+		return
+	}
+	if value := r.URL.Query().Get("duration_days"); value != "" {
+		parsed, err := strconv.Atoi(value)
+		if err != nil || parsed < 1 || parsed > 365 {
+			write(w, http.StatusBadRequest, map[string]string{"error": "套餐天数无效"})
+			return
+		}
+		filter.DurationDays = &parsed
+	}
+	if value := strings.TrimSpace(r.URL.Query().Get("code")); value != "" {
+		codes := application.ExtractRedemptionCodes(value)
+		if len(codes) != 1 {
+			write(w, http.StatusBadRequest, map[string]string{"error": "完整卡密格式无效"})
+			return
+		}
+		filter.CodeHash = application.RedemptionCodeHash(codes[0])
+	}
+	var ok bool
+	if filter.CreatedFrom, ok = queryTime(r.URL.Query().Get("created_from")); !ok {
+		write(w, http.StatusBadRequest, map[string]string{"error": "创建开始时间无效"})
+		return
+	}
+	if filter.CreatedTo, ok = queryTime(r.URL.Query().Get("created_to")); !ok {
+		write(w, http.StatusBadRequest, map[string]string{"error": "创建结束时间无效"})
+		return
+	}
+	admin, _ := h.Owner(r)
+	result, err := h.Service.ListRedemptionCodes(admin, filter)
+	if err != nil {
+		writeServiceError(w, err)
+		return
+	}
+	write(w, http.StatusOK, result)
+}
+
+func (h Handler) revealCodes(w http.ResponseWriter, r *http.Request) {
+	var input struct {
+		IDs []string `json:"ids"`
+	}
+	if !decode(w, r, &input) {
+		return
+	}
+	admin, _ := h.Owner(r)
+	result, err := h.Service.RevealRedemptionCodes(admin, input.IDs)
+	if err != nil {
+		writeServiceError(w, err)
+		return
+	}
+	write(w, http.StatusOK, map[string]any{"codes": result})
+}
+
+func (h Handler) copyCode(w http.ResponseWriter, r *http.Request) {
+	admin, _ := h.Owner(r)
+	message, err := h.Service.RedemptionCodeMessage(admin, r.PathValue("id"))
+	if err != nil {
+		writeServiceError(w, err)
+		return
+	}
+	write(w, http.StatusOK, map[string]string{"message": message})
+}
+
+func (h Handler) revokeCode(w http.ResponseWriter, r *http.Request) {
+	admin, _ := h.Owner(r)
+	if err := h.Service.RevokeRedemptionCode(admin, r.PathValue("id")); err != nil {
+		writeServiceError(w, err)
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
+}
+
+func writeServiceError(w http.ResponseWriter, err error) {
+	status := http.StatusBadRequest
+	switch {
+	case errors.Is(err, application.ErrAdminRequired):
+		status = http.StatusForbidden
+	case errors.Is(err, application.ErrCodeNotFound):
+		status = http.StatusNotFound
+	case errors.Is(err, application.ErrCodeUsed), errors.Is(err, application.ErrCodeRevoked), errors.Is(err, application.ErrCodeAlreadyOwned):
+		status = http.StatusConflict
+	}
+	write(w, status, map[string]string{"error": err.Error()})
+}
+
+func parseInt(value string, fallback int) int {
+	if value == "" {
+		return fallback
+	}
+	parsed, err := strconv.Atoi(value)
+	if err != nil {
+		return -1
+	}
+	return parsed
+}
+
+func queryTime(value string) (*time.Time, bool) {
+	if value == "" {
+		return nil, true
+	}
+	parsed, err := time.Parse(time.RFC3339, value)
+	return &parsed, err == nil
+}
+
+func clientIP(r *http.Request) string {
+	if forwarded := strings.TrimSpace(strings.Split(r.Header.Get("X-Forwarded-For"), ",")[0]); net.ParseIP(forwarded) != nil {
+		return forwarded
+	}
+	if real := strings.TrimSpace(r.Header.Get("X-Real-IP")); net.ParseIP(real) != nil {
+		return real
+	}
+	host, _, err := net.SplitHostPort(r.RemoteAddr)
+	if err == nil {
+		return host
+	}
+	return r.RemoteAddr
+}
+
+type redeemLimiter struct {
+	mu       sync.Mutex
+	failures map[string][]time.Time
+}
+
+func (l *redeemLimiter) allow(keys []string, now time.Time) bool {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	for _, key := range keys {
+		l.failures[key] = recentFailures(l.failures[key], now)
+		if len(l.failures[key]) >= 10 {
+			return false
+		}
+	}
+	return true
+}
+
+func (l *redeemLimiter) fail(keys []string, now time.Time) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	for _, key := range keys {
+		l.failures[key] = append(recentFailures(l.failures[key], now), now)
+	}
+}
+
+func (l *redeemLimiter) reset(keys []string) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	for _, key := range keys {
+		delete(l.failures, key)
+	}
+}
+
+func recentFailures(values []time.Time, now time.Time) []time.Time {
+	cutoff := now.Add(-5 * time.Minute)
+	index := 0
+	for index < len(values) && values[index].Before(cutoff) {
+		index++
+	}
+	return values[index:]
 }
 
 func (h Handler) status(w http.ResponseWriter, r *http.Request) {
@@ -31,6 +258,25 @@ func (h Handler) status(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	write(w, 200, result)
+}
+
+func (h Handler) entitlements(w http.ResponseWriter, r *http.Request) {
+	filter := domain.EntitlementFilter{
+		State:  strings.TrimSpace(r.URL.Query().Get("state")),
+		Limit:  parseInt(r.URL.Query().Get("limit"), 20),
+		Offset: parseInt(r.URL.Query().Get("offset"), 0),
+	}
+	owner, _ := h.Owner(r)
+	result, err := h.Service.ListEntitlements(owner, filter)
+	if err != nil {
+		if errors.Is(err, application.ErrInvalidPackage) {
+			write(w, http.StatusBadRequest, map[string]string{"error": "套餐记录筛选条件无效"})
+		} else {
+			write(w, http.StatusInternalServerError, map[string]string{"error": "无法读取套餐记录"})
+		}
+		return
+	}
+	write(w, http.StatusOK, result)
 }
 
 func (h Handler) offers(w http.ResponseWriter, r *http.Request) {

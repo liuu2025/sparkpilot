@@ -1226,6 +1226,46 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/subscription/entitlements": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 分页查询当前平台账号的全部套餐记录 */
+        get: {
+            parameters: {
+                query?: {
+                    state?: "active" | "scheduled" | "expired" | "terminated";
+                    limit?: number;
+                    offset?: number;
+                };
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description 包含生效中、待生效、已结束和已终止套餐，并返回各状态总数。 */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["EntitlementPage"];
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/subscription/offers": {
         parameters: {
             query?: never;
@@ -1296,6 +1336,61 @@ export interface paths {
                 };
                 404: components["responses"]["Error"];
                 409: components["responses"]["Error"];
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/subscription/redemptions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** 从纯卡密或整段说明中识别并兑换一张天数型套餐卡密 */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": {
+                        text: string;
+                    };
+                };
+            };
+            responses: {
+                /** @description 当前平台账号此前已经兑换过同一卡密，没有重复创建套餐 */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["RedemptionResult"];
+                    };
+                };
+                /** @description 兑换成功 */
+                201: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["RedemptionResult"];
+                    };
+                };
+                400: components["responses"]["Error"];
+                404: components["responses"]["Error"];
+                409: components["responses"]["Error"];
+                429: components["responses"]["Error"];
             };
         };
         delete?: never;
@@ -1382,6 +1477,214 @@ export interface paths {
                 };
                 400: components["responses"]["Error"];
                 403: components["responses"]["Error"];
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/subscription/codes": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 管理员分页查询长期保存的套餐卡密 */
+        get: {
+            parameters: {
+                query?: {
+                    status?: "unused" | "redeemed" | "revoked";
+                    duration_days?: number;
+                    target_account?: string;
+                    /** @description 完整卡密精确查询 */
+                    code?: string;
+                    created_from?: string;
+                    created_to?: string;
+                    limit?: number;
+                    offset?: number;
+                };
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description 普通列表仅返回掩码，不返回完整卡密 */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            codes: components["schemas"]["RedemptionCode"][];
+                            total: number;
+                        };
+                    };
+                };
+                403: components["responses"]["Error"];
+            };
+        };
+        put?: never;
+        /** 管理员生成一至一百张长期有效的天数型套餐卡密 */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": {
+                        duration_days: number;
+                        count: number;
+                    };
+                };
+            };
+            responses: {
+                /** @description 已生成；响应仍只返回掩码 */
+                201: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            codes: components["schemas"]["RedemptionCode"][];
+                        };
+                    };
+                };
+                400: components["responses"]["Error"];
+                403: components["responses"]["Error"];
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/subscription/codes/reveal": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** 管理员显式查看当前页指定卡密的完整值 */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": {
+                        ids: string[];
+                    };
+                };
+            };
+            responses: {
+                /** @description 指定卡密，包含完整code字段；响应禁止缓存 */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            codes: components["schemas"]["RedemptionCode"][];
+                        };
+                    };
+                };
+                400: components["responses"]["Error"];
+                403: components["responses"]["Error"];
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/subscription/codes/{id}/copy": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** 管理员取得一段包含完整卡密的用户兑换说明 */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    id: components["parameters"]["ID"];
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description 可直接复制给用户的单段文字 */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            message: string;
+                        };
+                    };
+                };
+                403: components["responses"]["Error"];
+                404: components["responses"]["Error"];
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/subscription/codes/{id}/revoke": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** 管理员永久作废一张尚未使用的卡密 */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    id: components["parameters"]["ID"];
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description 已作废 */
+                204: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+                403: components["responses"]["Error"];
+                404: components["responses"]["Error"];
+                409: components["responses"]["Error"];
             };
         };
         delete?: never;
@@ -1598,6 +1901,8 @@ export interface paths {
         get: {
             parameters: {
                 query?: {
+                    /** @description 精确匹配平台账号或抖音号，模糊匹配抖音昵称 */
+                    query?: string;
                     owner_account?: string;
                     credential_status?: "unchecked" | "checking" | "valid" | "invalid" | "mismatch" | "unknown";
                     automatic_sending_enabled?: boolean;
@@ -2419,6 +2724,9 @@ export interface components {
         AdminDouyinAccount: {
             identity: components["schemas"]["DouyinIdentity"];
             owner_platform_account: string;
+            /** @enum {string} */
+            owner_status: "active" | "disabled";
+            owner_lifecycle_no: number;
             automatic_sending_enabled: boolean;
             credential: components["schemas"]["CredentialState"];
             management_order: number;
@@ -2795,17 +3103,58 @@ export interface components {
             /** Format: int64 */
             id: number;
             /** @enum {string} */
-            source: "offer_claim" | "admin_grant";
+            source: "offer_claim" | "admin_grant" | "redemption_code";
             offer_id?: string;
             /** @enum {string} */
             validity_type: "duration" | "fixed_date";
-            /** @enum {integer} */
-            duration_days?: 7 | 30 | 90;
+            duration_days?: number;
             /** Format: date-time */
             starts_at: string;
             /** Format: date-time */
             expires_at: string;
             currently_active: boolean;
+            /** @enum {string} */
+            state?: "active" | "scheduled" | "expired" | "terminated";
+            /** Format: date-time */
+            created_at?: string;
+            /** Format: date-time */
+            terminated_at?: string;
+            termination_reason?: string;
+        };
+        EntitlementCounts: {
+            all: number;
+            active: number;
+            scheduled: number;
+            expired: number;
+            terminated: number;
+        };
+        EntitlementPage: {
+            entitlements: components["schemas"]["PackageEntitlement"][];
+            total: number;
+            counts: components["schemas"]["EntitlementCounts"];
+        };
+        RedemptionResult: {
+            entitlement: components["schemas"]["PackageEntitlement"];
+            already_redeemed: boolean;
+        };
+        RedemptionCode: {
+            id: string;
+            masked_code: string;
+            /** @description 仅管理员显式显示接口返回 */
+            code?: string;
+            duration_days: number;
+            /** @enum {string} */
+            status: "unused" | "redeemed" | "revoked";
+            /** Format: date-time */
+            created_at: string;
+            redeemed_account?: string;
+            redeemed_lifecycle_no?: number;
+            /** Format: date-time */
+            redeemed_at?: string;
+            /** Format: int64 */
+            entitlement_id?: number;
+            /** Format: date-time */
+            revoked_at?: string;
         };
         SubscriptionStatus: {
             /** @description 仅管理员为true */

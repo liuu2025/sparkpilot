@@ -18,6 +18,8 @@ const actionNames: Record<string, string> = {
   set_real_sending: '修改系统发送器状态',
   create_package_offer: '创建套餐领取活动',
   grant_package: '发放套餐',
+  generate_redemption_codes: '生成套餐卡密',
+  revoke_redemption_code: '作废套餐卡密',
   bootstrap_administrator: '创建首位管理员',
   generate_admin_recovery_session: '生成管理员恢复会话',
   consume_admin_recovery_session: '使用管理员恢复会话',
@@ -42,6 +44,8 @@ const detailNames: Record<string, string> = {
   claim_end_at: '领取结束时间',
   entitlement_id: '套餐记录编号',
   target_account: '目标平台账号',
+  count: '生成数量',
+  code_id: '卡密记录编号',
   starts_at: '生效时间',
   expires_at: '到期时间',
   provider: '验证来源',
@@ -106,9 +110,8 @@ function detailRows(details: Audit['details']) {
     @page="(v) => query.set({ page: v }, false)"
     @size="(v) => query.set({ size: v })"
   >
-    <template #filters
-      >
-<form class="filter-bar" @submit.prevent="query.set({ target_account: target })">
+    <template #filters>
+      <form class="filter-bar" @submit.prevent="query.set({ target_account: target })">
         <input
           v-model="target"
           class="search-field"
@@ -116,8 +119,7 @@ function detailRows(details: Audit['details']) {
           placeholder="操作对象平台账号"
         ><button class="btn secondary">查询</button>
       </form>
-</template
-    >
+    </template>
     <div class="desktop-table table-scroll">
       <table class="data-table">
         <thead>
@@ -141,7 +143,8 @@ function detailRows(details: Audit['details']) {
                 <summary class="text-button">展开详情</summary>
                 <dl class="audit-details">
                   <template v-for="(item, index) in detailRows(a.details)" :key="index">
-                    <dt>{{ item.label }}</dt><dd>{{ item.value }}</dd>
+                    <dt>{{ item.label }}</dt>
+                    <dd>{{ item.value }}</dd>
                   </template>
                 </dl>
               </details>
@@ -162,7 +165,8 @@ function detailRows(details: Audit['details']) {
           <summary class="text-button">操作详情</summary>
           <dl class="audit-details">
             <template v-for="(item, index) in detailRows(a.details)" :key="index">
-              <dt>{{ item.label }}</dt><dd>{{ item.value }}</dd>
+              <dt>{{ item.label }}</dt>
+              <dd>{{ item.value }}</dd>
             </template>
           </dl>
         </details>

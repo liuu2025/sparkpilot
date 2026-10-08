@@ -12,10 +12,18 @@ var (
 	ErrOfferNotFound     = errors.New("套餐活动不存在或当前不可领取")
 	ErrAlreadyClaimed    = errors.New("该套餐活动已经领取过")
 	ErrSubscriptionEnded = errors.New("套餐尚未生效或已到期")
+	ErrCodeRequired      = errors.New("未识别到卡密，请检查后重新粘贴")
+	ErrMultipleCodes     = errors.New("一次只能兑换一个卡密")
+	ErrCodeNotFound      = errors.New("卡密不存在")
+	ErrCodeUsed          = errors.New("卡密已被使用")
+	ErrCodeRevoked       = errors.New("卡密已作废")
+	ErrCodeAlreadyOwned  = errors.New("该卡密已由当前账号兑换，无需重复操作")
+	ErrRedemptionTooLong = errors.New("兑换内容不能超过4096个字符")
 )
 
 type Repository interface {
 	Status(ownerID string, now time.Time) (domain.Status, error)
+	ListEntitlements(ownerID string, filter domain.EntitlementFilter, now time.Time) (domain.EntitlementPage, error)
 	ListOffers(ownerID string, now time.Time) ([]domain.Offer, error)
 	Claim(ownerID, offerID string, now time.Time) (domain.Entitlement, error)
 	CreateOffer(adminID string, input domain.CreateOffer, now time.Time) (domain.Offer, error)
@@ -23,4 +31,10 @@ type Repository interface {
 	HasActive(ownerID string, at time.Time) (bool, error)
 	ReserveDailyTargets(ownerID, douyinUID string, requested int, at time.Time) (domain.Allowance, error)
 	DailyTargetUsage(ownerID, douyinUID string, at time.Time) (used, limit int, unlimited bool, err error)
+	GenerateRedemptionCodes(adminID string, durationDays, count int, codes []string, now time.Time) ([]domain.RedemptionCode, error)
+	ListRedemptionCodes(adminID string, filter domain.RedemptionCodeFilter) (domain.RedemptionCodePage, error)
+	RevealRedemptionCodes(adminID string, ids []string) ([]domain.RedemptionCode, error)
+	RedemptionCodeMessage(adminID, id string) (string, error)
+	RevokeRedemptionCode(adminID, id string, now time.Time) error
+	RedeemCode(ownerID, code string, now time.Time) (domain.RedemptionResult, error)
 }
