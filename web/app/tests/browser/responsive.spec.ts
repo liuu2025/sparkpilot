@@ -432,10 +432,10 @@ test('login fits small screen and keeps code flow explicit', async ({ page }) =>
   await page.goto('/login')
   await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark')
   await expect(page.getByRole('button', { name: /当前外观：跟随系统/ })).toBeVisible()
-  await expect(page.getByText('请先关注公众号「睡大觉觉」')).toBeVisible()
-  await expect(page.getByAltText('微信公众号睡大觉觉二维码')).toBeVisible()
-  await expect(page.getByRole('link', { name: '查看公众号睡大觉觉二维码大图' })).toBeVisible()
-  await expect(page.getByText('在微信中搜索「睡大觉觉」并关注公众号')).toBeVisible()
+  await expect(page.getByText('请先关注公众号「云钥助手」')).toBeVisible()
+  await expect(page.getByAltText('微信公众号云钥助手二维码')).toBeVisible()
+  await expect(page.getByRole('link', { name: '查看公众号云钥助手二维码大图' })).toBeVisible()
+  await expect(page.getByText('在微信中搜索「云钥助手」并关注公众号')).toBeVisible()
   await expect(page.getByRole('button', { name: '公众号获取验证码' })).toHaveClass(/active/)
   await page.getByRole('button', { name: '网页获取验证码' }).click()
   await expect(page.getByRole('button', { name: '获取微信验证码' })).toBeVisible()
@@ -444,7 +444,7 @@ test('login fits small screen and keeps code flow explicit', async ({ page }) =>
   ).not.toBe('rgb(255, 255, 255)')
   expect(
     await page
-      .getByRole('link', { name: '查看公众号睡大觉觉二维码大图' })
+      .getByRole('link', { name: '查看公众号云钥助手二维码大图' })
       .evaluate((node) => getComputedStyle(node).backgroundColor),
   ).toBe('rgb(255, 255, 255)')
   expect(

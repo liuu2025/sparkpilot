@@ -114,14 +114,14 @@ onMounted(async () => {
             :href="officialAccountQr"
             target="_blank"
             rel="noopener"
-            aria-label="查看公众号睡大觉觉二维码大图"
+            aria-label="查看公众号云钥助手二维码大图"
           >
-            <img :src="officialAccountQr" alt="微信公众号睡大觉觉二维码">
+            <img :src="officialAccountQr" alt="微信公众号云钥助手二维码">
           </a>
           <div>
-            <strong id="official-account-title">请先关注公众号「睡大觉觉」</strong>
+            <strong id="official-account-title">请先关注公众号「云钥助手」</strong>
             <p>
-              使用微信扫描二维码（点按可查看大图）并关注，或在微信中搜索「睡大觉觉」并关注公众号。关注后，再按下方所选方式完成验证。
+              使用微信扫描二维码（点按可查看大图）并关注，或在微信中搜索「云钥助手」并关注公众号。关注后，再按下方所选方式完成验证。
             </p>
           </div>
         </section>
