@@ -41,6 +41,12 @@ export function useRuns(admin: boolean) {
       return { ...page, summary }
     },
     { runs: [], total: 0, summary: emptySummary },
+    0,
+    undefined,
+    {
+      key: () => `runs:${admin ? 'admin' : 'user'}:${query.route.fullPath}`,
+      staleTime: 30_000,
+    },
   )
   watch(
     () => query.route.fullPath,

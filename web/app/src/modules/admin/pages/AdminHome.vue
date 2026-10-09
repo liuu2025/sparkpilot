@@ -16,7 +16,14 @@ import PageHeader from '@/shared/components/PageHeader.vue'
 import { useResource } from '@/shared/composables/useResource'
 import { adminApi } from '../adapters/api'
 import { errorText } from '@/shared/lib/format'
-const { data, error, load } = useResource(adminApi.sending, { real_sending_enabled: false })
+import { invalidateResourceCache } from '@/shared/lib/resourceCache'
+const { data, error, load } = useResource(
+  adminApi.sending,
+  { real_sending_enabled: false },
+  0,
+  undefined,
+  { key: 'admin:sending-status', staleTime: 30_000 },
+)
 const busy = ref(false)
 const links = [
   { path: 'runs', title: '全部运行记录', desc: '跨账号查询与全局统计', icon: ListChecks },
@@ -45,6 +52,9 @@ async function toggle(value: boolean) {
     )
     busy.value = true
     data.value = await adminApi.setSending(value)
+    invalidateResourceCache('admin:sending-status')
+    invalidateResourceCache('settings:global-status')
+    invalidateResourceCache('accounts:')
   } catch (e) {
     if (e !== 'cancel' && e !== 'close') ElMessage.error(errorText(e))
   } finally {

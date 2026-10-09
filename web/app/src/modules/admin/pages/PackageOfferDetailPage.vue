@@ -9,6 +9,7 @@ import PaginationBar from '@/shared/components/PaginationBar.vue'
 import { dateTime, errorText } from '@/shared/lib/format'
 import { adminApi } from '../adapters/api'
 import type { AdminPackageOffer, OfferClaim } from '../domain/types'
+import { invalidateResourceCache } from '@/shared/lib/resourceCache'
 
 const route = useRoute()
 const id = String(route.params.id)
@@ -86,6 +87,7 @@ async function rename() {
     })
     acting.value = true
     offer.value = await adminApi.renamePackageOffer(id, result.value.trim())
+    invalidateResourceCache('admin:package-offers:')
     ElMessage.success('活动名称已修改')
   } catch (e) {
     if (e !== 'cancel' && e !== 'close') ElMessage.error(errorText(e))
@@ -111,6 +113,7 @@ async function withdraw() {
     )
     acting.value = true
     offer.value = await adminApi.withdrawPackageOffer(id, result.value.trim())
+    invalidateResourceCache('admin:package-offers:')
     ElMessage.success('领取活动已撤回，已领取套餐不受影响')
   } catch (e) {
     if (e !== 'cancel' && e !== 'close') ElMessage.error(errorText(e))

@@ -18,11 +18,18 @@ const running = useResource(
   () => queueApi.list(admin, { status: 'running', limit: 10 }),
   { jobs: [], total: 0 } as JobPage,
   5000,
+  undefined,
+  { key: () => `queue:${admin ? 'admin' : 'user'}:running`, staleTime: 5_000 },
 )
 const waiting = useResource(
   () => queueApi.list(admin, { status: query.field('status', 'queued'), ...query.params.value }),
   { jobs: [], total: 0 } as JobPage,
   5000,
+  undefined,
+  {
+    key: () => `queue:${admin ? 'admin' : 'user'}:waiting:${route.fullPath}`,
+    staleTime: 5_000,
+  },
 )
 watch(
   () => route.fullPath,

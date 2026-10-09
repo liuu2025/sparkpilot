@@ -15,6 +15,7 @@ import MessageComposer from '../components/MessageComposer.vue'
 import TimeWheelPicker from '../components/TimeWheelPicker.vue'
 import { dateTime, errorText } from '@/shared/lib/format'
 import { useIdleAttention } from '@/shared/composables/useIdleAttention'
+import { invalidateResourceCache } from '@/shared/lib/resourceCache'
 import { metricText, remainingText } from '../domain/usage'
 import {
   credentialBlocksAutomation,
@@ -167,6 +168,8 @@ async function unbind() {
       { confirmButtonText: '解除绑定', cancelButtonText: '取消', type: 'warning' },
     )
     await accountApi.remove(uid)
+    invalidateResourceCache('accounts:')
+    invalidateResourceCache(`settings:user:${uid}`)
     await router.push('/accounts')
   } catch (e) {
     if (e !== 'cancel' && e !== 'close') actionError.value = errorText(e)

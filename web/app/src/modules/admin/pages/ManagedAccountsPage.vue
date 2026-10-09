@@ -12,7 +12,7 @@ import { subscriptionSummaryText } from '@/modules/subscription/domain/summary'
 const { data, error, loading, load, query } = useCollection(async (p) => {
   const result = await adminApi.accounts(p)
   return { items: result.accounts, total: result.total }
-})
+}, 'admin:accounts')
 const search = ref(query.field('query'))
 async function reset(account: ManagedAccount) {
   try {

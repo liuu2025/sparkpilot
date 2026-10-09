@@ -88,7 +88,7 @@ onBeforeUnmount(() => window.removeEventListener('focus', refreshClaimableOffers
       </header>
       <main id="main-content">
         <RouterView v-slot="{ Component }">
-          <Transition name="route-fade" mode="out-in">
+          <Transition name="route-fade">
             <div :key="route.path" class="route-view">
               <component :is="Component" />
             </div>

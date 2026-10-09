@@ -7,7 +7,7 @@ import { dateTime } from '@/shared/lib/format'
 const { data, error, loading, load, query } = useCollection(async (p) => {
   const r = await adminApi.bindings(p)
   return { items: r.bindings, total: r.total }
-})
+}, 'admin:bindings')
 const owner = ref(query.field('owner_account'))
 const reason = (v?: string) =>
   ({

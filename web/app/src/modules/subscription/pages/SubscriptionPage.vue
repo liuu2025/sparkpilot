@@ -10,21 +10,31 @@ import { useResource } from '@/shared/composables/useResource'
 import { subscriptionApi } from '../adapters/api'
 import { useClaimableOffers } from '../application/claimableOffers'
 import { dateTime, errorText } from '@/shared/lib/format'
+import { invalidateResourceCache, loadFreshCachedResource } from '@/shared/lib/resourceCache'
 import type { Entitlement } from '../domain/types'
 
 type Section = 'redeem' | 'offers' | 'history' | 'help'
 type HistoryState = '' | 'active' | 'scheduled' | 'expired' | 'terminated'
 
+const desktop = window.matchMedia('(min-width:768px)').matches
+const claimableOffers = useClaimableOffers()
 const { data, error, loading, load } = useResource(
-  async () => ({
-    status: await subscriptionApi.status(),
-    offers: (await subscriptionApi.offers()).offers,
-  }),
+  async () => {
+    const [status, offers] = await Promise.all([
+      loadFreshCachedResource('subscription:status', subscriptionApi.status, 30_000),
+      claimableOffers.refresh(),
+    ])
+    return { status, offers }
+  },
   null,
+  0,
+  undefined,
+  { key: 'subscription:overview', staleTime: 30_000 },
 )
 const historyPage = ref(1)
 const historyState = ref<HistoryState>('')
-const historySize = ref(window.matchMedia('(min-width:768px)').matches ? 20 : 10)
+const historySize = ref(desktop ? 20 : 10)
+const historyRequested = ref(desktop)
 const {
   data: historyData,
   error: historyError,
@@ -42,13 +52,20 @@ const {
     total: 0,
     counts: { all: 0, active: 0, scheduled: 0, expired: 0, terminated: 0 },
   },
+  0,
+  undefined,
+  {
+    key: () =>
+      `subscription:history:${historyState.value || 'all'}:${historyPage.value}:${historySize.value}`,
+    staleTime: 60_000,
+    immediate: desktop,
+  },
 )
 const busy = ref('')
 const redemptionText = ref('')
 const redeeming = ref(false)
 const supportOpen = ref(false)
 const activeSection = ref<Section | null>(null)
-const claimableOffers = useClaimableOffers()
 
 watch(
   () => data.value?.offers,
@@ -61,16 +78,24 @@ const offerSummary = computed(() =>
   claimableOffers.count ? `${claimableOffers.count}个套餐可以领取` : '目前没有可领取套餐',
 )
 const historySummary = computed(() => {
+  if (!historyRequested.value) return '展开查看全部套餐记录'
   const counts = historyData.value.counts
   return `生效中 ${counts.active} · 待生效 ${counts.scheduled} · 已结束 ${counts.expired + counts.terminated}`
 })
 
 function toggleSection(section: Section) {
-  activeSection.value = activeSection.value === section ? null : section
+  const opening = activeSection.value !== section
+  activeSection.value = opening ? section : null
+  if (opening && section === 'history' && !historyRequested.value) {
+    historyRequested.value = true
+    void loadHistory(false, false)
+  }
 }
 
 async function reloadAll() {
-  await Promise.all([load(), loadHistory()])
+  invalidateResourceCache('subscription:')
+  claimableOffers.invalidate()
+  await Promise.all([load(), historyRequested.value ? loadHistory() : Promise.resolve()])
 }
 
 async function claim(id: string) {

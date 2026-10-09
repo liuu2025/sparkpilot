@@ -8,7 +8,7 @@ import { dateTime } from '@/shared/lib/format'
 const { data, error, loading, load, query } = useCollection(async (p) => {
   const r = await adminApi.audit(p)
   return { items: r.records, total: r.total }
-})
+}, 'admin:audit')
 const target = ref(query.field('target_account'))
 const actionNames: Record<string, string> = {
   set_platform_user_status: '修改平台账号状态',

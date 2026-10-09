@@ -11,7 +11,7 @@ import { subscriptionSummaryText } from '@/modules/subscription/domain/summary'
 const { data, error, loading, load, query } = useCollection(async (p) => {
   const result = await adminApi.users(p)
   return { items: result.users, total: result.total }
-})
+}, 'admin:users')
 const search = ref(query.field('query')),
   state = ref(query.field('status')),
   busy = ref('')

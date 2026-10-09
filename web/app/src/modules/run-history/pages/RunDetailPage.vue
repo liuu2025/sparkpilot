@@ -20,10 +20,22 @@ const run = useResource(
   null as Run | null,
   4000,
   (value) => !value || !finished(value.status),
+  {
+    key: `run:${admin ? 'admin' : 'user'}:${id}`,
+    staleTime: 4_000,
+    cacheTime: 30 * 60 * 1000,
+  },
 )
 const targets = useResource(
   () => runsApi.targets(admin, id, { ...query.params.value, group: query.field('group') }),
   { targets: [], total: 0, limit: 30, offset: 0 } as TargetPage,
+  0,
+  undefined,
+  {
+    key: () => `run-targets:${admin ? 'admin' : 'user'}:${id}:${route.fullPath}`,
+    staleTime: 15_000,
+    cacheTime: 30 * 60 * 1000,
+  },
 )
 watch(
   () => route.fullPath,

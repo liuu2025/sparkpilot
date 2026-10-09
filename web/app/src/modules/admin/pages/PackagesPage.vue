@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, onMounted, reactive, ref } from 'vue'
-import { useRoute } from 'vue-router'
+import { useRoute, useRouter } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import PageHeader from '@/shared/components/PageHeader.vue'
 import DateTimeField from '@/shared/components/DateTimeField.vue'
@@ -8,11 +8,22 @@ import StatePanel from '@/shared/components/StatePanel.vue'
 import StatusBadge from '@/shared/components/StatusBadge.vue'
 import PaginationBar from '@/shared/components/PaginationBar.vue'
 import { dateTime, errorText } from '@/shared/lib/format'
+import {
+  cachedResource,
+  invalidateResourceCache,
+  loadCachedResource,
+  loadFreshCachedResource,
+} from '@/shared/lib/resourceCache'
 import { adminApi } from '../adapters/api'
 import type { AdminEntitlement, AdminPackageOffer, PackageInput } from '../domain/types'
 
 const route = useRoute()
-const section = ref<'create' | 'offers' | 'records'>('create')
+const router = useRouter()
+type Section = 'create' | 'offers' | 'records'
+const requestedSection = String(route.query.view || '')
+const section = ref<Section>(
+  requestedSection === 'offers' || requestedSection === 'records' ? requestedSection : 'create',
+)
 const mode = ref<'grant' | 'offer'>('grant')
 const busy = ref(false)
 const error = ref('')
@@ -94,10 +105,12 @@ async function submit() {
     busy.value = true
     if (mode.value === 'grant') {
       await adminApi.grant(input)
+      invalidateResourceCache('admin:package-records:')
       ElMessage.success('套餐已发放')
       await showSection('records')
     } else {
       await adminApi.offer(input)
+      invalidateResourceCache('admin:package-offers:')
       ElMessage.success('领取活动已创建')
       await showSection('offers')
     }
@@ -108,20 +121,30 @@ async function submit() {
   }
 }
 
-async function loadOffers() {
-  offersLoading.value = true
+async function loadOffers(force = true) {
+  const params = {
+    ...offerFilters,
+    limit: offerSize.value,
+    offset: (offerPage.value - 1) * offerSize.value,
+  }
+  const cacheKey = `admin:package-offers:${JSON.stringify(params)}`
+  const cached = cachedResource<{ offers: AdminPackageOffer[]; total: number }>(cacheKey)
+  if (cached) {
+    offers.value = cached.data.offers
+    offerTotal.value = cached.data.total
+  }
+  offersLoading.value = !cached
   offersError.value = ''
   try {
-    const result = await adminApi.packageOffers({
-      ...offerFilters,
-      limit: offerSize.value,
-      offset: (offerPage.value - 1) * offerSize.value,
-    })
+    const loader = () => adminApi.packageOffers(params)
+    const result = force
+      ? await loadCachedResource(cacheKey, loader, 10 * 60 * 1000)
+      : await loadFreshCachedResource(cacheKey, loader, 30_000)
     offers.value = result.offers
     offerTotal.value = result.total
     if (result.total && (offerPage.value - 1) * offerSize.value >= result.total) {
       offerPage.value = Math.ceil(result.total / offerSize.value)
-      await loadOffers()
+      await loadOffers(false)
     }
   } catch (e) {
     offersError.value = errorText(e)
@@ -130,20 +153,30 @@ async function loadOffers() {
   }
 }
 
-async function loadRecords() {
-  recordsLoading.value = true
+async function loadRecords(force = true) {
+  const params = {
+    ...recordFilters,
+    limit: recordSize.value,
+    offset: (recordPage.value - 1) * recordSize.value,
+  }
+  const cacheKey = `admin:package-records:${JSON.stringify(params)}`
+  const cached = cachedResource<{ entitlements: AdminEntitlement[]; total: number }>(cacheKey)
+  if (cached) {
+    records.value = cached.data.entitlements
+    recordTotal.value = cached.data.total
+  }
+  recordsLoading.value = !cached
   recordsError.value = ''
   try {
-    const result = await adminApi.packageEntitlements({
-      ...recordFilters,
-      limit: recordSize.value,
-      offset: (recordPage.value - 1) * recordSize.value,
-    })
+    const loader = () => adminApi.packageEntitlements(params)
+    const result = force
+      ? await loadCachedResource(cacheKey, loader, 10 * 60 * 1000)
+      : await loadFreshCachedResource(cacheKey, loader, 30_000)
     records.value = result.entitlements
     recordTotal.value = result.total
     if (result.total && (recordPage.value - 1) * recordSize.value >= result.total) {
       recordPage.value = Math.ceil(result.total / recordSize.value)
-      await loadRecords()
+      await loadRecords(false)
     }
   } catch (e) {
     recordsError.value = errorText(e)
@@ -152,10 +185,13 @@ async function loadRecords() {
   }
 }
 
-async function showSection(value: typeof section.value) {
+async function showSection(value: Section) {
   section.value = value
-  if (value === 'offers') await loadOffers()
-  if (value === 'records') await loadRecords()
+  await router.replace({
+    query: { ...route.query, view: value === 'create' ? undefined : value },
+  })
+  if (value === 'offers') await loadOffers(false)
+  if (value === 'records') await loadRecords(false)
 }
 function searchOffers() {
   offerPage.value = 1
@@ -172,8 +208,7 @@ function validityText(item: { validity_type: string; duration_days?: number; fix
 }
 
 onMounted(() => {
-  if (route.query.view === 'offers') void showSection('offers')
-  if (route.query.view === 'records') void showSection('records')
+  if (section.value !== 'create') void showSection(section.value)
 })
 </script>
 

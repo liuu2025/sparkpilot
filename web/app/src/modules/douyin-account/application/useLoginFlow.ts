@@ -2,6 +2,7 @@ import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import { accountApi } from '../adapters/api'
 import type { LoginSession } from '../domain/types'
 import { errorText } from '@/shared/lib/format'
+import { invalidateResourceCache } from '@/shared/lib/resourceCache'
 
 const terminalStatuses = ['logged_in', 'failed', 'cancelled', 'expired']
 
@@ -73,6 +74,7 @@ export function useLoginFlow() {
       const result = await accountApi.status(session.value.id)
       if (stopped) return
       session.value = result
+      if (result.status === 'logged_in') invalidateResourceCache('accounts:')
       if (previousQR !== result.qr_version) {
         mobileLink.value = ''
         fallbackMobileLink.value = ''
@@ -126,6 +128,7 @@ export function useLoginFlow() {
     try {
       session.value = await accountApi.status(session.value.id)
       if (terminalStatuses.includes(session.value.status)) {
+        if (session.value.status === 'logged_in') invalidateResourceCache('accounts:')
         error.value = ''
         return
       }

@@ -37,11 +37,22 @@ const { data, error, loading, load } = useResource(
       if (value) params[name] = value
     }
   const page = await adminApi.redemptionCodes(params)
+  page.codes = page.codes.map((item) => {
+    const safeItem = { ...item }
+    delete safeItem.code
+    return safeItem
+  })
   if (page.total > 0 && query.params.value.offset >= page.total)
     void query.set({ page: Math.ceil(page.total / query.size.value) }, false)
   return page
   },
   { codes: [] as RedemptionCode[], total: 0 },
+  0,
+  undefined,
+  {
+    key: () => `admin:codes:${query.route.fullPath}`,
+    staleTime: 30_000,
+  },
 )
 
 const generation = reactive({ duration: '30', customDays: 30, count: 1 })

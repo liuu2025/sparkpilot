@@ -10,7 +10,7 @@ import { dateTime, duration } from '@/shared/lib/format'
 const { data, error, loading, load, query } = useCollection(async (params) => {
   const result = await adminApi.loginAttempts(params)
   return { items: result.attempts, total: result.total }
-})
+}, 'admin:login-attempts')
 const owner = ref(query.field('owner_account'))
 const state = ref(query.field('status'))
 const statusNames: Record<string, string> = {

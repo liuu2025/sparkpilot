@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed } from 'vue'
+import { computed, watch } from 'vue'
 import { Plus, ArrowUpRight, CalendarClock, ShieldCheck, Crown } from 'lucide-vue-next'
 import PageHeader from '@/shared/components/PageHeader.vue'
 import StatePanel from '@/shared/components/StatePanel.vue'
@@ -25,7 +25,9 @@ type ParticipationState = {
 const { data, error, loading, load } = useResource(
   accountApi.list,
   { accounts: [], account_limit: 2, remaining_slots: 2 } as AccountPage,
-  10000,
+  30000,
+  undefined,
+  { key: 'accounts:list', staleTime: 15_000 },
 )
 const {
   data: plans,
@@ -36,12 +38,17 @@ const {
     get<{ schedules: components['schemas']['SchedulePreview'][] }>('/automation/schedule-preview'),
   { schedules: [] },
   30000,
+  undefined,
+  { key: 'accounts:schedule-preview', staleTime: 30_000 },
 )
 const {
   data: subscription,
   error: subscriptionError,
   loading: subscriptionLoading,
-} = useResource(subscriptionApi.status, null, 30000)
+} = useResource(subscriptionApi.status, null, 30000, undefined, {
+  key: 'subscription:status',
+  staleTime: 30_000,
+})
 const packageSummary = computed(() => {
   if (subscriptionLoading.value) return '正在读取套餐状态'
   if (subscriptionError.value || !subscription.value) return '套餐状态暂时无法读取'
@@ -121,11 +128,10 @@ const participation = (account: Account): ParticipationState => {
   }
   return { text: '可参与定时发送', tone: 'good' }
 }
-const { data: usages } = useResource(
+const usagesResource = useResource(
   async () => {
-    const page = await accountApi.list()
     const entries = await Promise.all(
-      page.accounts.map(async (account) => {
+      data.value.accounts.map(async (account) => {
         try {
           return [account.identity.uid, await settingsApi.usage(account.identity.uid)] as const
         } catch {
@@ -137,7 +143,26 @@ const { data: usages } = useResource(
   },
   {} as Record<string, DailyUsage | null>,
   30000,
+  undefined,
+  {
+    key: () => `accounts:usages:${data.value.accounts.map((item) => item.identity.uid).join(',')}`,
+    staleTime: 30_000,
+    immediate: false,
+  },
 )
+const { data: usages } = usagesResource
+
+watch(
+  () => data.value.accounts.map((item) => item.identity.uid).join(','),
+  (uids) => {
+    if (uids) void loadUsagesFromCache()
+  },
+  { immediate: true },
+)
+
+function loadUsagesFromCache() {
+  return usagesResource.load(true, false)
+}
 </script>
 <template>
   <PageHeader title="我的抖音号" description="为重要的联系，安排好每一次问候。"

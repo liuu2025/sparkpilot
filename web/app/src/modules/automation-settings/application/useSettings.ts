@@ -1,4 +1,4 @@
-import { ref, computed, onBeforeUnmount } from 'vue'
+import { ref, computed, onBeforeUnmount, watch } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { onBeforeRouteLeave } from 'vue-router'
 import { useResource } from '@/shared/composables/useResource'
@@ -8,6 +8,7 @@ import { settingsApi } from '../adapters/api'
 import { validateMessage, validateTimes, type MessageTimeFormat } from '../domain/settings'
 import type { Account } from '@/modules/douyin-account/domain/types'
 import type { DailyUsage } from '../domain/usage'
+import { invalidateResourceCache, loadFreshCachedResource } from '@/shared/lib/resourceCache'
 export function useSettings(uid: string, admin: boolean) {
   const account = ref<Account | null>(null),
     ownerAccount = ref(''),
@@ -43,31 +44,43 @@ export function useSettings(uid: string, admin: boolean) {
     4000,
   )
   const resource = useResource(async () => {
-    const [settings, status, dailyUsage] = await Promise.all([
+    const [settings, status, dailyUsage, selectedAccount] = await Promise.all([
       settingsApi.get(uid, admin),
-      settingsApi.status(),
+      loadFreshCachedResource('settings:global-status', settingsApi.status, 30_000),
       admin ? Promise.resolve(null) : settingsApi.usage(uid),
+      admin
+        ? accountApi.adminAccount(uid)
+        : loadFreshCachedResource('accounts:list', accountApi.list, 15_000).then(
+            (page) => page.accounts.find((a) => a.identity.uid === uid) || null,
+          ),
     ])
-    if (admin) {
-      const a = await accountApi.adminAccount(uid)
-      account.value = a
-      ownerAccount.value = a.owner_platform_account
-    } else {
-      account.value = (await accountApi.list()).accounts.find((a) => a.identity.uid === uid) || null
-      if (!account.value) throw new Error('抖音号不存在或已解除绑定')
-    }
-    message.value = settings.message_text
-    messageTimeFormat.value =
-      settings.message_time_format || (settings.include_real_time ? 'full' : 'none')
-    times.value = [...settings.schedule_times]
-    savedMessage.value = message.value
-    savedMessageTimeFormat.value = messageTimeFormat.value
-    savedTimes.value = [...times.value]
-    loaded.value = true
-    enabled.value = status.real_sending_enabled
-    usage.value = dailyUsage
-    return settings
-  }, null)
+    if (!selectedAccount) throw new Error('抖音号不存在或已解除绑定')
+    return { settings, status, dailyUsage, selectedAccount }
+  }, null, 0, undefined, {
+    key: `settings:${admin ? 'admin' : 'user'}:${uid}`,
+    staleTime: 30_000,
+  })
+  watch(
+    () => resource.data.value,
+    (value) => {
+      if (!value || loaded.value) return
+      const { settings, status, dailyUsage, selectedAccount } = value
+      account.value = selectedAccount
+      if (admin && 'owner_platform_account' in selectedAccount)
+        ownerAccount.value = String(selectedAccount.owner_platform_account)
+      message.value = settings.message_text
+      messageTimeFormat.value =
+        settings.message_time_format || (settings.include_real_time ? 'full' : 'none')
+      times.value = [...settings.schedule_times]
+      savedMessage.value = message.value
+      savedMessageTimeFormat.value = messageTimeFormat.value
+      savedTimes.value = [...times.value]
+      loaded.value = true
+      enabled.value = status.real_sending_enabled
+      usage.value = dailyUsage
+    },
+    { immediate: true },
+  )
   async function saveMessage() {
     const error = validateMessage(message.value)
     if (error) {
@@ -89,6 +102,8 @@ export function useSettings(uid: string, admin: boolean) {
       )
       savedMessage.value = message.value
       savedMessageTimeFormat.value = messageTimeFormat.value
+      invalidateResourceCache(`settings:${admin ? 'admin' : 'user'}:${uid}`)
+      invalidateResourceCache('accounts:')
       ElMessage.success('消息内容已保存')
       return true
     } catch (e) {
@@ -118,6 +133,8 @@ export function useSettings(uid: string, admin: boolean) {
         admin,
       )
       savedTimes.value = [...times.value]
+      invalidateResourceCache(`settings:${admin ? 'admin' : 'user'}:${uid}`)
+      invalidateResourceCache('accounts:')
       ElMessage.success('发送时间已保存')
       return true
     } catch (e) {
@@ -151,6 +168,8 @@ export function useSettings(uid: string, admin: boolean) {
     saving.value = true
     try {
       account.value = await settingsApi.automatic(uid, value, admin)
+      invalidateResourceCache(`settings:${admin ? 'admin' : 'user'}:${uid}`)
+      invalidateResourceCache('accounts:')
       ElMessage.success(value ? '自动发送已开启' : '自动发送已关闭，已排队任务继续执行')
     } catch (e) {
       actionError.value = errorText(e)

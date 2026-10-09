@@ -3,6 +3,7 @@ import { usePageQuery } from '@/shared/composables/usePageQuery'
 import { useResource } from '@/shared/composables/useResource'
 export function useCollection<T>(
   fetcher: (params: Record<string, string | number>) => Promise<{ items: T[]; total: number }>,
+  cacheNamespace: string,
 ) {
   const query = usePageQuery(window.matchMedia('(min-width:768px)').matches ? 50 : 20)
   const resource = useResource(
@@ -31,6 +32,12 @@ export function useCollection<T>(
       return page
     },
     { items: [] as T[], total: 0 },
+    0,
+    undefined,
+    {
+      key: () => `${cacheNamespace}:${query.route.fullPath}`,
+      staleTime: 30_000,
+    },
   )
   watch(
     () => query.route.fullPath,
