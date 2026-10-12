@@ -15,10 +15,12 @@ import { useClaimableOffers } from '@/modules/subscription/application/claimable
 import PageHeader from '@/shared/components/PageHeader.vue'
 import SupportGroupDialog from '@/modules/support/components/SupportGroupDialog.vue'
 import { errorText } from '@/shared/lib/format'
+import packageInfo from '../../../../package.json'
 const session = useSession(),
   router = useRouter(),
   claimableOffers = useClaimableOffers()
 const supportOpen = ref(false)
+const appVersion = packageInfo.version
 async function logout() {
   try {
     await ElMessageBox.confirm('退出当前设备的登录？抖音号设置和已排队任务会保留。', '退出登录', {
@@ -55,9 +57,11 @@ async function logout() {
       <RouterLink to="/me/cancel" class="section-link">
         <span>注销平台账号</span><ChevronRight :size="18" />
       </RouterLink>
+      <div class="section-link profile-version-row">
+        <span>版本号</span><span class="muted">v{{ appVersion }}</span>
+      </div>
     </section>
     <button class="btn secondary full" @click="logout"><LogOut :size="18" />退出登录</button>
-    <p class="small muted" style="text-align: center">Sparkpilot · 让每次执行有迹可查</p>
     <SupportGroupDialog v-model="supportOpen" />
   </div>
 </template>
@@ -71,5 +75,9 @@ async function logout() {
   background: transparent;
   font: inherit;
   text-align: left;
+}
+
+.profile-version-row {
+  cursor: default;
 }
 </style>
