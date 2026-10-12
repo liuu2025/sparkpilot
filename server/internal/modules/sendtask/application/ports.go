@@ -28,7 +28,7 @@ type CredentialProvider interface {
 }
 
 type AllowanceProvider interface {
-	ReserveDailyTargets(ownerID, douyinUID string, requested int, at time.Time) (subscriptiondomain.Allowance, error)
+	ReserveDailyTargets(ownerID, douyinUID, runID string, requested int, at time.Time) (subscriptiondomain.Allowance, error)
 }
 
 type RunRepository interface {
@@ -40,6 +40,8 @@ type RunRepository interface {
 type AdminRunRepository interface {
 	ListAll(adminID string, filter domain.RunFilter) (domain.RunPage, error)
 	GetAll(adminID, id string) (domain.Run, error)
+	ResolveAdminOwner(adminID, douyinUID string) (string, error)
+	AuditAdminRun(adminID, ownerID, douyinUID, runID, action string) error
 }
 
 type CredentialStatusRecorder interface {

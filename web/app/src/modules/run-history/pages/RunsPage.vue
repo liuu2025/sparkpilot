@@ -23,38 +23,68 @@ const draft = ref({
   to: query.field('to'),
 })
 const days = computed(() => query.field('days', admin ? '1' : '7'))
+const accountScope = computed(() =>
+  admin && query.field('scope') === 'account' ? query.field('owner_account').trim() : '',
+)
+const pageTitle = computed(() =>
+  admin ? (accountScope.value ? '账号运行记录' : '全部运行记录') : '运行记录',
+)
+const pageDescription = computed(() => {
+  if (!admin) return '仅查看当前抖音号的运行结果。'
+  if (accountScope.value) return `仅查看平台账号 ${accountScope.value} 管理的所有抖音号运行记录。`
+  return '查看全部平台账号的所有抖音号运行结果与历史归属。'
+})
+const accountReturnTarget = computed(() => {
+  const requested = query.field('account_return_to')
+  return requested.split('?')[0] === '/admin/users' ? requested : '/admin/users'
+})
+const backTarget = computed(() =>
+  admin
+    ? accountScope.value
+      ? accountReturnTarget.value
+      : '/admin'
+    : query.field('douyin_uid')
+      ? '/accounts/' + encodeURIComponent(query.field('douyin_uid'))
+      : '/accounts',
+)
 async function apply() {
-  await query.set({ ...draft.value })
+  await query.set({
+    ...draft.value,
+    ...(accountScope.value ? { owner_account: accountScope.value, scope: 'account' } : {}),
+  })
   open.value = false
 }
 async function reset() {
   draft.value = {
     status: '',
     source: '',
-    owner_account: '',
+    owner_account: accountScope.value,
     method: '',
     has_failures: '',
     from: '',
     to: '',
   }
   search.value = ''
-  await query.set({ ...draft.value, query: '', douyin_uid: undefined, days: admin ? '1' : '7' })
+  await query.set({
+    ...draft.value,
+    query: '',
+    days: admin ? '1' : '7',
+    scope: accountScope.value ? 'account' : undefined,
+  })
 }
 </script>
 <template>
   <PageHeader
-    :title="admin ? '全局运行记录' : '运行记录'"
-    :back="admin ? '/admin' : undefined"
-    :description="admin ? '查看全部账号的运行结果与历史归属。' : '查看当前管理抖音号的运行结果。'"
-    >
-<RouterLink class="btn secondary" :to="admin ? '/admin/queue' : '/queue'"
-      >
-<Clock3 :size="17" />任务队列
-</RouterLink
-    >
-</PageHeader
+    :title="pageTitle"
+    :back="backTarget"
+    :back-label="accountScope ? '返回平台账号' : undefined"
+    :description="pageDescription"
   >
-  <RunSummary :summary="data.summary" />
+    <RouterLink class="btn secondary" :to="admin ? '/admin/queue' : '/queue'">
+      <Clock3 :size="17" />任务队列
+    </RouterLink>
+  </PageHeader>
+  <RunSummary :summary="data.summary" :admin="admin" />
   <section class="records-panel panel">
     <div class="records-top">
       <div class="filter-bar">
@@ -112,9 +142,9 @@ async function reset() {
             <option value="">全部方式</option>
             <option value="scheduled">定时发送</option>
             <option value="test">测试发送</option>
-            <option value="dry_run">只读检查</option>
+            <option v-if="admin" value="dry_run">管理员只读检查</option>
           </select></label
-        ><label v-if="admin" class="field"
+        ><label v-if="admin && !accountScope" class="field"
           >归属平台账号<input
             v-model="draft.owner_account"
             inputmode="numeric"

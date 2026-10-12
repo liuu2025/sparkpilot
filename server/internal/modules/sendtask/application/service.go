@@ -67,6 +67,25 @@ func (s *Service) StartDryRun(ownerID, douyinUID string) (domain.Run, error) {
 	return publicRun(run), nil
 }
 
+func (s *Service) StartAdminDryRun(adminID, douyinUID string) (domain.Run, error) {
+	repository, ok := s.repository.(AdminRunRepository)
+	if !ok {
+		return domain.Run{}, errors.New("administrator run actions unavailable")
+	}
+	ownerID, err := repository.ResolveAdminOwner(adminID, douyinUID)
+	if err != nil {
+		return domain.Run{}, ErrAccountNotFound
+	}
+	run, err := s.StartDryRun(ownerID, douyinUID)
+	if err != nil {
+		return domain.Run{}, err
+	}
+	if err = repository.AuditAdminRun(adminID, ownerID, douyinUID, run.ID, "admin_start_dry_run"); err != nil {
+		return domain.Run{}, err
+	}
+	return run, nil
+}
+
 func (s *Service) Execute(request domain.ExecutionRequest) (domain.Run, error) {
 	return s.ExecuteWithStarted(request, nil)
 }

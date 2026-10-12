@@ -53,6 +53,7 @@ const packageSummary = computed(() => {
   if (subscriptionLoading.value) return '正在读取套餐状态'
   if (subscriptionError.value || !subscription.value) return '套餐状态暂时无法读取'
   if (subscription.value.unlimited) return '管理员权益 · 发送目标不限'
+  if (subscription.value.long_term_authorized) return '长期授权套餐使用中'
   if (subscription.value.active && subscription.value.active_until)
     return `套餐有效至 ${dateTime(subscription.value.active_until)}`
   const now = Date.now()
@@ -62,6 +63,18 @@ const packageSummary = computed(() => {
   if (future) return `套餐将于 ${dateTime(future.starts_at)} 生效`
   return '当前暂无有效套餐'
 })
+const dailyQuotaSummary = computed(() => {
+  if (subscriptionLoading.value) return '正在读取发送额度'
+  if (subscriptionError.value || !subscription.value) return '发送额度暂时无法读取'
+  if (subscription.value.unlimited) return '今日免费额度：不限'
+  const quota = subscription.value.quota
+  return `今日免费额度：已用 ${quota.daily_used} / ${quota.daily_limit} 条`
+})
+const permanentQuotaSummary = computed(() => {
+  if (subscriptionLoading.value || subscriptionError.value || !subscription.value) return ''
+  if (subscription.value.unlimited) return '永久额度：不限'
+  return `永久额度：剩余 ${subscription.value.quota.permanent_remaining} 条`
+})
 const plan = (uid: string) => plans.value.schedules?.find((item) => item.douyin_uid === uid)
 const next = (uid: string) =>
   plan(uid)?.next_occurrences?.[0]
@@ -70,7 +83,7 @@ const scheduledLimitReached = (uid: string) => {
   return Boolean(metric && !metric.unlimited && (metric.remaining ?? 0) <= 0)
 }
 const packageCovers = (isoTime: string) => {
-  if (subscription.value?.unlimited) return true
+  if (subscription.value?.unlimited || subscription.value?.long_term_authorized) return true
   const plannedAt = new Date(isoTime).getTime()
   return Boolean(
     subscription.value?.entitlements.some(
@@ -186,7 +199,7 @@ function loadUsagesFromCache() {
   <RouterLink to="/subscription" class="package-summary panel row between">
     <span class="row">
       <Crown :size="19" />
-      <span><strong>我的套餐</strong><small>{{ packageSummary }}</small></span>
+      <span><strong>套餐与额度</strong><small>{{ packageSummary }}</small><small>{{ dailyQuotaSummary }}</small><small v-if="permanentQuotaSummary">{{ permanentQuotaSummary }}</small><small class="quota-sharing-note">说明：本平台账号下的所有抖音号共享套餐与发送额度。</small></span>
     </span>
     <span class="text-button small">查看 →</span>
   </RouterLink>
@@ -252,7 +265,7 @@ function loadUsagesFromCache() {
         </span>
       </div>
       <div v-if="usages[account.identity.uid]" class="account-usage small">
-        <span>今日发送对象 {{ metricText(usages[account.identity.uid]?.daily_targets) }}</span>
+        <span>本抖音号今日已发送 {{ usages[account.identity.uid]?.douyin_targets_used ?? 0 }} 条</span>
         <span>定时发送 {{ metricText(usages[account.identity.uid]?.scheduled_runs) }}</span>
       </div>
       <div class="account-status">
@@ -278,6 +291,10 @@ function loadUsagesFromCache() {
 .account-plan-copy {
   display: grid;
   gap: 0.25rem;
+}
+
+.quota-sharing-note {
+  color: var(--muted);
 }
 
 .account-plan-limit {
@@ -311,6 +328,20 @@ function loadUsagesFromCache() {
   color: inherit;
   text-decoration: none;
   padding: 14px 18px;
+}
+
+.package-summary > .row {
+  flex: 1;
+  min-width: 0;
+}
+
+.package-summary > .row > span:last-child {
+  min-width: 0;
+}
+
+.package-summary > .text-button {
+  flex: 0 0 auto;
+  white-space: nowrap;
 }
 
 .package-summary small {

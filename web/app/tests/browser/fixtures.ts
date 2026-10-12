@@ -149,11 +149,9 @@ export async function fixtures(page: Page, admin = true) {
     else if (path.endsWith('/automation/usage'))
       data = {
         local_date: '2026-10-02',
+        douyin_targets_used: 7,
         daily_targets: { used: 7, limit: 30, remaining: 23, unlimited: false },
         scheduled_runs: { used: 1, limit: 2, remaining: 1, unlimited: false },
-        test_runs: admin
-          ? { used: 0, unlimited: true }
-          : { used: 1, limit: 2, remaining: 1, unlimited: false },
       }
     else if (path.endsWith('/automation/jobs'))
       data = {
@@ -202,6 +200,59 @@ export async function fixtures(page: Page, admin = true) {
             duration_days: 30,
             status: 'unused',
             created_at: run.created_at,
+          },
+        ],
+        total: 1,
+      }
+    else if (path.endsWith('/admin/subscription/quota-codes/reveal'))
+      data = { codes: [{ id: 'quota-code-1', code: 'SPQ-7K9M-H2QF-ABCD-8T3R' }] }
+    else if (path.endsWith('/admin/subscription/quota-codes/quota-code-1/copy'))
+      data = {
+        message: '这是一个100条永久发送额度卡密：SPQ-7K9M-H2QF-ABCD-8T3R。可以整段复制兑换。',
+      }
+    else if (path.endsWith('/admin/subscription/quota-codes'))
+      data = {
+        codes: [
+          {
+            id: 'quota-code-1',
+            masked_code: 'SPQ-••••-••••-••••-8T3R',
+            amount: 100,
+            status: 'unused',
+            created_at: run.created_at,
+          },
+        ],
+        total: 1,
+      }
+    else if (path.endsWith('/admin/subscription/quota-settings'))
+      data = {
+        settings: [{ daily_limit: 10, effective_at: run.created_at, created_at: run.created_at }],
+      }
+    else if (path.endsWith('/admin/subscription/quota-ledger'))
+      data = {
+        entries: [
+          {
+            id: 1,
+            platform_account: '100001',
+            change_type: 'admin_grant',
+            delta: 100,
+            balance_before: 0,
+            balance_after: 100,
+            note: '测试额度',
+            created_at: run.created_at,
+          },
+        ],
+        total: 1,
+      }
+    else if (path.endsWith('/admin/subscription/long-term'))
+      data = {
+        authorizations: [
+          {
+            id: 1,
+            platform_account: '100001',
+            lifecycle_no: 2,
+            granted_at: run.created_at,
+            state: 'active',
+            note: '测试授权',
           },
         ],
         total: 1,
@@ -293,6 +344,9 @@ export async function fixtures(page: Page, admin = true) {
         },
         already_redeemed: false,
       }
+    else if (path.endsWith('/subscription/quota-redemptions'))
+      data = { amount: 100, balance: 100, already_redeemed: false }
+    else if (path.endsWith('/subscription/quota-ledger')) data = { entries: [], total: 0 }
     else if (path.endsWith('/subscription/entitlements')) {
       const entitlements = [
         {
@@ -333,8 +387,7 @@ export async function fixtures(page: Page, admin = true) {
         total: filtered.length,
         counts: { all: 3, active: 1, scheduled: 1, expired: 1, terminated: 0 },
       }
-    }
-    else if (path.endsWith('/subscription/offers'))
+    } else if (path.endsWith('/subscription/offers'))
       data = {
         offers: [
           {
@@ -354,6 +407,14 @@ export async function fixtures(page: Page, admin = true) {
         active: true,
         daily_target_limit: 30,
         active_until: '2026-12-30T00:00:00Z',
+        long_term_authorized: false,
+        quota: {
+          model: 'shared_account',
+          daily_limit: 10,
+          daily_used: 7,
+          daily_remaining: 3,
+          permanent_remaining: 100,
+        },
         entitlements: [],
       }
     else if (path.endsWith('/platform-users'))
@@ -363,6 +424,7 @@ export async function fixtures(page: Page, admin = true) {
             ...user,
             created_at: run.created_at,
             douyin_account_count: 1,
+            permanent_quota_remaining: 100,
             subscription: { state: 'active', active_until: '2026-12-30T00:00:00Z' },
           },
         ],
@@ -398,7 +460,32 @@ export async function fixtures(page: Page, admin = true) {
         ],
         total: 1,
       }
-    else if (path.includes('/error-screenshots/')) {
+    else if (path.endsWith('/support/contacts'))
+      data = {
+        contacts: [
+          {
+            id: 1,
+            kind: 'qq_group',
+            title: 'Sparkpilot 官方交流群',
+            summary: 'QQ群 · 123456789',
+            description: '交流使用问题和反馈建议。',
+            visible: true,
+            has_image: true,
+            image_version: 1,
+            fields: [{ id: 1, label: '群号', value: '123456789', button_label: '复制群号' }],
+          },
+        ],
+      }
+    else if (path.endsWith('/support/contacts/1/image')) {
+      await route.fulfill({
+        contentType: 'image/png',
+        body: Buffer.from(
+          'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=',
+          'base64',
+        ),
+      })
+      return
+    } else if (path.includes('/error-screenshots/')) {
       await route.fulfill({ status: 404, body: 'expired' })
       return
     } else {

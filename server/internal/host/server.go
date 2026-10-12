@@ -14,6 +14,7 @@ import (
 	"sparkpilot/server/internal/modules/scheduler"
 	"sparkpilot/server/internal/modules/sendtask"
 	"sparkpilot/server/internal/modules/subscription"
+	"sparkpilot/server/internal/modules/support"
 	"sparkpilot/server/internal/platform/database"
 	"sparkpilot/server/internal/platform/screenshot"
 	"sparkpilot/server/internal/platform/webui"
@@ -55,6 +56,7 @@ func Run(ctx context.Context) error {
 		return err
 	}
 	adminops.Register(mux, db, accounts.Admin)
+	support.Register(mux, db, accounts.Owner, accounts.Admin)
 	subscriptions, err := subscription.Register(mux, db, accounts.Owner, os.Getenv("SPARKPILOT_CARD_CODE_ENCRYPTION_KEY"))
 	if err != nil {
 		return err

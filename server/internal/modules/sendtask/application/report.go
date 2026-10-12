@@ -49,6 +49,9 @@ func (s *Service) Targets(viewer string, admin bool, id, group string, limit, of
 	if err != nil {
 		return domain.TargetPage{}, err
 	}
+	if !admin && run.Mode == "dry_run" {
+		return domain.TargetPage{}, ErrRunNotFound
+	}
 	page := domain.TargetPage{Targets: []domain.Target{}, Limit: limit, Offset: offset}
 	for _, target := range run.Targets {
 		if group != "" && domain.TargetGroup(target) != group {

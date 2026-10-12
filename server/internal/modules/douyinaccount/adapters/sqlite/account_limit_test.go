@@ -9,7 +9,7 @@ import (
 	"testing"
 )
 
-func TestOrdinaryAccountHasTwoActiveDouyinSlotsAndAdminIsUnlimited(t *testing.T) {
+func TestEveryPlatformAccountHasTwoActiveDouyinSlots(t *testing.T) {
 	db, err := database.Open(t.TempDir() + "/app.sqlite")
 	if err != nil {
 		t.Fatal(err)
@@ -39,9 +39,12 @@ func TestOrdinaryAccountHasTwoActiveDouyinSlotsAndAdminIsUnlimited(t *testing.T)
 	if err = save("user", "u3"); err != nil {
 		t.Fatalf("released slot was not reusable: %v", err)
 	}
-	for _, uid := range []string{"a1", "a2", "a3"} {
+	for _, uid := range []string{"a1", "a2"} {
 		if err = save("admin", uid); err != nil {
 			t.Fatalf("admin uid=%s: %v", uid, err)
 		}
+	}
+	if err = save("admin", "a3"); !errors.Is(err, application.ErrAccountLimit) {
+		t.Fatalf("third active admin account error=%v", err)
 	}
 }

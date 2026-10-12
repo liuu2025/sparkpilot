@@ -19,8 +19,6 @@ export const settingsApi = {
     put<Account>(path(uid, admin) + '/automatic-sending', { enabled }),
   test: (uid: string) =>
     post<components['schemas']['ExecutionJob']>('/automation/test-runs', { douyin_uid: uid }),
-  dry: (uid: string) =>
-    post<components['schemas']['AutomationRun']>('/automation/dry-runs', { douyin_uid: uid }),
   status: () => get<{ real_sending_enabled: boolean }>('/automation/status'),
   usage: (uid: string) => get<DailyUsage>('/automation/usage', { douyin_uid: uid }),
 }

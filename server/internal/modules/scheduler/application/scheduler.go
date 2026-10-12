@@ -26,17 +26,13 @@ func NewScheduler(queue QueueRepository, executor Executor, permitted bool, enti
 
 func (s *Scheduler) DailyUsage(ownerID, douyinUID string) (domain.DailyUsage, error) {
 	now := time.Now()
-	localDate, scheduledUsed, testUsed, admin, err := s.queue.DailyOperationUsage(ownerID, douyinUID, now)
+	localDate, scheduledUsed, err := s.queue.DailyOperationUsage(ownerID, douyinUID, now)
 	if err != nil {
 		return domain.DailyUsage{}, err
 	}
 	result := domain.DailyUsage{
 		LocalDate: localDate,
 		Scheduled: domain.LimitedUsage(scheduledUsed, domain.DailyScheduledRunLimit),
-		Tests:     domain.LimitedUsage(testUsed, domain.DailyTestRunLimit),
-	}
-	if admin {
-		result.Tests = domain.DailyUsageMetric{Used: testUsed, Unlimited: true}
 	}
 	if s.targetUsage == nil {
 		return domain.DailyUsage{}, errors.New("daily target usage unavailable")
@@ -45,6 +41,11 @@ func (s *Scheduler) DailyUsage(ownerID, douyinUID string) (domain.DailyUsage, er
 	if err != nil {
 		return domain.DailyUsage{}, err
 	}
+	douyinUsed, err := s.targetUsage.DailyDouyinTargetUsage(ownerID, douyinUID, now)
+	if err != nil {
+		return domain.DailyUsage{}, err
+	}
+	result.DouyinTargetsUsed = douyinUsed
 	if unlimited {
 		result.DailyTargets = domain.DailyUsageMetric{Used: used, Unlimited: true}
 	} else {
@@ -132,7 +133,7 @@ func (s *Scheduler) PreviewSchedules(ownerID string, now time.Time) ([]domain.Sc
 	realSendingEnabled := s.Enabled()
 	previews := make([]domain.SchedulePreview, 0, len(configs))
 	for _, config := range configs {
-		_, scheduledUsed, _, _, usageErr := s.queue.DailyOperationUsage(ownerID, config.DouyinUID, now)
+		_, scheduledUsed, usageErr := s.queue.DailyOperationUsage(ownerID, config.DouyinUID, now)
 		if usageErr != nil {
 			return nil, usageErr
 		}
@@ -164,17 +165,6 @@ func (s *Scheduler) PreviewSchedules(ownerID string, now time.Time) ([]domain.Sc
 		return previews[i].NextOccurrences[0].Before(previews[j].NextOccurrences[0])
 	})
 	return previews, nil
-}
-
-func (s *Scheduler) ResetDailyTestUsage(adminID, targetAccount, douyinUID, localDate string) error {
-	if localDate == "" {
-		location, _ := time.LoadLocation("Asia/Shanghai")
-		localDate = time.Now().In(location).Format("2006-01-02")
-	}
-	if _, err := time.Parse("2006-01-02", localDate); err != nil {
-		return ErrInvalidDate
-	}
-	return s.queue.ResetDailyTestUsage(adminID, targetAccount, douyinUID, localDate, time.Now())
 }
 
 func (s *Scheduler) scheduleLoop(ctx context.Context) {

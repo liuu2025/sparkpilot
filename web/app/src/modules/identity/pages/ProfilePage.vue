@@ -50,7 +50,7 @@ async function logout() {
         <span class="row"><Clock3 :size="20" />任务队列</span><ChevronRight :size="18" />
       </RouterLink>
       <button type="button" class="section-link profile-action-link" @click="supportOpen = true">
-        <span class="row"><MessageCircle :size="20" />官方交流群</span><ChevronRight :size="18" />
+        <span class="row"><MessageCircle :size="20" />帮助与反馈</span><ChevronRight :size="18" />
       </button>
       <RouterLink to="/me/cancel" class="section-link">
         <span>注销平台账号</span><ChevronRight :size="18" />

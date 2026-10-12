@@ -46,7 +46,7 @@ export const emptySummary: Summary = {
   precise_fallback: 0,
 }
 export const sourceName = (source: string) =>
-  ({ test: '测试发送', scheduled: '定时发送', dry_run: '只读检查' })[source] || source
+  ({ test: '测试发送', scheduled: '定时发送', dry_run: '管理员只读检查' })[source] || source
 export const displayRunStatus = (run: Run) =>
   run.status === 'completed_with_errors' &&
   run.failed_count === 0 &&

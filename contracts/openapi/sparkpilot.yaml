@@ -328,9 +328,9 @@ paths:
                   can_launch_app: { type: boolean, description: 当前二维码是否能生成受信的抖音App唤起链接 }
                   app_launch_url: { type: string, description: 优先使用的抖音App URL Scheme }
                   app_launch_fallback_url: { type: string, description: 部分设备使用的兼容URL Scheme }
-  /api/v1/automation/dry-runs:
+  /api/v1/admin/automation/dry-runs:
     post:
-      summary: 创建不会输入或发送消息的置顶会话只读检查
+      summary: 管理员为指定抖音号创建不会输入或发送消息的只读检查
       requestBody:
         required: true
         content:
@@ -348,6 +348,7 @@ paths:
               schema: { $ref: '#/components/schemas/AutomationRun' }
         '404': { $ref: '#/components/responses/Error' }
         '409': { $ref: '#/components/responses/Error' }
+        '403': { $ref: '#/components/responses/Error' }
   /api/v1/automation/status:
     get:
       summary: 查询真实发送器是否已启用
@@ -363,7 +364,7 @@ paths:
                   real_sending_enabled: { type: boolean }
   /api/v1/automation/usage:
     get:
-      summary: 查询指定抖音号当天的发送与手动测试用量
+      summary: 查询指定抖音号当天的发送与平台账号共享额度
       parameters:
         - in: query
           name: douyin_uid
@@ -371,7 +372,7 @@ paths:
           schema: { type: string }
       responses:
         '200':
-          description: 今日用量；只读检查不占用其中任何额度
+          description: 当前抖音号今日发送统计和平台账号共享额度
           content:
             application/json:
               schema: { $ref: '#/components/schemas/DailyAutomationUsage' }
@@ -470,24 +471,6 @@ paths:
                   schedules:
                     type: array
                     items: { $ref: '#/components/schemas/SchedulePreview' }
-  /api/v1/admin/test-usage/reset:
-    post:
-      summary: 管理员重置指定平台账号下单个抖音号的每日测试次数
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              type: object
-              required: [ platform_account, douyin_uid ]
-              properties:
-                platform_account: { type: string }
-                douyin_uid: { type: string }
-                local_date: { type: string, format: date, description: 省略时使用 Asia/Shanghai 当天 }
-      responses:
-        '204': { description: 已重置并写入管理员审计日志 }
-        '403': { $ref: '#/components/responses/Error' }
-        '404': { $ref: '#/components/responses/Error' }
   /api/v1/subscription:
     get:
       summary: 当前平台账号的套餐状态
@@ -709,6 +692,106 @@ paths:
             application/json:
               schema: { $ref: '#/components/schemas/AdminEntitlementPage' }
         '403': { $ref: '#/components/responses/Error' }
+  /api/v1/subscription/quota-ledger:
+    get:
+      summary: 查询当前平台注册周期的永久额度增减记录
+      parameters:
+        - { name: limit, in: query, schema: { type: integer, minimum: 1, maximum: 100, default: 20 } }
+        - { name: offset, in: query, schema: { type: integer, minimum: 0, default: 0 } }
+      responses:
+        '200':
+          description: 永久额度记录，不向普通用户返回平台账号
+          content: { application/json: { schema: { $ref: '#/components/schemas/QuotaLedgerPage' } } }
+  /api/v1/subscription/quota-redemptions:
+    post:
+      summary: 从纯卡密或整段说明中识别并兑换永久额度卡密
+      requestBody:
+        required: true
+        content: { application/json: { schema: { type: object, required: [ text ], properties: { text: { type: string, maxLength: 4096 } } } } }
+      responses:
+        '201': { description: 兑换成功, content: { application/json: { schema: { $ref: '#/components/schemas/QuotaRedemptionResult' } } } }
+        '200': { description: 当前账号此前已兑换 }
+        '400': { $ref: '#/components/responses/Error' }
+        '409': { $ref: '#/components/responses/Error' }
+  /api/v1/admin/subscription/grants/bulk-estimate:
+    get:
+      summary: 统计当前可参加全体直接发放的普通平台账号
+      responses:
+        '200': { description: 预计人数, content: { application/json: { schema: { type: object, required: [ recipient_count ], properties: { recipient_count: { type: integer, minimum: 0 } } } } } }
+        '403': { $ref: '#/components/responses/Error' }
+  /api/v1/admin/subscription/grants/bulk:
+    post:
+      summary: 向确认时全部正常普通平台账号直接发放时限套餐
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              allOf:
+                - { $ref: '#/components/schemas/PackageValidityInput' }
+                - type: object
+                  properties: { request_id: { type: string, maxLength: 100, description: 重试幂等标识 } }
+      responses:
+        '201': { description: 批量发放结果, content: { application/json: { schema: { $ref: '#/components/schemas/BulkGrantResult' } } } }
+        '400': { $ref: '#/components/responses/Error' }
+        '403': { $ref: '#/components/responses/Error' }
+  /api/v1/admin/subscription/quota-settings:
+    get:
+      summary: 查询每日免费额度设置历史
+      responses:
+        '200': { description: 设置历史, content: { application/json: { schema: { type: object, required: [ settings ], properties: { settings: { type: array, items: { $ref: '#/components/schemas/DailyQuotaSetting' } } } } } } }
+    put:
+      summary: 设置全部普通平台账号的每日免费额度
+      requestBody: { required: true, content: { application/json: { schema: { type: object, required: [ daily_limit ], properties: { daily_limit: { type: integer, minimum: 0, maximum: 100000 }, effective_mode: { type: string, enum: [ next_day, immediate ], default: next_day, description: 次日北京时间零点或立即生效 } } } } } }
+      responses:
+        '200': { description: 已安排的设置, content: { application/json: { schema: { $ref: '#/components/schemas/DailyQuotaSetting' } } } }
+        '400': { $ref: '#/components/responses/Error' }
+        '403': { $ref: '#/components/responses/Error' }
+  /api/v1/admin/subscription/quota-grants:
+    post:
+      summary: 管理员给指定普通平台账号增加永久额度
+      requestBody: { required: true, content: { application/json: { schema: { type: object, required: [ target_account, amount ], properties: { target_account: { type: string }, amount: { type: integer, minimum: 1, maximum: 1000000 }, note: { type: string, maxLength: 500 } } } } } }
+      responses:
+        '201': { description: 增加后的额度状态, content: { application/json: { schema: { $ref: '#/components/schemas/QuotaStatus' } } } }
+        '400': { $ref: '#/components/responses/Error' }
+        '403': { $ref: '#/components/responses/Error' }
+  /api/v1/admin/subscription/quota-ledger:
+    get:
+      summary: 管理员查询全部平台账号的永久额度增减记录
+      parameters:
+        - { name: target_account, in: query, schema: { type: string } }
+        - { name: limit, in: query, schema: { type: integer, minimum: 1, maximum: 100, default: 50 } }
+        - { name: offset, in: query, schema: { type: integer, minimum: 0, default: 0 } }
+      responses:
+        '200': { description: 管理员额度账本, content: { application/json: { schema: { $ref: '#/components/schemas/QuotaLedgerPage' } } } }
+        '403': { $ref: '#/components/responses/Error' }
+  /api/v1/admin/subscription/long-term:
+    get:
+      summary: 查询长期授权套餐记录
+      parameters:
+        - { name: query, in: query, schema: { type: string }, description: 平台账号部分匹配 }
+        - { name: state, in: query, schema: { type: string, enum: [ active, revoked, superseded ] } }
+        - { name: limit, in: query, schema: { type: integer, minimum: 1, maximum: 100, default: 50 } }
+        - { name: offset, in: query, schema: { type: integer, minimum: 0, default: 0 } }
+      responses:
+        '200': { description: 长期授权记录, content: { application/json: { schema: { $ref: '#/components/schemas/LongTermAuthorizationPage' } } } }
+        '403': { $ref: '#/components/responses/Error' }
+    post:
+      summary: 给指定普通平台账号开通长期授权套餐
+      requestBody: { required: true, content: { application/json: { schema: { type: object, required: [ target_account ], properties: { target_account: { type: string }, note: { type: string, maxLength: 500 } } } } } }
+      responses:
+        '201': { description: 已开通 }
+        '400': { $ref: '#/components/responses/Error' }
+        '403': { $ref: '#/components/responses/Error' }
+  /api/v1/admin/subscription/long-term/{account}:
+    delete:
+      summary: 撤销指定普通平台账号当前注册周期的长期授权套餐
+      parameters: [ { name: account, in: path, required: true, schema: { type: string } } ]
+      requestBody: { required: true, content: { application/json: { schema: { type: object, properties: { reason: { type: string, maxLength: 500 } } } } } }
+      responses:
+        '204': { description: 已撤销 }
+        '400': { $ref: '#/components/responses/Error' }
+        '403': { $ref: '#/components/responses/Error' }
   /api/v1/admin/subscription/codes:
     get:
       summary: 管理员分页查询长期保存的套餐卡密
@@ -808,6 +891,96 @@ paths:
         '403': { $ref: '#/components/responses/Error' }
         '404': { $ref: '#/components/responses/Error' }
         '409': { $ref: '#/components/responses/Error' }
+  /api/v1/admin/subscription/quota-codes:
+    get:
+      summary: 管理员查询永久额度卡密
+      parameters:
+        - { name: status, in: query, schema: { type: string, enum: [ unused, redeemed, revoked ] } }
+        - { name: target_account, in: query, schema: { type: string } }
+        - { name: code, in: query, schema: { type: string } }
+        - { name: limit, in: query, schema: { type: integer, minimum: 1, maximum: 100, default: 50 } }
+        - { name: offset, in: query, schema: { type: integer, minimum: 0, default: 0 } }
+      responses:
+        '200': { description: 额度卡密列表, content: { application/json: { schema: { $ref: '#/components/schemas/QuotaCodePage' } } } }
+    post:
+      summary: 管理员生成长期有效的永久额度卡密
+      requestBody: { required: true, content: { application/json: { schema: { type: object, required: [ amount, count ], properties: { amount: { type: integer, minimum: 1, maximum: 1000000 }, count: { type: integer, minimum: 1, maximum: 100 } } } } } }
+      responses:
+        '201':
+          description: 已生成本批次额度卡密
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [ codes ]
+                properties:
+                  codes: { type: array, items: { $ref: '#/components/schemas/QuotaRedemptionCode' } }
+  /api/v1/admin/subscription/quota-codes/reveal:
+    post:
+      summary: 管理员显式显示指定额度卡密
+      requestBody: { required: true, content: { application/json: { schema: { type: object, required: [ ids ], properties: { ids: { type: array, minItems: 1, maxItems: 100, items: { type: string } } } } } } }
+      responses:
+        '200': { description: 包含完整卡密 }
+  /api/v1/admin/subscription/quota-codes/{id}/copy:
+    post:
+      summary: 取得包含额度卡密与兑换步骤的单段说明
+      parameters: [ { $ref: '#/components/parameters/ID' } ]
+      responses:
+        '200': { description: 可复制给用户的说明 }
+  /api/v1/admin/subscription/quota-codes/{id}/revoke:
+    post:
+      summary: 作废尚未兑换的额度卡密
+      parameters: [ { $ref: '#/components/parameters/ID' } ]
+      responses:
+        '204': { description: 已作废 }
+  /api/v1/support/contacts:
+    get:
+      summary: 查询当前显示的官方联系方式
+      responses:
+        '200': { description: 联系方式, content: { application/json: { schema: { type: object, required: [ contacts ], properties: { contacts: { type: array, items: { $ref: '#/components/schemas/SupportContact' } } } } } } }
+  /api/v1/support/contacts/{id}/image:
+    get:
+      summary: 获取联系方式原始图片
+      parameters: [ { $ref: '#/components/parameters/ID' } ]
+      responses:
+        '200': { description: JPG或PNG原图 }
+        '404': { $ref: '#/components/responses/Error' }
+  /api/v1/admin/support/contacts:
+    get:
+      summary: 管理员查询全部联系方式
+      responses:
+        '200': { description: 包含隐藏项的联系方式列表 }
+    post:
+      summary: 新增联系方式
+      requestBody: { required: true, content: { application/json: { schema: { $ref: '#/components/schemas/SupportContactInput' } } } }
+      responses:
+        '201': { description: 已新增 }
+  /api/v1/admin/support/contacts/{id}:
+    put:
+      summary: 编辑联系方式文字、可复制字段和显隐状态
+      parameters: [ { $ref: '#/components/parameters/ID' } ]
+      requestBody: { required: true, content: { application/json: { schema: { $ref: '#/components/schemas/SupportContactInput' } } } }
+      responses:
+        '200': { description: 已更新 }
+  /api/v1/admin/support/contacts/{id}/image:
+    put:
+      summary: 上传或替换联系方式JPG/PNG原图，最大2MB
+      parameters: [ { $ref: '#/components/parameters/ID' } ]
+      requestBody: { required: true, content: { image/jpeg: { schema: { type: string, format: binary } }, image/png: { schema: { type: string, format: binary } } } }
+      responses:
+        '200': { description: 已更新 }
+    delete:
+      summary: 删除联系方式图片
+      parameters: [ { $ref: '#/components/parameters/ID' } ]
+      responses:
+        '204': { description: 已删除 }
+  /api/v1/admin/support/contacts/{id}/move:
+    post:
+      summary: 上移或下移联系方式
+      parameters: [ { $ref: '#/components/parameters/ID' } ]
+      requestBody: { required: true, content: { application/json: { schema: { type: object, required: [ direction ], properties: { direction: { type: string, enum: [ up, down ] } } } } } }
+      responses:
+        '200': { description: 已处理 }
   /api/v1/automation/runs/{id}:
     get:
       summary: 查询只读运行及目标错误截图
@@ -829,7 +1002,7 @@ paths:
         '404': { $ref: '#/components/responses/Error' }
   /api/v1/automation/runs:
     get:
-      summary: 分页查询当前平台账号的全部运行记录
+      summary: 分页查询当前平台账号下指定抖音号的运行记录
       parameters:
         - in: query
           name: limit
@@ -855,7 +1028,7 @@ paths:
           description: 搜索运行编号、抖音昵称或抖音号，百分号和下划线作为普通文字。
         - in: query
           name: douyin_uid
-          required: false
+          required: true
           schema:
             type: string
         - in: query
@@ -1586,6 +1759,20 @@ paths:
           $ref: "#/components/responses/Error"
         "404":
           $ref: "#/components/responses/Error"
+  /api/v1/admin/douyin/accounts/{uid}/credential-check:
+    post:
+      summary: 管理员检测当前绑定抖音号的登录凭证并记录操作审计
+      parameters:
+        - $ref: "#/components/parameters/UID"
+      responses:
+        "202":
+          description: 检测已开始
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/CredentialState' }
+        "403": { $ref: '#/components/responses/Error' }
+        "404": { $ref: '#/components/responses/Error' }
+        "409": { $ref: '#/components/responses/Error' }
   /api/v1/admin/douyin/accounts/{uid}/automatic-sending:
     put:
       summary: 管理员协助修改自动发送开关，保持归属并记录审计
@@ -1652,7 +1839,7 @@ components:
         lifecycle_no: { type: integer, minimum: 1 }
     AdminPlatformUser:
       type: object
-      required: [ account, role, status, lifecycle_no, created_at, douyin_account_count, subscription ]
+      required: [ account, role, status, lifecycle_no, created_at, douyin_account_count, permanent_quota_remaining, subscription ]
       properties:
         account: { type: string }
         role: { type: string, enum: [ admin, user ] }
@@ -1663,6 +1850,7 @@ components:
         disabled_reason: { type: string }
         cancelled_at: { type: string, format: date-time }
         douyin_account_count: { type: integer }
+        permanent_quota_remaining: { type: integer, minimum: 0, description: 当前注册周期内剩余的永久发送额度 }
         subscription: { $ref: '#/components/schemas/SubscriptionSummary' }
     DouyinIdentity:
       type: object
@@ -1874,8 +2062,8 @@ components:
         finished_at: { type: string, format: date-time }
         snapshot_target_count: { type: integer }
         selected_target_count: { type: integer, description: 本轮从完整快照中冻结并占用额度的目标数 }
-        skipped_daily_limit_count: { type: integer, description: 因普通账号每日30个目标额度而未选中的数量 }
-        daily_target_limit: { type: integer, description: 普通账号为30；管理员省略 }
+        skipped_daily_limit_count: { type: integer, description: 因平台账号共享免费额度和永久额度均不足而未选中的数量 }
+        daily_target_limit: { type: integer, description: 本次运行采用的平台账号每日免费额度；管理员省略 }
         daily_targets_used_before: { type: integer }
         daily_targets_used_after: { type: integer }
         limit_message: { type: string }
@@ -1978,9 +2166,13 @@ components:
         unlimited: { type: boolean }
     DailyAutomationUsage:
       type: object
-      required: [ local_date, daily_targets, scheduled_runs, test_runs ]
+      required: [ local_date, douyin_targets_used, daily_targets, scheduled_runs ]
       properties:
         local_date: { type: string, format: date }
+        douyin_targets_used:
+          type: integer
+          minimum: 0
+          description: 当前抖音号今天实际占用的发送额度；不作为抖音号独立上限
         daily_targets:
           allOf:
             - { $ref: '#/components/schemas/DailyUsageMetric' }
@@ -1989,10 +2181,6 @@ components:
           allOf:
             - { $ref: '#/components/schemas/DailyUsageMetric' }
           description: 每个抖音号每天最多两轮；修改发送时间不会增加次数
-        test_runs:
-          allOf:
-            - { $ref: '#/components/schemas/DailyUsageMetric' }
-          description: 普通账号每个抖音号每天最多两次，管理员不限；加入队列即计数
     PackageValidityInput:
       type: object
       required: [ validity_type ]
@@ -2133,13 +2321,131 @@ components:
         redeemed_at: { type: string, format: date-time }
         entitlement_id: { type: integer, format: int64 }
         revoked_at: { type: string, format: date-time }
+    QuotaStatus:
+      type: object
+      required: [ model, daily_limit, daily_used, daily_remaining, permanent_remaining ]
+      properties:
+        model: { type: string, enum: [ legacy_douyin, platform_account ] }
+        daily_limit: { type: integer, minimum: 0 }
+        daily_used: { type: integer, minimum: 0 }
+        daily_remaining: { type: integer, minimum: 0 }
+        permanent_remaining: { type: integer, minimum: 0 }
+        next_daily_limit: { type: integer, minimum: 0 }
+        next_effective_at: { type: string, format: date-time }
+    QuotaLedgerEntry:
+      type: object
+      required: [ id, change_type, delta, balance_before, balance_after, created_at ]
+      properties:
+        id: { type: integer, format: int64 }
+        change_type: { type: string, enum: [ admin_grant, code_redemption, run_reservation ] }
+        delta: { type: integer }
+        balance_before: { type: integer, minimum: 0 }
+        balance_after: { type: integer, minimum: 0 }
+        run_id: { type: string }
+        douyin_uid: { type: string, description: 仅管理员接口用于审计 }
+        platform_account: { type: string, description: 仅管理员接口返回 }
+        note: { type: string }
+        created_at: { type: string, format: date-time }
+    QuotaLedgerPage:
+      type: object
+      required: [ entries, total ]
+      properties:
+        entries: { type: array, items: { $ref: '#/components/schemas/QuotaLedgerEntry' } }
+        total: { type: integer, minimum: 0 }
+    DailyQuotaSetting:
+      type: object
+      required: [ daily_limit, effective_at, created_at ]
+      properties:
+        daily_limit: { type: integer, minimum: 0 }
+        effective_at: { type: string, format: date-time }
+        created_at: { type: string, format: date-time }
+    BulkGrantResult:
+      type: object
+      required: [ batch_id, recipient_count, success_count ]
+      properties:
+        batch_id: { type: string }
+        recipient_count: { type: integer, minimum: 0 }
+        success_count: { type: integer, minimum: 0 }
+    QuotaRedemptionCode:
+      type: object
+      required: [ id, masked_code, amount, status, created_at ]
+      properties:
+        id: { type: string }
+        masked_code: { type: string }
+        code: { type: string }
+        amount: { type: integer, minimum: 1, maximum: 1000000 }
+        status: { type: string, enum: [ unused, redeemed, revoked ] }
+        created_at: { type: string, format: date-time }
+        redeemed_account: { type: string }
+        redeemed_at: { type: string, format: date-time }
+        revoked_at: { type: string, format: date-time }
+    QuotaCodePage:
+      type: object
+      required: [ codes, total ]
+      properties:
+        codes: { type: array, items: { $ref: '#/components/schemas/QuotaRedemptionCode' } }
+        total: { type: integer, minimum: 0 }
+    QuotaRedemptionResult:
+      type: object
+      required: [ amount, balance, already_redeemed ]
+      properties:
+        amount: { type: integer, minimum: 1 }
+        balance: { type: integer, minimum: 0 }
+        already_redeemed: { type: boolean }
+    LongTermAuthorization:
+      type: object
+      required: [ id, platform_account, lifecycle_no, granted_at, state ]
+      properties:
+        id: { type: integer, format: int64 }
+        platform_account: { type: string }
+        lifecycle_no: { type: integer, minimum: 1 }
+        granted_at: { type: string, format: date-time }
+        revoked_at: { type: string, format: date-time }
+        state: { type: string, enum: [ active, revoked, superseded ] }
+        note: { type: string }
+        revocation_reason: { type: string }
+    LongTermAuthorizationPage:
+      type: object
+      required: [ authorizations, total ]
+      properties:
+        authorizations: { type: array, items: { $ref: '#/components/schemas/LongTermAuthorization' } }
+        total: { type: integer, minimum: 0 }
+    SupportContactField:
+      type: object
+      required: [ label, value, button_label ]
+      properties:
+        id: { type: integer, format: int64 }
+        label: { type: string, maxLength: 50 }
+        value: { type: string, maxLength: 500 }
+        button_label: { type: string, maxLength: 50 }
+    SupportContactInput:
+      type: object
+      required: [ kind, title, summary, description, visible, fields ]
+      properties:
+        kind: { type: string, enum: [ qq_group, wechat_group, official_account, other ] }
+        title: { type: string, maxLength: 100 }
+        summary: { type: string, maxLength: 200 }
+        description: { type: string, maxLength: 2000 }
+        visible: { type: boolean }
+        fields: { type: array, maxItems: 10, items: { $ref: '#/components/schemas/SupportContactField' } }
+    SupportContact:
+      allOf:
+        - { $ref: '#/components/schemas/SupportContactInput' }
+        - type: object
+          required: [ id, has_image, image_version ]
+          properties:
+            id: { type: integer, format: int64 }
+            has_image: { type: boolean }
+            image_version: { type: integer, format: int64 }
     SubscriptionStatus:
       type: object
-      required: [ unlimited, active, entitlements ]
+      required: [ unlimited, active, long_term_authorized, quota, entitlements ]
       properties:
         unlimited: { type: boolean, description: 仅管理员为true }
         active: { type: boolean }
-        daily_target_limit: { type: integer, const: 30, description: 管理员省略 }
+        daily_target_limit: { type: integer, minimum: 0, description: 当前每日免费额度；管理员省略 }
+        long_term_authorized: { type: boolean }
+        quota: { $ref: '#/components/schemas/QuotaStatus' }
         active_until: { type: string, format: date-time }
         entitlements:
           type: array

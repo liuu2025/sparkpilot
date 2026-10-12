@@ -43,7 +43,7 @@ func allowedValue(value string, values ...string) bool {
 func (h Handler) reportList(admin bool) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		f, err := reportFilter(r)
-		if err != nil {
+		if err != nil || (!admin && (f.DouyinUID == "" || f.Source == "dry_run")) {
 			write(w, 400, map[string]string{"error": "筛选条件或分页参数无效"})
 			return
 		}
@@ -62,7 +62,7 @@ func (h Handler) reportList(admin bool) http.HandlerFunc {
 func (h Handler) reportSummary(admin bool) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		f, err := reportFilter(r)
-		if err != nil {
+		if err != nil || (!admin && (f.DouyinUID == "" || f.Source == "dry_run")) {
 			write(w, 400, map[string]string{"error": "筛选条件无效"})
 			return
 		}

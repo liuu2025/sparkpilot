@@ -16,7 +16,9 @@ import TimeWheelPicker from '../components/TimeWheelPicker.vue'
 import { dateTime, errorText } from '@/shared/lib/format'
 import { useIdleAttention } from '@/shared/composables/useIdleAttention'
 import { invalidateResourceCache } from '@/shared/lib/resourceCache'
-import { metricText, remainingText } from '../domain/usage'
+import { useResource } from '@/shared/composables/useResource'
+import { subscriptionApi } from '@/modules/subscription/adapters/api'
+import { adminApi } from '@/modules/admin/adapters/api'
 import {
   credentialBlocksAutomation,
   credentialPauseMessage,
@@ -45,7 +47,6 @@ const {
   usage,
 } = useSettings(uid, admin)
 const working = ref(false)
-const manualMode = ref<'test' | 'dry'>('test')
 type MobileSection = 'usage' | 'message' | 'times' | 'automatic' | 'test' | 'credential'
 const activeMobileSection = ref<MobileSection | null>('message')
 const messageSaveAttention = useIdleAttention(
@@ -61,20 +62,13 @@ const pauseMessage = computed(() => credentialPauseMessage(account.value?.creden
 const automaticNeedsAttention = computed(
   () => enabled.value && !!account.value && !account.value.automatic_sending_enabled,
 )
-const testBlockedByQuota = computed(
-  () =>
-    (!usage.value?.test_runs.unlimited && (usage.value?.test_runs.remaining ?? 0) <= 0) ||
-    (!usage.value?.daily_targets.unlimited && (usage.value?.daily_targets.remaining ?? 0) <= 0),
+const { data: subscription } = useResource(
+  () => (admin ? Promise.resolve(null) : subscriptionApi.status()),
+  null,
+  30_000,
+  undefined,
+  { key: `settings:subscription:${admin ? 'admin' : 'user'}`, staleTime: 30_000 },
 )
-const testButtonText = computed(() => {
-  if (!usage.value?.test_runs.unlimited && (usage.value?.test_runs.remaining ?? 0) <= 0) {
-    return '今日测试机会已用完'
-  }
-  if (!usage.value?.daily_targets.unlimited && (usage.value?.daily_targets.remaining ?? 0) <= 0) {
-    return '今日发送对象额度已用完'
-  }
-  return '测试发送'
-})
 const messageSummary = computed(() => {
   const body = message.value.trim().replace(/\s+/g, ' ')
   if (!body) return '尚未填写'
@@ -91,7 +85,7 @@ const timesSummary = computed(() =>
 )
 const usageSummary = computed(() =>
   usage.value
-    ? `对象 ${metricText(usage.value.daily_targets)} · 定时 ${metricText(usage.value.scheduled_runs)}`
+    ? `本抖音号今日已发送 ${usage.value.douyin_targets_used ?? usage.value.daily_targets.used} 条 · 账号免费剩余 ${subscription.value?.quota?.daily_remaining ?? usage.value.daily_targets.remaining ?? 0} 条`
     : '',
 )
 const credentialSummary = computed(() => {
@@ -118,7 +112,7 @@ async function test() {
   }
   try {
     await ElMessageBox.confirm(
-      '这会立即加入发送队列，向当前置顶会话真实发送已保存的消息。提交后会消耗 1 次今日测试发送机会，并按本轮实际选中的对象占用今日发送对象额度；发送失败也不会返还额度。',
+      '这会立即加入发送队列，向当前置顶会话真实发送已保存的消息，并按本轮实际选中的对象占用平台账号共享发送额度；发送失败也不会返还额度。',
       '确认测试发送',
       { confirmButtonText: '确认发送', cancelButtonText: '取消' },
     )
@@ -132,30 +126,20 @@ async function test() {
     working.value = false
   }
 }
-async function dry() {
+async function check() {
   try {
     await ElMessageBox.confirm(
-      '本次操作只读取并检查当前置顶会话，不会输入或发送任何消息，也不会占用测试次数和今日发送对象额度。检查过程会启动自动化浏览器。',
-      '确认只读检查',
-      { confirmButtonText: '开始检查', cancelButtonText: '取消' },
+      `确认检测抖音号 ${account.value?.identity.nickname || account.value?.identity.douyin_id || ''} 的登录凭证？`,
+      '确认检测登录凭证',
+      { confirmButtonText: '开始检测', cancelButtonText: '取消' },
     )
     working.value = true
-    const run = await settingsApi.dry(uid)
-    await router.push('/runs/' + run.id)
-  } catch (e) {
-    if (e !== 'cancel' && e !== 'close') actionError.value = errorText(e)
-  } finally {
-    working.value = false
-  }
-}
-async function check() {
-  working.value = true
-  try {
-    await accountApi.check(uid)
+    if (admin) await adminApi.checkCredential(uid)
+    else await accountApi.check(uid)
     ElMessage.success('检测已开始，可返回账号列表查看结果')
     if (account.value) account.value.credential.status = 'checking'
   } catch (e) {
-    actionError.value = errorText(e)
+    if (e !== 'cancel' && e !== 'close') actionError.value = errorText(e)
   } finally {
     working.value = false
   }
@@ -204,12 +188,12 @@ async function unbind() {
       @click="toggleMobileSection('usage')"
     >
       <span
-        ><strong>今日用量</strong><small>{{ usageSummary }}</small></span
+        ><strong>今日发送与额度</strong><small>{{ usageSummary }}</small></span
       >
       <ChevronDown :size="19" />
     </button>
     <div id="settings-usage" class="mobile-accordion-content">
-      <DailyUsageCard :usage="usage" />
+      <DailyUsageCard :usage="usage" :quota="subscription?.quota || null" />
     </div>
   </div>
   <p v-if="actionError" class="notice error settings-action-error" role="alert">
@@ -411,68 +395,26 @@ async function unbind() {
           aria-controls="settings-test"
           @click="toggleMobileSection('test')"
         >
-          <span><strong>测试操作</strong><small>测试发送与只读检查</small></span>
+          <span><strong>测试发送</strong><small>使用账号共享发送额度</small></span>
           <ChevronDown :size="19" />
         </button>
         <div id="settings-test" class="mobile-accordion-content">
           <section class="panel stack">
             <div>
-              <h2>测试操作</h2>
-              <p class="small muted">请选择真实发送测试或不发送消息的只读检查。</p>
+              <h2>测试发送</h2>
+              <p class="small muted">立即加入队列，使用当前已保存的消息进行一次真实发送测试。</p>
             </div>
-            <div class="manual-mode-switch" role="radiogroup" aria-label="测试操作模式">
-              <button
-                type="button"
-                role="radio"
-                :aria-checked="manualMode === 'test'"
-                :class="{ active: manualMode === 'test' }"
-                @click="manualMode = 'test'"
-              >
-                测试发送
-              </button>
-              <button
-                type="button"
-                role="radio"
-                :aria-checked="manualMode === 'dry'"
-                :class="{ active: manualMode === 'dry' }"
-                @click="manualMode = 'dry'"
-              >
-                只读检查
-              </button>
+            <div class="manual-mode-copy">
+              <strong>会真实发送消息</strong>
+              <p>不再限制每日测试次数，发送对象统一使用平台账号共享额度。</p>
+              <p>额度按实际选中的对象占用；发送失败不返还已经占用的额度。</p>
             </div>
-            <Transition name="content-swap" mode="out-in">
-              <div v-if="manualMode === 'test'" key="test" class="manual-mode-copy">
-                <strong>会真实发送消息</strong>
-                <p>
-                  今日测试发送 {{ metricText(usage?.test_runs) }}，{{
-                    remainingText(usage?.test_runs)
-                  }}； 今日发送对象 {{ metricText(usage?.daily_targets) }}。
-                </p>
-                <p>加入队列即消耗一次测试机会；按本轮选中对象占用发送额度，发送失败不返还。</p>
-              </div>
-              <div v-else key="dry" class="manual-mode-copy safe">
-                <strong>不会发送消息</strong>
-                <p>只读取并检查当前置顶会话，不占用测试次数和今日发送对象额度。</p>
-              </div>
-            </Transition>
             <button
               class="btn secondary full"
-              :disabled="
-                working ||
-                credentialBlocked ||
-                (manualMode === 'test' && (!enabled || testBlockedByQuota))
-              "
-              @click="manualMode === 'test' ? test() : dry()"
+              :disabled="working || credentialBlocked || !enabled"
+              @click="test"
             >
-              {{
-                working
-                  ? '正在处理…'
-                  : manualMode === 'test'
-                    ? testBlockedByQuota
-                      ? testButtonText
-                      : '测试发送'
-                    : '开始只读检查'
-              }}
+              {{ working ? '正在处理…' : '测试发送' }}
             </button>
           </section>
         </div>
@@ -514,7 +456,6 @@ async function unbind() {
               ]"
             />
             <button
-              v-if="!admin"
               class="btn secondary full"
               :disabled="working || credentialBlocked"
               @click="check"

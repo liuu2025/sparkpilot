@@ -1,19 +1,12 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, watch } from 'vue'
 import { useRoute } from 'vue-router'
-import {
-  AudioLines,
-  UsersRound,
-  ListChecks,
-  UserRound,
-  ShieldCheck,
-  Clock3,
-  ArrowUpRight,
-} from 'lucide-vue-next'
+import { AudioLines, UsersRound, UserRound, ShieldCheck, ArrowUpRight } from 'lucide-vue-next'
 import { useSession } from '@/modules/identity/application/session'
 import { useClaimableOffers } from '@/modules/subscription/application/claimableOffers'
 import { useTableViewport } from '@/shared/composables/useTableViewport'
 import { useMobileKeyboard } from '@/shared/composables/useMobileKeyboard'
+import AdminCategoryNav from '@/modules/admin/components/AdminCategoryNav.vue'
 useTableViewport()
 useMobileKeyboard()
 const session = useSession(),
@@ -21,13 +14,10 @@ const session = useSession(),
   claimableOffers = useClaimableOffers()
 const links = [
   { to: '/accounts', name: '抖音号', icon: UsersRound },
-  { to: '/runs', name: '运行记录', icon: ListChecks },
   { to: '/me', name: '我的', icon: UserRound },
 ]
 const adminLink = { to: '/admin', name: '管理中心', icon: ShieldCheck }
-const bottomLinks = computed(() =>
-  session.isAdmin ? [links[0], links[1], adminLink, links[2]] : links,
-)
+const bottomLinks = computed(() => (session.isAdmin ? [links[0], adminLink, links[1]] : links))
 const active = (path: string) =>
   path === '/admin'
     ? route.path.startsWith('/admin')
@@ -35,6 +25,11 @@ const active = (path: string) =>
       ? ['/me', '/subscription'].some((p) => route.path.startsWith(p))
       : route.path.startsWith(path)
 const admin = computed(() => route.path.startsWith('/admin'))
+const breadcrumbTitle = computed(() =>
+  route.path === '/admin/runs' && route.query.scope === 'account'
+    ? '账号运行记录'
+    : route.meta.title,
+)
 const refreshClaimableOffers = () => void claimableOffers.refresh()
 watch(() => route.path, refreshClaimableOffers, { immediate: true })
 onMounted(() => window.addEventListener('focus', refreshClaimableOffers))
@@ -56,9 +51,6 @@ onBeforeUnmount(() => window.removeEventListener('focus', refreshClaimableOffers
           :class="{ selected: active(link.to) && !admin }"
         >
           <component :is="link.icon" :size="20" />{{ link.name }}
-</RouterLink
-        ><RouterLink to="/queue" :class="{ selected: route.path === '/queue' }">
-          <Clock3 :size="20" />任务队列
         </RouterLink>
       </nav>
       <template v-if="session.isAdmin">
@@ -83,13 +75,14 @@ onBeforeUnmount(() => window.removeEventListener('focus', refreshClaimableOffers
           <AudioLines :size="23" />Sparkpilot
 </RouterLink
         ><span class="desktop-only"
-          >工作空间 <span class="breadcrumb">/ {{ route.meta.title }}</span></span
+          >工作空间 <span class="breadcrumb">/ {{ breadcrumbTitle }}</span></span
         ><span class="topbar-note">{{ session.isAdmin ? '管理员' : '抖音助手' }}</span>
       </header>
       <main id="main-content">
         <RouterView v-slot="{ Component }">
           <Transition name="route-fade">
             <div :key="route.path" class="route-view">
+              <AdminCategoryNav v-if="route.meta.adminSection" />
               <component :is="Component" />
             </div>
           </Transition>
@@ -102,7 +95,9 @@ onBeforeUnmount(() => window.removeEventListener('focus', refreshClaimableOffers
         :key="link.to"
         :to="link.to"
         :class="{ selected: active(link.to) }"
-        :aria-label="link.to === '/me' && claimableOffers.hasClaimable ? '我的，有可领取套餐' : link.name"
+        :aria-label="
+          link.to === '/me' && claimableOffers.hasClaimable ? '我的，有可领取套餐' : link.name
+        "
       >
         <component :is="link.icon" :size="22" /><span>{{ link.name }}</span>
         <span

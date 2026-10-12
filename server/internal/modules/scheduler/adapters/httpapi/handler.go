@@ -24,7 +24,6 @@ func (h Handler) Register(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/v1/automation/jobs", h.guard(h.listJobs))
 	mux.HandleFunc("GET /api/v1/automation/jobs/{id}", h.guard(h.getJob))
 	mux.HandleFunc("GET /api/v1/automation/schedule-preview", h.guard(h.schedulePreview))
-	mux.HandleFunc("POST /api/v1/admin/test-usage/reset", h.guard(h.resetTestUsage))
 	mux.HandleFunc("GET /api/v1/admin/automation/jobs", h.adminGuard(h.listAllJobs))
 	mux.HandleFunc("GET /api/v1/admin/automation/jobs/{id}", h.adminGuard(h.getAllJob))
 }
@@ -131,7 +130,7 @@ func (h Handler) startTestRun(w http.ResponseWriter, r *http.Request) {
 	job, err := h.Scheduler.EnqueueTest(owner, input.DouyinUID)
 	if err != nil {
 		switch {
-		case errors.Is(err, application.ErrSendingDisabled), errors.Is(err, application.ErrDailyTestLimit), errors.Is(err, application.ErrMessageEmpty), errors.Is(err, application.ErrSubscriptionEnded),
+		case errors.Is(err, application.ErrSendingDisabled), errors.Is(err, application.ErrMessageEmpty), errors.Is(err, application.ErrSubscriptionEnded),
 			errors.Is(err, application.ErrCredentialInvalid), errors.Is(err, application.ErrCredentialMismatch), errors.Is(err, application.ErrCredentialChecking):
 			write(w, http.StatusConflict, map[string]string{"error": err.Error()})
 		case errors.Is(err, application.ErrAccountNotFound):
@@ -157,33 +156,6 @@ func (h Handler) getJob(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	write(w, http.StatusOK, job)
-}
-
-func (h Handler) resetTestUsage(w http.ResponseWriter, r *http.Request) {
-	var input struct {
-		PlatformAccount string `json:"platform_account"`
-		DouyinUID       string `json:"douyin_uid"`
-		LocalDate       string `json:"local_date"`
-	}
-	decoder := json.NewDecoder(http.MaxBytesReader(w, r.Body, 2048))
-	decoder.DisallowUnknownFields()
-	if decoder.Decode(&input) != nil || input.PlatformAccount == "" || input.DouyinUID == "" {
-		write(w, http.StatusBadRequest, map[string]string{"error": "invalid request"})
-		return
-	}
-	owner, _ := h.Owner(r)
-	if err := h.Scheduler.ResetDailyTestUsage(owner, input.PlatformAccount, input.DouyinUID, input.LocalDate); err != nil {
-		switch {
-		case errors.Is(err, application.ErrInvalidDate):
-			write(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
-		case errors.Is(err, application.ErrAccountNotFound):
-			write(w, http.StatusNotFound, map[string]string{"error": "目标平台账号或抖音号不存在"})
-		default:
-			write(w, http.StatusForbidden, map[string]string{"error": err.Error()})
-		}
-		return
-	}
-	w.WriteHeader(http.StatusNoContent)
 }
 
 func (h Handler) guard(next http.HandlerFunc) http.HandlerFunc {

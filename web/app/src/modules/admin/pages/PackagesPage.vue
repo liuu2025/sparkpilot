@@ -25,11 +25,15 @@ const section = ref<Section>(
   requestedSection === 'offers' || requestedSection === 'records' ? requestedSection : 'create',
 )
 const mode = ref<'grant' | 'offer'>('grant')
+const grantScope = ref<'account' | 'all'>('account')
+const bulkEstimate = ref<number | null>(null)
+const createRequestID = () =>
+  globalThis.crypto?.randomUUID?.() ||
+  `bulk-${Date.now()}-${Math.random().toString(36).slice(2)}-${Math.random().toString(36).slice(2)}`
+const bulkRequestID = ref(createRequestID())
 const busy = ref(false)
 const error = ref('')
 const selectedAccount = String(route.query.target_account || '')
-const selectedDouyinID = String(route.query.douyin_id || '')
-const selectedNickname = String(route.query.nickname || '')
 const lockedTarget = computed(() => !!selectedAccount && mode.value === 'grant')
 const form = reactive({
   target_account: selectedAccount,
@@ -41,6 +45,10 @@ const form = reactive({
   claim_end_at: '',
 })
 const local = (value: string) => new Date(value + ':00+08:00').toISOString()
+async function selectGrantScope(scope: 'account'|'all') {
+  grantScope.value = scope
+  if (scope === 'all' && bulkEstimate.value === null) bulkEstimate.value = (await adminApi.bulkGrantEstimate()).recipient_count
+}
 
 const offerFilters = reactive({ query: '', status: '', target_account: '' })
 const offerPage = ref(1)
@@ -84,6 +92,7 @@ async function submit() {
     if (mode.value === 'offer' && (!form.claim_start_at || !form.claim_end_at))
       throw new Error('请选择领取开始时间和截止时间')
     const input: PackageInput = {
+      ...(mode.value==='grant'&&grantScope.value==='all'?{request_id:bulkRequestID.value}:{}),
       target_account: form.target_account.trim(),
       validity_type: form.validity_type,
       ...(form.validity_type === 'duration'
@@ -95,18 +104,21 @@ async function submit() {
       input.claim_start_at = local(form.claim_start_at)
       input.claim_end_at = local(form.claim_end_at)
     }
+    if (mode.value === 'grant' && grantScope.value === 'account' && !form.target_account.trim()) throw new Error('请输入目标平台账号')
     await ElMessageBox.confirm(
       mode.value === 'grant'
-        ? `确认给平台账号 ${form.target_account}${selectedDouyinID ? `（${selectedNickname || '抖音号'} ${selectedDouyinID}）` : ''}发放套餐？`
+        ? grantScope.value === 'all' ? `确认给当前 ${bulkEstimate.value ?? 0} 个正常普通平台账号直接发放套餐？新注册用户不会获得本次套餐。` : `确认给平台账号 ${form.target_account} 发放套餐？`
         : '确认创建此套餐领取活动？',
       '确认套餐配置',
       { confirmButtonText: '确认', cancelButtonText: '取消' },
     )
     busy.value = true
     if (mode.value === 'grant') {
-      await adminApi.grant(input)
+      let grantedCount: number | null = null
+      if (grantScope.value === 'all') { const result=await adminApi.bulkGrant(input); grantedCount=result.success_count; bulkRequestID.value=createRequestID() }
+      else await adminApi.grant(input)
       invalidateResourceCache('admin:package-records:')
-      ElMessage.success('套餐已发放')
+      ElMessage.success(grantScope.value === 'all' ? `套餐已发放给 ${grantedCount ?? 0} 个账号` : '套餐已发放')
       await showSection('records')
     } else {
       await adminApi.offer(input)
@@ -214,11 +226,11 @@ onMounted(() => {
 
 <template>
   <div class="content-page stack">
-    <PageHeader title="套餐发放" back="/admin" description="发放套餐、管理领取活动并查看用户套餐。" />
+    <PageHeader title="套餐管理" back="/admin" description="发放套餐、管理领取活动并查询已发套餐。" />
     <div class="pills package-tabs" role="tablist" aria-label="套餐管理内容">
       <button :class="{ active: section === 'create' }" @click="showSection('create')">发放套餐</button>
       <button :class="{ active: section === 'offers' }" @click="showSection('offers')">活动管理</button>
-      <button :class="{ active: section === 'records' }" @click="showSection('records')">用户套餐</button>
+      <button :class="{ active: section === 'records' }" @click="showSection('records')">套餐查询</button>
     </div>
 
     <template v-if="section === 'create'">
@@ -236,9 +248,10 @@ onMounted(() => {
             </button>
           </div>
         </fieldset>
-        <p v-if="lockedTarget" class="notice">当前抖音号：{{ selectedNickname || '未显示昵称' }}（{{ selectedDouyinID }}），归属平台账号 {{ selectedAccount }}</p>
+        <p v-if="lockedTarget" class="notice">目标平台账号：{{ selectedAccount }}</p>
+        <fieldset v-if="mode === 'grant'" class="delivery-methods"><legend>发放范围</legend><div class="delivery-options"><button type="button" :class="{active:grantScope==='account'}" @click="selectGrantScope('account')"><span class="selection-dot" /><span><strong>指定平台账号</strong><small>只发给一个账号</small></span></button><button type="button" :class="{active:grantScope==='all'}" @click="selectGrantScope('all')"><span class="selection-dot" /><span><strong>全部现有普通用户</strong><small>{{ bulkEstimate===null?'点击后统计人数':`当前预计 ${bulkEstimate} 人` }}</small></span></button></div><p v-if="grantScope==='all'" class="notice">按确认时的正常普通账号生成快照；管理员、已禁用、已注销和以后注册的账号不包含在内。</p></fieldset>
         <label v-if="mode === 'offer'" class="field">活动名称<input v-model="form.name" required maxlength="100" placeholder="例如 月度体验活动"></label>
-        <label class="field">目标平台账号<input v-model="form.target_account" inputmode="numeric" :readonly="lockedTarget" :required="mode === 'grant'" :placeholder="mode === 'offer' ? '留空表示所有账号都可领取' : '请输入平台账号'"></label>
+        <label v-if="mode==='offer'||grantScope==='account'" class="field">目标平台账号<input v-model="form.target_account" inputmode="numeric" :readonly="lockedTarget" :required="mode === 'grant'" :placeholder="mode === 'offer' ? '留空表示所有账号都可领取' : '请输入平台账号'"></label>
         <label class="field">有效期类型<select v-model="form.validity_type"><option value="duration">天数型 · 可以叠加</option><option value="fixed_date">固定结束日期</option></select></label>
         <label v-if="form.validity_type === 'duration'" class="field">时长<select v-model="form.duration_days"><option :value="7">周卡 · 7天</option><option :value="30">月卡 · 30天</option><option :value="90">季卡 · 90天</option></select></label>
         <DateTimeField v-else v-model="form.fixed_expires_at" label="统一到期时间（北京时间）" required />
@@ -276,7 +289,7 @@ onMounted(() => {
 
     <section v-else class="panel records-panel">
       <div class="records-top">
-        <div class="section-head"><div><h2>用户套餐</h2><p class="muted small">查看已经发放到用户账号的套餐。</p></div></div>
+        <div class="section-head"><div><h2>套餐查询</h2><p class="muted small">查询已经发放到用户账号的套餐。</p></div></div>
         <form class="filter-panel" @submit.prevent="searchRecords">
           <label class="field">平台账号<input v-model="recordFilters.query" inputmode="numeric" placeholder="部分内容即可"></label>
           <label class="field">发放方式<select v-model="recordFilters.source"><option value="">全部方式</option><option value="admin_grant">直接发放</option><option value="offer_claim">活动领取</option><option value="redemption_code">卡密兑换</option></select></label>

@@ -122,44 +122,175 @@ func TestWithdrawOfferPreservesClaimsAndBlocksNewClaims(t *testing.T) {
 func TestDailyTargetQuotaIsPerDouyinAndAdminUnlimited(t *testing.T) {
 	repository := testRepository(t)
 	now := time.Date(2026, 9, 28, 10, 0, 0, 0, time.UTC)
-	first, err := repository.ReserveDailyTargets("user", "a", 22, now)
+	for _, item := range []struct{ id, uid string }{{"test-run-1", "a"}, {"test-run-2", "a"}, {"test-run-3", "a"}, {"test-run-4", "b"}, {"test-run-5", "a"}} {
+		insertQuotaTestRun(t, repository, item.id, "user", item.uid, now)
+	}
+	first, err := repository.ReserveDailyTargets("user", "a", "test-run-1", 22, now)
 	if err != nil || first.Selected != 22 || first.UsedAfter != 22 {
 		t.Fatalf("first=%+v err=%v", first, err)
 	}
-	second, err := repository.ReserveDailyTargets("user", "a", 15, now)
+	retry, err := repository.ReserveDailyTargets("user", "a", "test-run-1", 30, now)
+	if err != nil || retry.Selected != 22 || retry.UsedAfter != 22 {
+		t.Fatalf("legacy reservation was not idempotent: retry=%+v err=%v", retry, err)
+	}
+	second, err := repository.ReserveDailyTargets("user", "a", "test-run-2", 15, now)
 	if err != nil || second.Selected != 8 || second.UsedBefore != 22 || second.UsedAfter != 30 {
 		t.Fatalf("second=%+v err=%v", second, err)
 	}
-	third, err := repository.ReserveDailyTargets("user", "a", 5, now)
+	third, err := repository.ReserveDailyTargets("user", "a", "test-run-3", 5, now)
 	if err != nil || third.Selected != 0 {
 		t.Fatalf("third=%+v err=%v", third, err)
 	}
-	other, err := repository.ReserveDailyTargets("user", "b", 30, now)
+	other, err := repository.ReserveDailyTargets("user", "b", "test-run-4", 30, now)
 	if err != nil || other.Selected != 30 {
 		t.Fatalf("other account=%+v err=%v", other, err)
 	}
-	tomorrow, err := repository.ReserveDailyTargets("user", "a", 30, now.Add(24*time.Hour))
+	tomorrow, err := repository.ReserveDailyTargets("user", "a", "test-run-5", 30, now.Add(24*time.Hour))
 	if err != nil || tomorrow.Selected != 30 {
 		t.Fatalf("tomorrow=%+v err=%v", tomorrow, err)
 	}
-	admin, err := repository.ReserveDailyTargets("admin", "root", 100, now)
+	admin, err := repository.ReserveDailyTargets("admin", "root", "test-run-6", 100, now)
 	if err != nil || !admin.Unlimited || admin.Selected != 100 {
 		t.Fatalf("admin=%+v err=%v", admin, err)
 	}
 	used, limit, unlimited, err := repository.DailyTargetUsage("user", "a", now)
-	if err != nil || used != 30 || limit != domain.DailyTargetLimit || unlimited {
+	if err != nil || used != 30 || limit != domain.LegacyDailyTargetLimit || unlimited {
 		t.Fatalf("ordinary usage used=%d limit=%d unlimited=%v err=%v", used, limit, unlimited, err)
 	}
 	used, limit, unlimited, err = repository.DailyTargetUsage("admin", "root", now)
-	if err != nil || used != 0 || limit != domain.DailyTargetLimit || !unlimited {
+	if err != nil || used != 0 || limit != domain.LegacyDailyTargetLimit || !unlimited {
 		t.Fatalf("admin usage used=%d limit=%d unlimited=%v err=%v", used, limit, unlimited, err)
+	}
+}
+
+func TestAccountWideQuotaUsesPermanentBalanceAndRunReservationIsIdempotent(t *testing.T) {
+	repository := testRepository(t)
+	now := time.Date(2026, 10, 12, 10, 0, 0, 0, time.UTC)
+	if _, err := repository.DB.Exec(`DELETE FROM daily_quota_settings`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := repository.DB.Exec(`INSERT INTO daily_quota_settings(daily_limit,effective_at,created_at) VALUES(10,?,?)`, now.Add(-time.Hour).UnixMilli(), now.Add(-time.Hour).UnixMilli()); err != nil {
+		t.Fatal(err)
+	}
+	for _, item := range []struct{ id, uid string }{{"modern-1", "a"}, {"modern-2", "b"}, {"modern-3", "b"}} {
+		if _, err := repository.DB.Exec(`INSERT INTO automation_runs(id,owner_user_id,douyin_uid,mode,source,status,payload_json,created_at) VALUES(?,'user',?,'send','test','created','{}',?)`, item.id, item.uid, now.UnixMilli()); err != nil {
+			t.Fatal(err)
+		}
+	}
+	first, err := repository.ReserveDailyTargets("user", "a", "modern-1", 7, now)
+	if err != nil || first.Selected != 7 || first.FreeUsed != 7 {
+		t.Fatalf("first=%+v err=%v", first, err)
+	}
+	second, err := repository.ReserveDailyTargets("user", "b", "modern-2", 6, now)
+	if err != nil || second.Selected != 3 || second.UsedBefore != 7 || second.UsedAfter != 10 {
+		t.Fatalf("shared=%+v err=%v", second, err)
+	}
+	status, err := repository.GrantPermanentQuota("admin", domain.QuotaGrant{TargetAccount: "100001", Amount: 5, Note: "test"}, now)
+	if err != nil || status.PermanentRemaining != 5 {
+		t.Fatalf("grant=%+v err=%v", status, err)
+	}
+	third, err := repository.ReserveDailyTargets("user", "b", "modern-3", 6, now)
+	if err != nil || third.Selected != 5 || third.PermanentUsed != 5 || third.FreeUsed != 0 {
+		t.Fatalf("permanent=%+v err=%v", third, err)
+	}
+	retry, err := repository.ReserveDailyTargets("user", "b", "modern-3", 99, now)
+	if err != nil || retry.Selected != 5 || retry.PermanentUsed != 5 {
+		t.Fatalf("retry=%+v err=%v", retry, err)
+	}
+	status, err = repository.quotaStatus("user", now)
+	if err != nil || status.DailyUsed != 10 || status.PermanentRemaining != 0 {
+		t.Fatalf("status=%+v err=%v", status, err)
+	}
+}
+
+func TestDailyQuotaChangeSupportsNextDayAndImmediateModes(t *testing.T) {
+	now := time.Date(2026, 10, 12, 10, 30, 0, 0, time.UTC)
+
+	production := testRepository(t)
+	setting, err := production.ScheduleDailyQuota("admin", 12, "next_day", now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !setting.EffectiveAt.Equal(nextShanghaiMidnight(now)) {
+		t.Fatalf("production effective_at=%s", setting.EffectiveAt)
+	}
+
+	local := testRepository(t)
+	setting, err = local.ScheduleDailyQuota("admin", 7, "immediate", now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !setting.EffectiveAt.Equal(now.UTC()) {
+		t.Fatalf("local effective_at=%s", setting.EffectiveAt)
+	}
+	status, err := local.quotaStatus("user", now.Add(time.Millisecond))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if status.DailyLimit != 7 {
+		t.Fatalf("local daily limit=%d", status.DailyLimit)
+	}
+}
+
+func TestLongTermAuthorizationActivatesWithoutChangingTimedPackages(t *testing.T) {
+	repository := testRepository(t)
+	now := time.Date(2026, 10, 12, 10, 0, 0, 0, time.UTC)
+	active, err := repository.HasActive("user", now)
+	if err != nil || active {
+		t.Fatalf("initial active=%v err=%v", active, err)
+	}
+	if _, err = repository.GrantLongTerm("admin", "100001", "manual", now); err != nil {
+		t.Fatal(err)
+	}
+	page, err := repository.ListLongTerm("admin", domain.LongTermAuthorizationFilter{State: "active", Limit: 20})
+	if err != nil || page.Total != 1 || len(page.Authorizations) != 1 || page.Authorizations[0].PlatformAccount != "100001" || page.Authorizations[0].State != "active" {
+		t.Fatalf("active authorizations=%+v err=%v", page, err)
+	}
+	active, err = repository.HasActive("user", now)
+	if err != nil || !active {
+		t.Fatalf("authorized active=%v err=%v", active, err)
+	}
+	if err = repository.RevokeLongTerm("admin", "100001", "done", now.Add(time.Minute)); err != nil {
+		t.Fatal(err)
+	}
+	active, err = repository.HasActive("user", now.Add(2*time.Minute))
+	if err != nil || active {
+		t.Fatalf("revoked active=%v err=%v", active, err)
+	}
+	page, err = repository.ListLongTerm("admin", domain.LongTermAuthorizationFilter{Query: "0001", State: "revoked", Limit: 20})
+	if err != nil || page.Total != 1 || len(page.Authorizations) != 1 || page.Authorizations[0].State != "revoked" || page.Authorizations[0].RevokedAt == nil {
+		t.Fatalf("revoked authorizations=%+v err=%v", page, err)
+	}
+}
+
+func TestPermanentQuotaCodeRedeemsOnceAndAddsLedgerBalance(t *testing.T) {
+	repository := testRepository(t)
+	repository.CodeKey = make([]byte, 32)
+	now := time.Date(2026, 10, 12, 10, 0, 0, 0, time.UTC)
+	code := "SPQ-ABCD-EFGH-JKMP-2345"
+	created, err := repository.GenerateQuotaCodes("admin", 25, 1, []string{code}, now)
+	if err != nil || len(created) != 1 {
+		t.Fatalf("created=%+v err=%v", created, err)
+	}
+	result, err := repository.RedeemQuotaCode("user", code, now.Add(time.Minute))
+	if err != nil || result.Amount != 25 || result.Balance != 25 || result.AlreadyRedeemed {
+		t.Fatalf("redeem=%+v err=%v", result, err)
+	}
+	again, err := repository.RedeemQuotaCode("user", code, now.Add(2*time.Minute))
+	if err != nil || !again.AlreadyRedeemed || again.Balance != 25 {
+		t.Fatalf("again=%+v err=%v", again, err)
+	}
+	page, err := repository.ListQuotaLedger("user", 20, 0)
+	if err != nil || page.Total != 1 || page.Entries[0].ChangeType != "code_redemption" {
+		t.Fatalf("ledger=%+v err=%v", page, err)
 	}
 }
 
 func TestDailyTargetQuotaFollowsDouyinOwnershipTransfer(t *testing.T) {
 	repository := testRepository(t)
 	now := time.Date(2026, 9, 28, 10, 0, 0, 0, time.UTC)
-	first, err := repository.ReserveDailyTargets("user", "a", 22, now)
+	insertQuotaTestRun(t, repository, "test-run-7", "user", "a", now)
+	first, err := repository.ReserveDailyTargets("user", "a", "test-run-7", 22, now)
 	if err != nil || first.Selected != 22 {
 		t.Fatalf("first=%+v err=%v", first, err)
 	}
@@ -170,7 +301,8 @@ func TestDailyTargetQuotaFollowsDouyinOwnershipTransfer(t *testing.T) {
 	if _, err = repository.DB.Exec("UPDATE douyin_accounts SET owner_user_id='new-user',management_order=1 WHERE uid='a'"); err != nil {
 		t.Fatal(err)
 	}
-	second, err := repository.ReserveDailyTargets("new-user", "a", 15, now)
+	insertQuotaTestRun(t, repository, "test-run-8", "new-user", "a", now)
+	second, err := repository.ReserveDailyTargets("new-user", "a", "test-run-8", 15, now)
 	if err != nil || second.UsedBefore != 22 || second.Selected != 8 || second.UsedAfter != 30 {
 		t.Fatalf("quota was reset by transfer: %+v err=%v", second, err)
 	}
@@ -179,6 +311,7 @@ func TestDailyTargetQuotaFollowsDouyinOwnershipTransfer(t *testing.T) {
 func TestRunningJobCanReserveQuotaAfterOwnershipTransfer(t *testing.T) {
 	repository := testRepository(t)
 	now := time.Date(2026, 9, 28, 10, 0, 0, 0, time.UTC)
+	insertQuotaTestRun(t, repository, "test-run-9", "user", "a", now)
 	if _, err := repository.DB.Exec(`INSERT INTO platform_users(id,account,role,password_salt,password_hash)
       VALUES('new-user','100002','user','s','h')`); err != nil {
 		t.Fatal(err)
@@ -186,9 +319,16 @@ func TestRunningJobCanReserveQuotaAfterOwnershipTransfer(t *testing.T) {
 	if _, err := repository.DB.Exec("UPDATE douyin_accounts SET owner_user_id='new-user',management_order=1 WHERE uid='a'"); err != nil {
 		t.Fatal(err)
 	}
-	allowance, err := repository.ReserveDailyTargets("user", "a", 5, now)
+	allowance, err := repository.ReserveDailyTargets("user", "a", "test-run-9", 5, now)
 	if err != nil || allowance.Selected != 5 {
 		t.Fatalf("running old-owner job was interrupted: %+v err=%v", allowance, err)
+	}
+}
+
+func insertQuotaTestRun(t *testing.T, repository Repository, id, owner, uid string, now time.Time) {
+	t.Helper()
+	if _, err := repository.DB.Exec(`INSERT INTO automation_runs(id,owner_user_id,douyin_uid,mode,source,status,payload_json,created_at) VALUES(?,?,?,'send','test','created','{}',?)`, id, owner, uid, now.UnixMilli()); err != nil {
+		t.Fatal(err)
 	}
 }
 

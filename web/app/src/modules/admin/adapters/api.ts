@@ -1,4 +1,4 @@
-import { get, put, post, key } from '@/shared/api/http'
+import { get, put, post, key, http } from '@/shared/api/http'
 import type {
   PlatformUser,
   ManagedAccount,
@@ -18,6 +18,10 @@ export const adminApi = {
     put('/admin/platform-users/' + key(account) + '/status', { status, reason }),
   accounts: (params: object) =>
     get<{ accounts: ManagedAccount[]; total: number }>('/admin/douyin/accounts', params),
+  checkCredential: (uid: string) =>
+    post('/admin/douyin/accounts/' + key(uid) + '/credential-check'),
+  dryRun: (uid: string) =>
+    post<{ id: string }>('/admin/automation/dry-runs', { douyin_uid: uid }),
   bindings: (params: object) =>
     get<{ bindings: Binding[]; total: number }>('/admin/douyin/bindings', params),
   loginAttempts: (params: object) =>
@@ -26,12 +30,6 @@ export const adminApi = {
   sending: () => get<{ real_sending_enabled: boolean }>('/automation/status'),
   setSending: (enabled: boolean) =>
     put<{ real_sending_enabled: boolean }>('/admin/automation/real-sending', { enabled }),
-  resetUsage: (account: string, uid: string, date: string) =>
-    post('/admin/test-usage/reset', {
-      platform_account: account,
-      douyin_uid: uid,
-      local_date: date,
-    }),
   grant: (data: PackageInput) => post('/admin/subscription/grants', data),
   offer: (data: PackageInput) => post('/admin/subscription/offers', data),
   packageOffers: (params: object) =>
@@ -60,4 +58,18 @@ export const adminApi = {
   copyRedemptionCode: (id: string) =>
     post<{ message: string }>('/admin/subscription/codes/' + key(id) + '/copy'),
   revokeRedemptionCode: (id: string) => post('/admin/subscription/codes/' + key(id) + '/revoke'),
+  bulkGrantEstimate: () => get<{ recipient_count: number }>('/admin/subscription/grants/bulk-estimate'),
+  bulkGrant: (data: PackageInput) => post<{ batch_id: string; recipient_count: number; success_count: number }>('/admin/subscription/grants/bulk', data),
+  quotaSettings: () => get<{ settings: Array<{ daily_limit: number; effective_at: string; created_at: string }> }>('/admin/subscription/quota-settings'),
+  scheduleDailyQuota: (daily_limit: number, effective_mode: 'next_day'|'immediate') => put<{ daily_limit: number; effective_at: string }>('/admin/subscription/quota-settings', { daily_limit, effective_mode }),
+  grantPermanentQuota: (target_account: string, amount: number, note: string) => post('/admin/subscription/quota-grants', { target_account, amount, note }),
+  quotaLedger: (params: object) => get<{ entries: Array<{id:number;platform_account:string;change_type:string;delta:number;balance_before:number;balance_after:number;run_id?:string;douyin_uid?:string;note?:string;created_at:string}>; total:number }>('/admin/subscription/quota-ledger', params),
+  longTermAuthorizations: (params: object) => get<{authorizations:Array<{id:number;platform_account:string;lifecycle_no:number;granted_at:string;revoked_at?:string;state:'active'|'revoked'|'superseded';note?:string;revocation_reason?:string}>;total:number}>('/admin/subscription/long-term',params),
+  grantLongTerm: (target_account: string, note: string) => post('/admin/subscription/long-term', { target_account, note }),
+  revokeLongTerm: (target_account: string, reason: string) => http.delete('/admin/subscription/long-term/' + key(target_account), { data: { reason } }),
+  quotaCodes: (params: object) => get<{ codes: Array<{id:string;masked_code:string;code?:string;amount:number;status:string;created_at:string;redeemed_account?:string;redeemed_at?:string}>;total:number }>('/admin/subscription/quota-codes',params),
+  generateQuotaCodes: (amount:number,count:number) => post('/admin/subscription/quota-codes',{amount,count}),
+  revealQuotaCodes: (ids:string[]) => post<{codes:Array<{id:string;code:string}>}>('/admin/subscription/quota-codes/reveal',{ids}),
+  copyQuotaCode: (id:string) => post<{message:string}>('/admin/subscription/quota-codes/'+key(id)+'/copy'),
+  revokeQuotaCode: (id:string) => post('/admin/subscription/quota-codes/'+key(id)+'/revoke'),
 }

@@ -10,6 +10,24 @@ type ManagementRepository interface {
 	AdminSettings(adminID, uid string) (domain.AutomationSettings, error)
 	AdminSaveSettings(adminID string, settings domain.AutomationSettings) (domain.AutomationSettings, error)
 	AdminAutomatic(adminID, uid string, enabled bool) (domain.Account, error)
+	AdminOwner(adminID, uid string) (string, error)
+	AuditAdminAction(adminID, ownerID, uid, action string) error
+}
+
+func (s *AccountService) AdminOwner(adminID, uid string) (string, error) {
+	r, err := s.manager()
+	if err != nil {
+		return "", err
+	}
+	return r.AdminOwner(adminID, uid)
+}
+
+func (s *AccountService) AuditAdminAction(adminID, ownerID, uid, action string) error {
+	r, err := s.manager()
+	if err != nil {
+		return err
+	}
+	return r.AuditAdminAction(adminID, ownerID, uid, action)
 }
 
 func (s *AccountService) manager() (ManagementRepository, error) {

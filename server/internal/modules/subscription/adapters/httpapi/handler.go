@@ -36,13 +36,110 @@ func (h Handler) Register(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/v1/admin/subscription/offers/{id}/claims", h.guard(h.offerClaims))
 	mux.HandleFunc("POST /api/v1/admin/subscription/offers/{id}/withdraw", h.guard(h.withdrawOffer))
 	mux.HandleFunc("POST /api/v1/admin/subscription/grants", h.guard(h.grant))
+	mux.HandleFunc("GET /api/v1/admin/subscription/grants/bulk-estimate", h.guard(h.bulkGrantEstimate))
+	mux.HandleFunc("POST /api/v1/admin/subscription/grants/bulk", h.guard(h.bulkGrant))
 	mux.HandleFunc("GET /api/v1/admin/subscription/entitlements", h.guard(h.adminEntitlements))
+	mux.HandleFunc("GET /api/v1/subscription/quota-ledger", h.guard(h.quotaLedger))
+	mux.HandleFunc("GET /api/v1/admin/subscription/quota-settings", h.guard(h.quotaSettings))
+	mux.HandleFunc("PUT /api/v1/admin/subscription/quota-settings", h.guard(h.scheduleQuota))
+	mux.HandleFunc("POST /api/v1/admin/subscription/quota-grants", h.guard(h.grantQuota))
+	mux.HandleFunc("GET /api/v1/admin/subscription/quota-ledger", h.guard(h.adminQuotaLedger))
+	mux.HandleFunc("POST /api/v1/admin/subscription/long-term", h.guard(h.grantLongTerm))
+	mux.HandleFunc("GET /api/v1/admin/subscription/long-term", h.guard(h.listLongTerm))
+	mux.HandleFunc("DELETE /api/v1/admin/subscription/long-term/{account}", h.guard(h.revokeLongTerm))
 	mux.HandleFunc("POST /api/v1/subscription/redemptions", h.guard(h.redeem))
+	mux.HandleFunc("POST /api/v1/subscription/quota-redemptions", h.guard(h.redeemQuotaCode))
 	mux.HandleFunc("GET /api/v1/admin/subscription/codes", h.guard(h.listCodes))
 	mux.HandleFunc("POST /api/v1/admin/subscription/codes", h.guard(h.generateCodes))
 	mux.HandleFunc("POST /api/v1/admin/subscription/codes/reveal", h.guard(h.revealCodes))
 	mux.HandleFunc("POST /api/v1/admin/subscription/codes/{id}/copy", h.guard(h.copyCode))
 	mux.HandleFunc("POST /api/v1/admin/subscription/codes/{id}/revoke", h.guard(h.revokeCode))
+	mux.HandleFunc("GET /api/v1/admin/subscription/quota-codes", h.guard(h.listQuotaCodes))
+	mux.HandleFunc("POST /api/v1/admin/subscription/quota-codes", h.guard(h.generateQuotaCodes))
+	mux.HandleFunc("POST /api/v1/admin/subscription/quota-codes/reveal", h.guard(h.revealQuotaCodes))
+	mux.HandleFunc("POST /api/v1/admin/subscription/quota-codes/{id}/copy", h.guard(h.copyQuotaCode))
+	mux.HandleFunc("POST /api/v1/admin/subscription/quota-codes/{id}/revoke", h.guard(h.revokeQuotaCode))
+}
+
+func (h Handler) redeemQuotaCode(w http.ResponseWriter, r *http.Request) {
+	var in struct {
+		Text string `json:"text"`
+	}
+	if !decode(w, r, &in) {
+		return
+	}
+	owner, _ := h.Owner(r)
+	result, err := h.Service.RedeemQuotaCode(owner, in.Text)
+	if err != nil {
+		writeServiceError(w, err)
+		return
+	}
+	status := http.StatusCreated
+	if result.AlreadyRedeemed {
+		status = http.StatusOK
+	}
+	write(w, status, result)
+}
+func (h Handler) generateQuotaCodes(w http.ResponseWriter, r *http.Request) {
+	var in struct {
+		Amount int `json:"amount"`
+		Count  int `json:"count"`
+	}
+	if !decode(w, r, &in) {
+		return
+	}
+	admin, _ := h.Owner(r)
+	v, err := h.Service.GenerateQuotaCodes(admin, in.Amount, in.Count)
+	if err != nil {
+		writeServiceError(w, err)
+		return
+	}
+	write(w, 201, map[string]any{"codes": v})
+}
+func (h Handler) listQuotaCodes(w http.ResponseWriter, r *http.Request) {
+	f := domain.QuotaCodeFilter{Status: strings.TrimSpace(r.URL.Query().Get("status")), TargetAccount: strings.TrimSpace(r.URL.Query().Get("target_account")), Limit: parseInt(r.URL.Query().Get("limit"), 50), Offset: parseInt(r.URL.Query().Get("offset"), 0)}
+	if c := strings.TrimSpace(r.URL.Query().Get("code")); c != "" {
+		f.CodeHash = application.RedemptionCodeHash(strings.ToUpper(c))
+	}
+	admin, _ := h.Owner(r)
+	v, err := h.Service.ListQuotaCodes(admin, f)
+	if err != nil {
+		writeServiceError(w, err)
+		return
+	}
+	write(w, 200, v)
+}
+func (h Handler) revealQuotaCodes(w http.ResponseWriter, r *http.Request) {
+	var in struct {
+		IDs []string `json:"ids"`
+	}
+	if !decode(w, r, &in) {
+		return
+	}
+	admin, _ := h.Owner(r)
+	v, err := h.Service.RevealQuotaCodes(admin, in.IDs)
+	if err != nil {
+		writeServiceError(w, err)
+		return
+	}
+	write(w, 200, map[string]any{"codes": v})
+}
+func (h Handler) copyQuotaCode(w http.ResponseWriter, r *http.Request) {
+	admin, _ := h.Owner(r)
+	v, err := h.Service.QuotaCodeMessage(admin, r.PathValue("id"))
+	if err != nil {
+		writeServiceError(w, err)
+		return
+	}
+	write(w, 200, map[string]string{"message": v})
+}
+func (h Handler) revokeQuotaCode(w http.ResponseWriter, r *http.Request) {
+	admin, _ := h.Owner(r)
+	if err := h.Service.RevokeQuotaCode(admin, r.PathValue("id")); err != nil {
+		writeServiceError(w, err)
+		return
+	}
+	w.WriteHeader(204)
 }
 
 func (h Handler) redeem(w http.ResponseWriter, r *http.Request) {
@@ -312,6 +409,7 @@ func (h Handler) claim(w http.ResponseWriter, r *http.Request) {
 }
 
 type packageInput struct {
+	RequestID      string `json:"request_id"`
 	Name           string `json:"name"`
 	ValidityType   string `json:"validity_type"`
 	DurationDays   *int   `json:"duration_days"`
@@ -456,6 +554,139 @@ func (h Handler) grant(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	write(w, http.StatusCreated, result)
+}
+
+func (h Handler) bulkGrantEstimate(w http.ResponseWriter, r *http.Request) {
+	admin, _ := h.Owner(r)
+	count, err := h.Service.BulkGrantEstimate(admin)
+	if err != nil {
+		writeServiceError(w, err)
+		return
+	}
+	write(w, 200, map[string]int{"recipient_count": count})
+}
+func (h Handler) bulkGrant(w http.ResponseWriter, r *http.Request) {
+	var input packageInput
+	if !decode(w, r, &input) {
+		return
+	}
+	fixed, ok := optionalTime(input.FixedExpiresAt)
+	if !ok {
+		writeServiceError(w, application.ErrInvalidPackage)
+		return
+	}
+	admin, _ := h.Owner(r)
+	result, err := h.Service.BulkGrant(admin, domain.BulkGrant{RequestID: input.RequestID, ValidityType: input.ValidityType, DurationDays: input.DurationDays, FixedExpiresAt: fixed})
+	if err != nil {
+		writeServiceError(w, err)
+		return
+	}
+	write(w, 201, result)
+}
+func (h Handler) quotaLedger(w http.ResponseWriter, r *http.Request) {
+	owner, _ := h.Owner(r)
+	result, err := h.Service.ListQuotaLedger(owner, parseInt(r.URL.Query().Get("limit"), 20), parseInt(r.URL.Query().Get("offset"), 0))
+	if err != nil {
+		writeServiceError(w, err)
+		return
+	}
+	write(w, 200, result)
+}
+
+func (h Handler) adminQuotaLedger(w http.ResponseWriter, r *http.Request) {
+	admin, _ := h.Owner(r)
+	result, err := h.Service.ListAdminQuotaLedger(admin, domain.AdminQuotaLedgerFilter{TargetAccount: strings.TrimSpace(r.URL.Query().Get("target_account")), Limit: parseInt(r.URL.Query().Get("limit"), 50), Offset: parseInt(r.URL.Query().Get("offset"), 0)})
+	if err != nil {
+		writeServiceError(w, err)
+		return
+	}
+	write(w, 200, result)
+}
+func (h Handler) quotaSettings(w http.ResponseWriter, r *http.Request) {
+	admin, _ := h.Owner(r)
+	result, err := h.Service.QuotaSettings(admin)
+	if err != nil {
+		writeServiceError(w, err)
+		return
+	}
+	write(w, 200, map[string]any{"settings": result})
+}
+func (h Handler) scheduleQuota(w http.ResponseWriter, r *http.Request) {
+	var input struct {
+		DailyLimit    int    `json:"daily_limit"`
+		EffectiveMode string `json:"effective_mode"`
+	}
+	if !decode(w, r, &input) {
+		return
+	}
+	admin, _ := h.Owner(r)
+	result, err := h.Service.ScheduleDailyQuota(admin, input.DailyLimit, input.EffectiveMode)
+	if err != nil {
+		writeServiceError(w, err)
+		return
+	}
+	write(w, 200, result)
+}
+func (h Handler) grantQuota(w http.ResponseWriter, r *http.Request) {
+	var input struct {
+		TargetAccount string `json:"target_account"`
+		Amount        int    `json:"amount"`
+		Note          string `json:"note"`
+	}
+	if !decode(w, r, &input) {
+		return
+	}
+	admin, _ := h.Owner(r)
+	result, err := h.Service.GrantPermanentQuota(admin, domain.QuotaGrant{TargetAccount: input.TargetAccount, Amount: input.Amount, Note: input.Note})
+	if err != nil {
+		writeServiceError(w, err)
+		return
+	}
+	write(w, 201, result)
+}
+func (h Handler) grantLongTerm(w http.ResponseWriter, r *http.Request) {
+	var input struct {
+		TargetAccount string `json:"target_account"`
+		Note          string `json:"note"`
+	}
+	if !decode(w, r, &input) {
+		return
+	}
+	admin, _ := h.Owner(r)
+	result, err := h.Service.GrantLongTerm(admin, input.TargetAccount, input.Note)
+	if err != nil {
+		writeServiceError(w, err)
+		return
+	}
+	write(w, 201, result)
+}
+func (h Handler) listLongTerm(w http.ResponseWriter, r *http.Request) {
+	admin, _ := h.Owner(r)
+	result, err := h.Service.ListLongTerm(admin, domain.LongTermAuthorizationFilter{
+		Query:  strings.TrimSpace(r.URL.Query().Get("query")),
+		State:  strings.TrimSpace(r.URL.Query().Get("state")),
+		Limit:  parseInt(r.URL.Query().Get("limit"), 50),
+		Offset: parseInt(r.URL.Query().Get("offset"), 0),
+	})
+	if err != nil {
+		writeServiceError(w, err)
+		return
+	}
+	write(w, 200, result)
+}
+func (h Handler) revokeLongTerm(w http.ResponseWriter, r *http.Request) {
+	var input struct {
+		Reason string `json:"reason"`
+	}
+	if !decode(w, r, &input) {
+		return
+	}
+	admin, _ := h.Owner(r)
+	if err := h.Service.RevokeLongTerm(admin, r.PathValue("account"), input.Reason); err != nil {
+		writeServiceError(w, err)
+		return
+	}
+	w.WriteHeader(204)
 }
 
 func optionalTime(value string) (*time.Time, bool) {

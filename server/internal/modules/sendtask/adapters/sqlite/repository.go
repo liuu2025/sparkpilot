@@ -223,8 +223,25 @@ func (r RunRepository) GetAll(adminID, id string) (domain.Run, error) {
 		return domain.Run{}, err
 	}
 	run.AccountNickname, run.OwnerAccount, run.BindingID, run.OwnerLifecycleNo = nickname, account, bindingID, lifecycle
-	if err := r.runDisplay(&run); err != nil { return domain.Run{}, err }
+	if err := r.runDisplay(&run); err != nil {
+		return domain.Run{}, err
+	}
 	return run, nil
+}
+
+func (r RunRepository) ResolveAdminOwner(adminID, douyinUID string) (string, error) {
+	var ownerID string
+	err := r.DB.QueryRow(`SELECT a.owner_user_id FROM douyin_accounts a
+	  JOIN platform_users owner ON owner.id=a.owner_user_id AND owner.status='active' AND owner.cancelled_at IS NULL
+	  JOIN platform_users admin ON admin.id=? AND admin.role='admin' AND admin.status='active' AND admin.cancelled_at IS NULL
+	  WHERE a.uid=? AND a.active=1`, adminID, douyinUID).Scan(&ownerID)
+	return ownerID, err
+}
+
+func (r RunRepository) AuditAdminRun(adminID, ownerID, douyinUID, runID, action string) error {
+	_, err := r.DB.Exec(`INSERT INTO admin_audit_log(admin_user_id,action,target_user_id,douyin_uid,details_json,created_at)
+	  VALUES(?,?,?,?,json_object('run_id',?),?)`, adminID, action, ownerID, douyinUID, runID, time.Now().UTC().UnixMilli())
+	return err
 }
 
 func (r RunRepository) ImportLegacy() error {

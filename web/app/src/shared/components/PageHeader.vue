@@ -1,6 +1,11 @@
 <script setup lang="ts">
 import { useRouter } from 'vue-router'
-const props = defineProps<{ title: string; description?: string; back?: string }>()
+const props = defineProps<{
+  title: string
+  description?: string
+  back?: string
+  backLabel?: string
+}>()
 const router = useRouter()
 function goBack() {
   const previous = window.history.state?.back
@@ -12,7 +17,9 @@ function goBack() {
 <template>
   <header class="page-header">
     <div class="min-zero">
-      <a v-if="back" :href="back" class="back-link" @click.prevent="goBack">← 返回</a>
+      <a v-if="back" :href="back" class="back-link" @click.prevent="goBack"
+        >← {{ backLabel || '返回' }}</a
+      >
       <h1>{{ title }}</h1>
       <p v-if="description" class="muted">{{ description }}</p>
     </div>

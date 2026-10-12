@@ -50,6 +50,7 @@ type lease struct {
 	context   context.Context
 	cancel    context.CancelFunc
 	commands  []*exec.Cmd
+	waits     []<-chan error
 	once      sync.Once
 }
 
@@ -171,11 +172,14 @@ func (m *Manager) start(ctx context.Context, item *lease) error {
 		exec.CommandContext(item.context, "websockify", "--web="+m.config.NoVNCWebDirectory, strconv.Itoa(m.config.WebPortStart+item.slot), "127.0.0.1:"+strconv.Itoa(m.config.VNCPortStart+item.slot)),
 	}
 	for index, command := range commands {
+		configureProcessGroup(command)
 		if err := command.Start(); err != nil {
 			return fmt.Errorf("start login runtime process %d: %w", index, err)
 		}
 		item.commands = append(item.commands, command)
-		go func(cmd *exec.Cmd) { _ = cmd.Wait() }(command)
+		wait := make(chan error, 1)
+		item.waits = append(item.waits, wait)
+		go func(cmd *exec.Cmd) { wait <- cmd.Wait() }(command)
 		if index == 0 {
 			if err := waitDisplay(ctx, item.display); err != nil {
 				return err
@@ -190,7 +194,29 @@ func (m *Manager) start(ctx context.Context, item *lease) error {
 	if err := waitPort(ctx, m.config.WebPortStart+item.slot); err != nil {
 		return err
 	}
+	// A previous websockify connection handler can briefly keep the port open
+	// after its parent exits. Make sure this session's websockify process did
+	// not fail its bind while waitPort was observing that stale listener.
+	if err := ensureProcessRunning(ctx, item.waits[len(item.waits)-1], 250*time.Millisecond); err != nil {
+		return fmt.Errorf("login remote desktop exited during startup: %w", err)
+	}
 	return nil
+}
+
+func ensureProcessRunning(ctx context.Context, wait <-chan error, stableFor time.Duration) error {
+	timer := time.NewTimer(stableFor)
+	defer timer.Stop()
+	select {
+	case err := <-wait:
+		if err == nil {
+			return errors.New("process exited")
+		}
+		return err
+	case <-ctx.Done():
+		return ctx.Err()
+	case <-timer.C:
+		return nil
+	}
 }
 
 func prepareDisplay(display string) error {
@@ -215,9 +241,7 @@ func (m *Manager) release(item *lease) {
 			item.cancel()
 		}
 		for index := len(item.commands) - 1; index >= 0; index-- {
-			if process := item.commands[index].Process; process != nil {
-				_ = process.Kill()
-			}
+			terminateProcessGroup(item.commands[index])
 		}
 		_ = os.RemoveAll(item.tempDir)
 		m.mu.Lock()

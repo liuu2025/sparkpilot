@@ -11,9 +11,9 @@ import { subscriptionApi } from '../adapters/api'
 import { useClaimableOffers } from '../application/claimableOffers'
 import { dateTime, errorText } from '@/shared/lib/format'
 import { invalidateResourceCache, loadFreshCachedResource } from '@/shared/lib/resourceCache'
-import type { Entitlement } from '../domain/types'
+import type { Entitlement, QuotaLedgerEntry } from '../domain/types'
 
-type Section = 'redeem' | 'offers' | 'history' | 'help'
+type Section = 'quota' | 'redeem' | 'offers' | 'history' | 'help'
 type HistoryState = '' | 'active' | 'scheduled' | 'expired' | 'terminated'
 
 const desktop = window.matchMedia('(min-width:768px)').matches
@@ -66,6 +66,8 @@ const redemptionText = ref('')
 const redeeming = ref(false)
 const supportOpen = ref(false)
 const activeSection = ref<Section | null>(null)
+const quotaEntries=ref<QuotaLedgerEntry[]>([]), quotaTotal=ref(0), quotaLoading=ref(false), quotaLoaded=ref(false)
+async function loadQuotaLedger(){quotaLoading.value=true;try{const r=await subscriptionApi.quotaLedger({limit:20,offset:0});quotaEntries.value=r.entries;quotaTotal.value=r.total;quotaLoaded.value=true}catch(e){ElMessage.error(errorText(e))}finally{quotaLoading.value=false}}
 
 watch(
   () => data.value?.offers,
@@ -90,6 +92,7 @@ function toggleSection(section: Section) {
     historyRequested.value = true
     void loadHistory(false, false)
   }
+  if (opening && section === 'quota' && !quotaLoaded.value) void loadQuotaLedger()
 }
 
 async function reloadAll() {
@@ -112,16 +115,31 @@ async function claim(id: string) {
 }
 
 async function redeem() {
-  if (!redemptionText.value.trim()) {
+  const codes = extractCardCodes(redemptionText.value)
+  if (!redemptionText.value.trim() || !codes.length) {
     ElMessage.warning('请粘贴卡密或包含卡密的完整说明')
+    return
+  }
+  if (codes.length > 1) {
+    ElMessage.warning('一次只能兑换一张卡密，请保留一张后重试')
     return
   }
   redeeming.value = true
   try {
-    const result = await subscriptionApi.redeem(redemptionText.value)
-    ElMessage.success(
-      result.already_redeemed ? '该卡密已由当前账号兑换，无需重复操作' : '卡密兑换成功',
-    )
+    if (codes[0].startsWith('SPQ-')) {
+      const result = await subscriptionApi.redeemQuota(redemptionText.value)
+      ElMessage.success(
+        result.already_redeemed
+          ? '该额度卡密已由当前账号兑换，无需重复操作'
+          : `兑换成功，已增加 ${result.amount} 条永久额度`,
+      )
+      quotaLoaded.value = false
+    } else {
+      const result = await subscriptionApi.redeem(redemptionText.value)
+      ElMessage.success(
+        result.already_redeemed ? '该套餐卡密已由当前账号兑换，无需重复操作' : '套餐卡密兑换成功',
+      )
+    }
     redemptionText.value = ''
     await reloadAll()
   } catch (e) {
@@ -129,6 +147,12 @@ async function redeem() {
   } finally {
     redeeming.value = false
   }
+}
+
+function extractCardCodes(text: string) {
+  const normalized = text.replace(/[‐‑‒–—―−－]/g, '-')
+  const pattern = /SP[QK]\s*-\s*[A-HJ-KM-NP-Z2-9]{4}\s*-\s*[A-HJ-KM-NP-Z2-9]{4}\s*-\s*[A-HJ-KM-NP-Z2-9]{4}\s*-\s*[A-HJ-KM-NP-Z2-9]{4}/gi
+  return [...new Set(normalized.match(pattern)?.map((code) => code.replace(/\s/g, '').toUpperCase()) || [])]
 }
 
 async function setHistoryState(state: HistoryState) {
@@ -167,7 +191,7 @@ const stateNames: Record<string, string> = {
     <PageHeader
       title="我的套餐"
       back="/me"
-      description="有效期内，每个抖音号独立使用每日发送额度。"
+      description="有效套餐或长期授权生效时，账号内所有抖音号共享每日免费额度和永久额度。"
     />
     <StatePanel :loading="loading" :error="error" @retry="load()" />
     <template v-if="data && !loading && !error">
@@ -185,7 +209,7 @@ const stateNames: Record<string, string> = {
               }}
             </h2>
             <p class="small muted">
-              {{ data.status.unlimited ? '发送目标数量不限' : '每个抖音号每天最多30个目标' }}
+              {{ data.status.unlimited ? '发送目标数量不限' : data.status.long_term_authorized ? '长期授权套餐使用中' : '套餐控制使用时间，额度控制可发送条数' }}
             </p>
           </div>
         </div>
@@ -194,17 +218,22 @@ const stateNames: Record<string, string> = {
         </p>
       </section>
 
+      <div v-if="!data.status.unlimited" class="subscription-section" :class="{ active: activeSection === 'quota' }">
+        <button type="button" class="subscription-section-trigger" :aria-expanded="activeSection === 'quota'" @click="toggleSection('quota')"><span><strong>发送额度</strong><small>{{ data.status.quota.model === 'legacy_douyin' ? '旧额度规则过渡中' : `今日免费 ${data.status.quota.daily_used}/${data.status.quota.daily_limit}` }} · 永久剩余 {{ data.status.quota.permanent_remaining }}</small></span><ChevronDown :size="19" /></button>
+        <div class="subscription-section-content"><section class="panel stack"><div class="desktop-section-heading"><h2>发送额度</h2><p class="small muted">{{ data.status.quota.model === 'legacy_douyin' ? '当前仍按每个抖音号每日30条的旧规则计算。' : '平台账号内所有抖音号共享；每天先扣免费额度，再扣永久额度。' }}</p></div><div v-if="data.status.quota.model !== 'legacy_douyin'" class="quota-grid"><div><span>每日免费额度</span><strong>{{ data.status.quota.daily_limit }}条</strong></div><div><span>今日已使用</span><strong>{{ data.status.quota.daily_used }}条</strong></div><div><span>当前免费剩余</span><strong>{{ data.status.quota.daily_remaining }}条</strong></div><div><span>永久额度剩余</span><strong>{{ data.status.quota.permanent_remaining }}条</strong></div></div><div v-else class="quota-grid"><div><span>当前额度规则</span><strong>每个抖音号每日30条</strong></div><div><span>永久额度剩余</span><strong>{{ data.status.quota.permanent_remaining }}条</strong></div></div><p v-if="data.status.quota.next_effective_at" class="notice">{{ dateTime(data.status.quota.next_effective_at) }} 起，改为每个平台账号每日 {{ data.status.quota.next_daily_limit }} 条，账号内所有抖音号共享。</p><h3>永久额度记录</h3><p v-if="quotaLoading" class="muted small">正在读取…</p><p v-else-if="!quotaEntries.length" class="muted small">暂时没有永久额度增减记录。</p><article v-for="item in quotaEntries" :key="item.id" class="record-card"><div class="row between"><strong>{{ item.change_type==='run_reservation'?'发送任务扣减':item.change_type==='code_redemption'?'额度卡密兑换':'管理员增加额度' }}</strong><span :class="item.delta>0?'good':'warn'">{{ item.delta>0?'+':'' }}{{ item.delta }}条</span></div><p class="small muted">余额 {{ item.balance_before }} → {{ item.balance_after }} · {{ dateTime(item.created_at) }}<template v-if="item.run_id"><br><router-link class="text-button" :to="`/runs/${item.run_id}`">查看关联运行</router-link></template><template v-if="item.note"><br>{{ item.note }}</template></p></article><p v-if="quotaTotal>quotaEntries.length" class="small muted">当前显示最近 {{ quotaEntries.length }} 条，共 {{ quotaTotal }} 条。</p></section></div>
+      </div>
+
       <div class="subscription-section" :class="{ active: activeSection === 'redeem' }">
         <button type="button" class="subscription-section-trigger" :aria-expanded="activeSection === 'redeem'" @click="toggleSection('redeem')">
-          <span><strong>兑换卡密</strong><small>粘贴卡密开通或续期</small></span><ChevronDown :size="19" />
+          <span><strong>兑换卡密</strong><small>支持套餐卡密和额度卡密</small></span><ChevronDown :size="19" />
         </button>
         <div class="subscription-section-content">
           <section class="panel stack">
             <div class="desktop-section-heading">
               <h2>兑换卡密</h2>
-              <p class="small muted">可以粘贴纯卡密，也可以直接粘贴管理员发来的完整说明。</p>
+              <p class="small muted">支持套餐卡密和额度卡密；可以粘贴纯卡密，也可以直接粘贴管理员发来的完整说明。</p>
             </div>
-            <textarea v-model="redemptionText" maxlength="4096" placeholder="粘贴卡密或包含卡密的完整说明" aria-label="套餐卡密" />
+            <textarea v-model="redemptionText" maxlength="4096" placeholder="粘贴卡密或包含卡密的完整说明" aria-label="兑换卡密" />
             <button class="btn full" :disabled="redeeming" @click="redeem">{{ redeeming ? '正在兑换…' : '立即兑换' }}</button>
           </section>
         </div>
@@ -266,8 +295,8 @@ const stateNames: Record<string, string> = {
       </button>
       <div class="subscription-section-content">
         <section class="panel stack">
-          <div class="desktop-section-heading"><h2>套餐与使用帮助</h2><p class="small muted">套餐领取、发送额度或使用过程有疑问，可以加入Sparkpilot官方交流群。</p></div>
-          <button type="button" class="btn secondary full" @click="supportOpen = true"><MessageCircle :size="18" />查看官方QQ群</button>
+          <div class="desktop-section-heading"><h2>套餐与使用帮助</h2><p class="small muted">套餐领取、发送额度或使用过程有疑问，可以查看官方联系方式。</p></div>
+          <button type="button" class="btn secondary full" @click="supportOpen = true"><MessageCircle :size="18" />查看官方联系方式</button>
         </section>
       </div>
     </div>
@@ -283,6 +312,9 @@ const stateNames: Record<string, string> = {
 .history-filters { margin: 0; }
 .history-list { display: grid; gap: 12px; }
 .history-panel :deep(.pagination) { margin: 0; padding-inline: 0; }
+.quota-grid { display: grid; grid-template-columns: repeat(4,minmax(0,1fr)); gap: 10px; }
+.quota-grid>div { display:grid; gap:6px; padding:13px; border:1px solid var(--line); border-radius:11px; background:var(--surface-soft); }
+.quota-grid span { color:var(--muted); font-size:12px; }.quota-grid strong { font-size:19px; }
 @media (min-width: 768px) { .subscription-section { display: contents; } }
 @media (max-width: 767px) {
   .subscription-page { gap: 12px; }
@@ -301,5 +333,6 @@ const stateNames: Record<string, string> = {
   .history-filters { display: flex; overflow-x: auto; flex-wrap: nowrap; padding-bottom: 2px; scrollbar-width: none; }
   .history-filters::-webkit-scrollbar { display: none; }
   .history-filters button { flex: 0 0 auto; }
+  .quota-grid { grid-template-columns:repeat(2,minmax(0,1fr)); }
 }
 </style>

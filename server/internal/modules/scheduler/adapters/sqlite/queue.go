@@ -151,12 +151,12 @@ func (r QueueRepository) EnqueueTest(ownerID, douyinUID string, now time.Time) (
 		return domain.Job{}, err
 	}
 	defer tx.Rollback()
-	var role, message, messageTimeFormat, timezone, nickname, credentialStatus string
+	var message, messageTimeFormat, timezone, nickname, credentialStatus string
 	var includeTime bool
-	err = tx.QueryRow(`SELECT u.role,s.message_text,s.include_real_time,s.message_time_format,s.timezone,a.nickname,a.credential_status
+	err = tx.QueryRow(`SELECT s.message_text,s.include_real_time,s.message_time_format,s.timezone,a.nickname,a.credential_status
       FROM platform_users u JOIN douyin_accounts a ON a.owner_user_id=u.id
       JOIN automation_settings s ON s.douyin_uid=a.uid
-	  WHERE u.id=? AND u.status='active' AND a.uid=? AND a.active=1`, ownerID, douyinUID).Scan(&role, &message, &includeTime, &messageTimeFormat, &timezone, &nickname, &credentialStatus)
+	  WHERE u.id=? AND u.status='active' AND a.uid=? AND a.active=1`, ownerID, douyinUID).Scan(&message, &includeTime, &messageTimeFormat, &timezone, &nickname, &credentialStatus)
 	if errors.Is(err, sql.ErrNoRows) {
 		return domain.Job{}, application.ErrAccountNotFound
 	}
@@ -173,28 +173,6 @@ func (r QueueRepository) EnqueueTest(ownerID, douyinUID string, now time.Time) (
 	}
 	if strings.TrimSpace(message) == "" {
 		return domain.Job{}, application.ErrMessageEmpty
-	}
-	location, err := time.LoadLocation(timezone)
-	if err != nil {
-		return domain.Job{}, err
-	}
-	localDate := now.In(location).Format("2006-01-02")
-	if role != "admin" {
-		var used int
-		err = tx.QueryRow(`SELECT used_count FROM daily_test_usage
-          WHERE owner_user_id=? AND douyin_uid=? AND local_date=?`, ownerID, douyinUID, localDate).Scan(&used)
-		if err != nil && !errors.Is(err, sql.ErrNoRows) {
-			return domain.Job{}, err
-		}
-		if used >= domain.DailyTestRunLimit {
-			return domain.Job{}, application.ErrDailyTestLimit
-		}
-		_, err = tx.Exec(`INSERT INTO daily_test_usage(owner_user_id,douyin_uid,local_date,used_count)
-          VALUES(?,?,?,1) ON CONFLICT(owner_user_id,douyin_uid,local_date)
-          DO UPDATE SET used_count=used_count+1,updated_at=unixepoch('subsec')*1000`, ownerID, douyinUID, localDate)
-		if err != nil {
-			return domain.Job{}, err
-		}
 	}
 	result, err := tx.Exec(`INSERT INTO execution_queue(owner_user_id,douyin_uid,source,ready_at,
 		  message_text,include_real_time,message_time_format,timezone) VALUES(?,?,?,?,?,?,?,?)`, ownerID, douyinUID, "test",
@@ -213,11 +191,11 @@ func (r QueueRepository) EnqueueTest(ownerID, douyinUID string, now time.Time) (
 		Status: "queued", MessageText: message, IncludeRealTime: includeTime, MessageTimeFormat: messageTimeFormat, Timezone: timezone}, nil
 }
 
-func (r QueueRepository) DailyOperationUsage(ownerID, douyinUID string, at time.Time) (localDate string, scheduledUsed, testUsed int, admin bool, err error) {
-	var role, timezone string
-	err = r.DB.QueryRow(`SELECT u.role,s.timezone FROM platform_users u
+func (r QueueRepository) DailyOperationUsage(ownerID, douyinUID string, at time.Time) (localDate string, scheduledUsed int, err error) {
+	var timezone string
+	err = r.DB.QueryRow(`SELECT s.timezone FROM platform_users u
 	  JOIN douyin_accounts a ON a.owner_user_id=u.id JOIN automation_settings s ON s.douyin_uid=a.uid
-	  WHERE u.id=? AND u.status='active' AND a.uid=? AND a.active=1`, ownerID, douyinUID).Scan(&role, &timezone)
+	  WHERE u.id=? AND u.status='active' AND a.uid=? AND a.active=1`, ownerID, douyinUID).Scan(&timezone)
 	if errors.Is(err, sql.ErrNoRows) {
 		err = application.ErrAccountNotFound
 		return
@@ -239,9 +217,6 @@ func (r QueueRepository) DailyOperationUsage(ownerID, douyinUID string, at time.
 	if err != nil {
 		return
 	}
-	err = r.DB.QueryRow(`SELECT COALESCE((SELECT used_count FROM daily_test_usage
-	  WHERE owner_user_id=? AND douyin_uid=? AND local_date=?),0)`, ownerID, douyinUID, localDate).Scan(&testUsed)
-	admin = role == "admin"
 	return
 }
 
@@ -358,34 +333,6 @@ func (r QueueRepository) SetRealSendingEnabled(adminID string, enabled bool, now
 	}
 	if _, err = tx.Exec(`INSERT INTO admin_audit_log(admin_user_id,action,details_json,created_at)
       VALUES(?,'set_real_sending',json_object('enabled',?),?)`, adminID, enabled, now.UTC().UnixMilli()); err != nil {
-		return err
-	}
-	return tx.Commit()
-}
-
-func (r QueueRepository) ResetDailyTestUsage(adminID, targetAccount, douyinUID, localDate string, now time.Time) error {
-	tx, err := r.DB.Begin()
-	if err != nil {
-		return err
-	}
-	defer tx.Rollback()
-	var role, status string
-	if err = tx.QueryRow("SELECT role,status FROM platform_users WHERE id=?", adminID).Scan(&role, &status); err != nil || role != "admin" || status != "active" {
-		return ErrAdminRequired
-	}
-	var ownerID string
-	if err = tx.QueryRow(`SELECT u.id FROM platform_users u JOIN douyin_accounts a ON a.owner_user_id=u.id
-      WHERE u.account=? AND a.uid=?`, targetAccount, douyinUID).Scan(&ownerID); err != nil {
-		if errors.Is(err, sql.ErrNoRows) {
-			return application.ErrAccountNotFound
-		}
-		return err
-	}
-	if _, err = tx.Exec(`DELETE FROM daily_test_usage WHERE owner_user_id=? AND douyin_uid=? AND local_date=?`, ownerID, douyinUID, localDate); err != nil {
-		return err
-	}
-	if _, err = tx.Exec(`INSERT INTO admin_audit_log(admin_user_id,action,target_user_id,douyin_uid,details_json,created_at)
-      VALUES(?,'reset_daily_test_usage',?,?,json_object('local_date',?),?)`, adminID, ownerID, douyinUID, localDate, now.UTC().UnixMilli()); err != nil {
 		return err
 	}
 	return tx.Commit()

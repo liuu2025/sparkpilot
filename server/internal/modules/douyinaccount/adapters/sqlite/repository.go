@@ -51,14 +51,12 @@ func (r Repository) Save(ctx context.Context, identity domain.Identity, state []
 		if ownerLifecycle < 1 {
 			return application.ErrAccountNotFound
 		}
-		if role != "admin" {
-			var count int
-			if countErr := tx.QueryRow("SELECT COUNT(*) FROM douyin_accounts WHERE owner_user_id=? AND active=1", owner).Scan(&count); countErr != nil {
-				return countErr
-			}
-			if count >= 2 {
-				return application.ErrAccountLimit
-			}
+		var count int
+		if countErr := tx.QueryRow("SELECT COUNT(*) FROM douyin_accounts WHERE owner_user_id=? AND active=1", owner).Scan(&count); countErr != nil {
+			return countErr
+		}
+		if count >= 2 {
+			return application.ErrAccountLimit
 		}
 	}
 	if missing || existingOwner != owner {
@@ -225,9 +223,6 @@ func (r Repository) Capacity(ownerID string) (*int, error) {
 	var role string
 	if err := r.DB.QueryRow("SELECT role FROM platform_users WHERE id=?", ownerID).Scan(&role); err != nil {
 		return nil, err
-	}
-	if role == "admin" {
-		return nil, nil
 	}
 	value := 2
 	return &value, nil

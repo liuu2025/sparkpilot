@@ -47,7 +47,8 @@ func (r RunRepository) reportWhere(viewer string, admin bool, f domain.RunFilter
 		conditions = append(conditions, `u.id=? AND u.cancelled_at IS NULL AND b.owner_lifecycle_no=u.account_lifecycle_no
    AND a.active=1 AND a.owner_user_id=u.id AND EXISTS(SELECT 1 FROM douyin_bindings current_binding
    WHERE current_binding.douyin_uid=r.douyin_uid AND current_binding.owner_user_id=u.id
-   AND current_binding.owner_lifecycle_no=u.account_lifecycle_no AND current_binding.ended_at IS NULL)`)
+   AND current_binding.owner_lifecycle_no=u.account_lifecycle_no AND current_binding.ended_at IS NULL)
+   AND r.source<>'dry_run'`)
 		args = append(args, viewer)
 	}
 	if f.OwnerAccount != "" {

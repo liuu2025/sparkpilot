@@ -117,7 +117,7 @@ func (s *Service) execute(run domain.Run, storageState []byte, request domain.Ex
 	limitedProcessing := false
 	processingTargetLimit := 0
 	if run.Mode == "send" && s.allowances != nil {
-		allowance, allowanceErr := s.allowances.ReserveDailyTargets(run.OwnerID, run.DouyinUID, len(run.Targets), time.Now())
+		allowance, allowanceErr := s.allowances.ReserveDailyTargets(run.OwnerID, run.DouyinUID, run.ID, len(run.Targets), time.Now())
 		if allowanceErr != nil {
 			s.addRunError(&run, browser, "daily_target_quota_failed", domain.PhaseSnapshot, "无法预占今日发送额度", true, map[string]any{"reason": allowanceErr.Error()})
 			s.finishAborted(&run)

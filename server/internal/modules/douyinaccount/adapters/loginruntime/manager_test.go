@@ -1,6 +1,7 @@
 package loginruntime
 
 import (
+	"bufio"
 	"context"
 	"errors"
 	"net"
@@ -62,4 +63,45 @@ func TestRuntimeProcessesStartAndRelease(t *testing.T) {
 		t.Fatal(err)
 	}
 	_ = connection.Close()
+}
+
+func TestRuntimeCanBeReacquiredAfterActiveWebSocketClient(t *testing.T) {
+	for _, command := range []string{"Xvfb", "x11vnc", "websockify", "xdpyinfo"} {
+		if _, err := exec.LookPath(command); err != nil {
+			t.Skip("login runtime programs are available in the Docker environment")
+		}
+	}
+	manager := New(Config{
+		DataDir:         t.TempDir(),
+		PublicBaseURL:   "http://127.0.0.1",
+		MaxConcurrent:   1,
+		DisplayStart:    181,
+		VNCPortStart:    5981,
+		WebPortStart:    6181,
+		PublicPortStart: 6181,
+	})
+	first, err := manager.Acquire(context.Background(), "integration-reuse-first")
+	if err != nil {
+		t.Fatal(err)
+	}
+	connection, err := net.DialTimeout("tcp", "127.0.0.1:6181", time.Second)
+	if err != nil {
+		first.Release()
+		t.Fatal(err)
+	}
+	defer connection.Close()
+	_, _ = connection.Write([]byte("GET /websockify HTTP/1.1\r\nHost: 127.0.0.1:6181\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\nSec-WebSocket-Version: 13\r\nSec-WebSocket-Protocol: binary\r\n\r\n"))
+	_ = connection.SetReadDeadline(time.Now().Add(time.Second))
+	status, _ := bufio.NewReader(connection).ReadString('\n')
+	if !strings.Contains(status, "101") {
+		first.Release()
+		t.Fatalf("websocket handshake failed: %q", status)
+	}
+
+	first.Release()
+	second, err := manager.Acquire(context.Background(), "integration-reuse-second")
+	if err != nil {
+		t.Fatalf("runtime port was not reusable after release: %v", err)
+	}
+	second.Release()
 }

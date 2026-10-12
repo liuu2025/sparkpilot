@@ -2,7 +2,6 @@ package domain
 
 const (
 	DailyScheduledRunLimit = 2
-	DailyTestRunLimit      = 2
 )
 
 type DailyUsageMetric struct {
@@ -13,10 +12,10 @@ type DailyUsageMetric struct {
 }
 
 type DailyUsage struct {
-	LocalDate    string           `json:"local_date"`
-	DailyTargets DailyUsageMetric `json:"daily_targets"`
-	Scheduled    DailyUsageMetric `json:"scheduled_runs"`
-	Tests        DailyUsageMetric `json:"test_runs"`
+	LocalDate         string           `json:"local_date"`
+	DouyinTargetsUsed int              `json:"douyin_targets_used"`
+	DailyTargets      DailyUsageMetric `json:"daily_targets"`
+	Scheduled         DailyUsageMetric `json:"scheduled_runs"`
 }
 
 func LimitedUsage(used, limit int) DailyUsageMetric {

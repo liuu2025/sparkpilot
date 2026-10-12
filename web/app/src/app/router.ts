@@ -73,42 +73,42 @@ export const router = createRouter({
         {
           path: 'admin/runs',
           component: () => import('@/modules/run-history/pages/RunsPage.vue'),
-          meta: { admin: true, title: '全局运行记录' },
+          meta: { admin: true, adminSection: 'runs', title: '全部运行记录' },
         },
         {
           path: 'admin/runs/:id',
           component: () => import('@/modules/run-history/pages/RunDetailPage.vue'),
-          meta: { admin: true, title: '全局运行详情' },
+          meta: { admin: true, adminSection: 'runs', title: '全局运行详情' },
         },
         {
           path: 'admin/accounts/:uid',
           component: () => import('@/modules/automation-settings/pages/SettingsPage.vue'),
-          meta: { admin: true, title: '协助管理' },
+          meta: { admin: true, adminSection: 'accounts', title: '协助管理' },
         },
         {
           path: 'admin/queue',
           component: () => import('@/modules/scheduler/pages/QueuePage.vue'),
-          meta: { admin: true, title: '全局队列' },
+          meta: { admin: true, adminSection: 'runs', title: '全局队列' },
         },
         {
           path: 'admin/users',
           component: () => import('@/modules/admin/pages/UsersPage.vue'),
-          meta: { admin: true, title: '平台账号' },
+          meta: { admin: true, adminSection: 'accounts', title: '平台账号' },
         },
         {
           path: 'admin/accounts',
           component: () => import('@/modules/admin/pages/ManagedAccountsPage.vue'),
-          meta: { admin: true, title: '全部抖音号' },
+          meta: { admin: true, adminSection: 'accounts', title: '全部抖音号' },
         },
         {
           path: 'admin/bindings',
           component: () => import('@/modules/admin/pages/BindingsPage.vue'),
-          meta: { admin: true, title: '归属历史' },
+          meta: { admin: true, adminSection: 'accounts', title: '归属历史' },
         },
         {
           path: 'admin/login-attempts',
           component: () => import('@/modules/admin/pages/LoginAttemptsPage.vue'),
-          meta: { admin: true, title: '添加抖音号记录' },
+          meta: { admin: true, adminSection: 'accounts', title: '添加抖音号记录' },
         },
         {
           path: 'admin/audit',
@@ -118,17 +118,37 @@ export const router = createRouter({
         {
           path: 'admin/packages',
           component: () => import('@/modules/admin/pages/PackagesPage.vue'),
-          meta: { admin: true, title: '套餐发放' },
+          meta: { admin: true, adminSection: 'benefits', title: '套餐管理' },
         },
         {
           path: 'admin/packages/:id',
           component: () => import('@/modules/admin/pages/PackageOfferDetailPage.vue'),
-          meta: { admin: true, title: '领取活动详情' },
+          meta: { admin: true, adminSection: 'benefits', title: '领取活动详情' },
         },
         {
           path: 'admin/codes',
           component: () => import('@/modules/admin/pages/CodesPage.vue'),
-          meta: { admin: true, title: '套餐卡密' },
+          meta: { admin: true, adminSection: 'benefits', title: '卡密管理' },
+        },
+        {
+          path: 'admin/contacts',
+          component: () => import('@/modules/admin/pages/ContactsPage.vue'),
+          meta: { admin: true, title: '联系方式管理' },
+        },
+        {
+          path: 'admin/quota',
+          component: () => import('@/modules/admin/pages/QuotaPage.vue'),
+          meta: { admin: true, adminSection: 'benefits', title: '额度管理' },
+        },
+        {
+          path: 'admin/quota-codes',
+          component: () => import('@/modules/admin/pages/QuotaCodesPage.vue'),
+          meta: { admin: true, adminSection: 'benefits', title: '卡密管理' },
+        },
+        {
+          path: 'admin/authorization',
+          component: () => import('@/modules/admin/pages/AuthorizationPage.vue'),
+          meta: { admin: true, adminSection: 'benefits', title: '长期授权' },
         },
         {
           path: ':pathMatch(.*)*',
@@ -146,6 +166,11 @@ router.beforeEach(async (to, from) => {
   await session.restore()
   if (!to.meta.public && !session.user) return { path: '/login', query: { redirect: to.fullPath } }
   if (to.meta.admin && !session.isAdmin) return '/accounts'
+  if (to.path === '/runs' && !to.query.douyin_uid) return '/accounts'
   if (to.path === '/login' && session.user) return '/accounts'
-  document.title = (to.meta.title || '抖音助手') + ' · Sparkpilot'
+  const title =
+    to.path === '/admin/runs' && to.query.scope === 'account'
+      ? '账号运行记录'
+      : to.meta.title || '抖音助手'
+  document.title = title + ' · Sparkpilot'
 })

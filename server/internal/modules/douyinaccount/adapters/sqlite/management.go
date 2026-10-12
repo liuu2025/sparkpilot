@@ -23,6 +23,16 @@ func managementOwner(q rowQuerier, adminID, uid string) (string, error) {
 	return owner, nil
 }
 
+func (r Repository) AdminOwner(adminID, uid string) (string, error) {
+	return managementOwner(r.DB, adminID, uid)
+}
+
+func (r Repository) AuditAdminAction(adminID, ownerID, uid, action string) error {
+	_, err := r.DB.Exec(`INSERT INTO admin_audit_log(admin_user_id,action,target_user_id,douyin_uid,details_json,created_at)
+	  VALUES(?,?,?,?,json('{}'),?)`, adminID, action, ownerID, uid, time.Now().UTC().UnixMilli())
+	return err
+}
+
 func (r Repository) AdminAccount(adminID, uid string) (domain.AdminAccount, error) {
 	owner, err := managementOwner(r.DB, adminID, uid)
 	if err != nil {

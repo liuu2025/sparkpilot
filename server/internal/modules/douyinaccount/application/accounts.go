@@ -12,7 +12,7 @@ var ErrAccountNotFound = errors.New("douyin account not found")
 var ErrInvalidSettings = errors.New("invalid automation settings")
 var ErrMessageRequired = errors.New("请填写自定义消息；附带时间不能单独作为发送内容")
 var ErrSettingsIncomplete = errors.New("请至少设置一个发送时间")
-var ErrAccountLimit = errors.New("普通平台账号最多同时管理两个抖音号")
+var ErrAccountLimit = errors.New("每个平台账号最多同时管理两个抖音号")
 
 type AccountService struct{ repository AccountRepository }
 

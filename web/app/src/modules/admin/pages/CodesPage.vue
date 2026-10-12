@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, reactive, ref, watch } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
-import PageHeader from '@/shared/components/PageHeader.vue'
+import CardTypeNav from '../components/CardTypeNav.vue'
 import StatePanel from '@/shared/components/StatePanel.vue'
 import PaginationBar from '@/shared/components/PaginationBar.vue'
 import StatusBadge from '@/shared/components/StatusBadge.vue'
@@ -204,11 +204,7 @@ const statusText: Record<string, string> = {
 
 <template>
   <div class="stack">
-    <PageHeader
-      title="套餐卡密"
-      back="/admin"
-      description="生成长期有效的天数型卡密，并查看兑换去向。"
-    />
+    <CardTypeNav />
 
     <div class="codes-mobile-tabs pills" role="tablist" aria-label="卡密管理内容">
       <button :class="{ active: mobileMode === 'generate' }" @click="mobileMode = 'generate'">

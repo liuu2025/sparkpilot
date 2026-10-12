@@ -2,7 +2,7 @@ package domain
 
 import "time"
 
-const DailyTargetLimit = 30
+const LegacyDailyTargetLimit = 30
 
 type Offer struct {
 	ID             string     `json:"id"`
@@ -122,11 +122,79 @@ type EntitlementFilter struct {
 }
 
 type Status struct {
-	Unlimited        bool          `json:"unlimited"`
-	Active           bool          `json:"active"`
-	DailyTargetLimit *int          `json:"daily_target_limit,omitempty"`
-	ActiveUntil      *time.Time    `json:"active_until,omitempty"`
-	Entitlements     []Entitlement `json:"entitlements"`
+	Unlimited          bool          `json:"unlimited"`
+	Active             bool          `json:"active"`
+	DailyTargetLimit   *int          `json:"daily_target_limit,omitempty"`
+	ActiveUntil        *time.Time    `json:"active_until,omitempty"`
+	Entitlements       []Entitlement `json:"entitlements"`
+	LongTermAuthorized bool          `json:"long_term_authorized"`
+	Quota              QuotaStatus   `json:"quota"`
+}
+
+type QuotaStatus struct {
+	Model              string     `json:"model"`
+	DailyLimit         int        `json:"daily_limit"`
+	DailyUsed          int        `json:"daily_used"`
+	DailyRemaining     int        `json:"daily_remaining"`
+	PermanentRemaining int        `json:"permanent_remaining"`
+	NextDailyLimit     *int       `json:"next_daily_limit,omitempty"`
+	NextEffectiveAt    *time.Time `json:"next_effective_at,omitempty"`
+}
+
+type QuotaLedgerEntry struct {
+	ID              int64     `json:"id"`
+	ChangeType      string    `json:"change_type"`
+	Delta           int       `json:"delta"`
+	BalanceBefore   int       `json:"balance_before"`
+	BalanceAfter    int       `json:"balance_after"`
+	RunID           string    `json:"run_id,omitempty"`
+	DouyinUID       string    `json:"douyin_uid,omitempty"`
+	PlatformAccount string    `json:"platform_account,omitempty"`
+	Note            string    `json:"note,omitempty"`
+	CreatedAt       time.Time `json:"created_at"`
+}
+
+type QuotaLedgerPage struct {
+	Entries []QuotaLedgerEntry `json:"entries"`
+	Total   int                `json:"total"`
+}
+type AdminQuotaLedgerFilter struct {
+	TargetAccount string
+	Limit         int
+	Offset        int
+}
+type QuotaGrant struct {
+	TargetAccount string
+	Amount        int
+	Note          string
+}
+type DailyQuotaSetting struct {
+	DailyLimit  int       `json:"daily_limit"`
+	EffectiveAt time.Time `json:"effective_at"`
+	CreatedAt   time.Time `json:"created_at"`
+}
+
+type LongTermAuthorization struct {
+	ID               int64      `json:"id"`
+	PlatformAccount  string     `json:"platform_account"`
+	LifecycleNo      int        `json:"lifecycle_no"`
+	GrantedAt        time.Time  `json:"granted_at"`
+	RevokedAt        *time.Time `json:"revoked_at,omitempty"`
+	State            string     `json:"state"`
+	Note             string     `json:"note,omitempty"`
+	RevocationReason string     `json:"revocation_reason,omitempty"`
+}
+
+type LongTermAuthorizationFilter struct {
+	Query  string
+	State  string
+	Limit  int
+	Offset int
+}
+
+type LongTermAuthorizationPage struct {
+	Authorizations []LongTermAuthorization `json:"authorizations"`
+	Total          int                     `json:"total"`
 }
 
 type Summary struct {
@@ -151,6 +219,19 @@ type DirectGrant struct {
 	ValidityType   string
 	DurationDays   *int
 	FixedExpiresAt *time.Time
+}
+
+type BulkGrant struct {
+	RequestID      string
+	ValidityType   string
+	DurationDays   *int
+	FixedExpiresAt *time.Time
+}
+
+type BulkGrantResult struct {
+	BatchID        string `json:"batch_id"`
+	RecipientCount int    `json:"recipient_count"`
+	SuccessCount   int    `json:"success_count"`
 }
 
 type RedemptionCode struct {
@@ -183,6 +264,34 @@ type RedemptionCodeFilter struct {
 	Offset        int
 }
 
+type QuotaRedemptionCode struct {
+	ID              string     `json:"id"`
+	MaskedCode      string     `json:"masked_code"`
+	Code            string     `json:"code,omitempty"`
+	Amount          int        `json:"amount"`
+	Status          string     `json:"status"`
+	CreatedAt       time.Time  `json:"created_at"`
+	RedeemedAccount string     `json:"redeemed_account,omitempty"`
+	RedeemedAt      *time.Time `json:"redeemed_at,omitempty"`
+	RevokedAt       *time.Time `json:"revoked_at,omitempty"`
+}
+type QuotaCodePage struct {
+	Codes []QuotaRedemptionCode `json:"codes"`
+	Total int                   `json:"total"`
+}
+type QuotaCodeFilter struct {
+	Status        string
+	TargetAccount string
+	CodeHash      string
+	Limit         int
+	Offset        int
+}
+type QuotaRedemptionResult struct {
+	Amount          int  `json:"amount"`
+	Balance         int  `json:"balance"`
+	AlreadyRedeemed bool `json:"already_redeemed"`
+}
+
 type GenerateRedemptionCodes struct {
 	DurationDays int
 	Count        int
@@ -194,9 +303,11 @@ type RedemptionResult struct {
 }
 
 type Allowance struct {
-	Unlimited  bool
-	Limit      int
-	UsedBefore int
-	Selected   int
-	UsedAfter  int
+	Unlimited     bool
+	Limit         int
+	UsedBefore    int
+	Selected      int
+	UsedAfter     int
+	FreeUsed      int
+	PermanentUsed int
 }

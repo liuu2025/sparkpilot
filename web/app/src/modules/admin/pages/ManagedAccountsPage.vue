@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { ref } from 'vue'
+import { useRouter } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { adminApi } from '../adapters/api'
 import { useCollection } from '../application/useCollection'
@@ -13,24 +14,40 @@ const { data, error, loading, load, query } = useCollection(async (p) => {
   const result = await adminApi.accounts(p)
   return { items: result.accounts, total: result.total }
 }, 'admin:accounts')
+const router = useRouter()
 const search = ref(query.field('query'))
-async function reset(account: ManagedAccount) {
+const working = ref('')
+async function checkCredential(account: ManagedAccount) {
   try {
     await ElMessageBox.confirm(
-      '重置此抖音号今天的测试次数？发送目标额度不会重置。',
-      '重置测试次数',
-      { confirmButtonText: '重置', cancelButtonText: '取消' },
+      `确认检测抖音号 ${account.identity.nickname}（${account.identity.douyin_id}）的登录凭证？`,
+      '确认检测登录凭证',
+      { confirmButtonText: '开始检测', cancelButtonText: '取消' },
     )
-    const day = new Intl.DateTimeFormat('en-CA', {
-      timeZone: 'Asia/Shanghai',
-      year: 'numeric',
-      month: '2-digit',
-      day: '2-digit',
-    }).format(new Date())
-    await adminApi.resetUsage(account.owner_platform_account, account.identity.uid, day)
-    ElMessage.success('测试次数已重置')
+    working.value = `credential:${account.identity.uid}`
+    await adminApi.checkCredential(account.identity.uid)
+    ElMessage.success('登录凭证检测已开始')
+    await load()
   } catch (e) {
     if (e !== 'cancel' && e !== 'close') ElMessage.error(errorText(e))
+  } finally {
+    working.value = ''
+  }
+}
+async function dryRun(account: ManagedAccount) {
+  try {
+    await ElMessageBox.confirm(
+      '只读取当前置顶会话，不输入或发送消息，也不占用发送额度。检查结果仅管理员可见。',
+      '管理员只读检查',
+      { confirmButtonText: '开始检查', cancelButtonText: '取消' },
+    )
+    working.value = `dry:${account.identity.uid}`
+    const run = await adminApi.dryRun(account.identity.uid)
+    await router.push('/admin/runs/' + run.id)
+  } catch (e) {
+    if (e !== 'cancel' && e !== 'close') ElMessage.error(errorText(e))
+  } finally {
+    working.value = ''
   }
 }
 </script>
@@ -94,24 +111,14 @@ async function reset(account: ManagedAccount) {
                 :to="'/admin/accounts/' + encodeURIComponent(a.identity.uid)"
                 class="text-button"
               >
-                查看设置
+                管理设置
 </RouterLink
-              ><br><button class="text-button" @click="reset(a)">重置测试次数</button>
-              <br><RouterLink
-                v-if="a.owner_status === 'active'"
-                :to="{
-                  path: '/admin/packages',
-                  query: {
-                    target_account: a.owner_platform_account,
-                    douyin_id: a.identity.douyin_id,
-                    nickname: a.identity.nickname,
-                  },
-                }"
-                class="text-button"
-                >
-发放套餐
-</RouterLink
-              >
+              ><br><button class="text-button" :disabled="!!working" @click="checkCredential(a)">
+                检测登录凭证
+              </button>
+              <br><button class="text-button" :disabled="!!working" @click="dryRun(a)">
+                只读检查
+              </button>
             </td>
           </tr>
         </tbody>
@@ -142,24 +149,12 @@ async function reset(account: ManagedAccount) {
             :to="'/admin/accounts/' + encodeURIComponent(a.identity.uid)"
             class="text-button"
           >
-            查看设置 →
+            管理设置 →
 </RouterLink
-          ><button class="text-button" @click="reset(a)">重置测试次数</button>
-          <RouterLink
-            v-if="a.owner_status === 'active'"
-            :to="{
-              path: '/admin/packages',
-              query: {
-                target_account: a.owner_platform_account,
-                douyin_id: a.identity.douyin_id,
-                nickname: a.identity.nickname,
-              },
-            }"
-            class="text-button"
-            >
-发放套餐 →
-</RouterLink
-          >
+          ><button class="text-button" :disabled="!!working" @click="checkCredential(a)">
+            检测登录凭证
+          </button>
+          <button class="text-button" :disabled="!!working" @click="dryRun(a)">只读检查</button>
         </div>
       </article>
     </div>

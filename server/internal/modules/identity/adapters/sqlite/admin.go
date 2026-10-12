@@ -40,7 +40,9 @@ func (r Repository) ListUsers(adminID string, filter domain.UserFilter) (domain.
 	queryArguments := append(append([]any{}, arguments...), filter.Limit, filter.Offset)
 	rows, err := r.DB.Query(`SELECT u.id,u.account,u.role,CASE WHEN u.cancelled_at IS NOT NULL THEN 'cancelled' ELSE u.status END,
 	  u.created_at,u.disabled_at,u.disabled_reason,u.cancelled_at,u.account_lifecycle_no,
-	  (SELECT COUNT(*) FROM douyin_accounts a WHERE a.owner_user_id=u.id AND a.active=1)
+	  (SELECT COUNT(*) FROM douyin_accounts a WHERE a.owner_user_id=u.id AND a.active=1),
+	  COALESCE((SELECT w.balance FROM permanent_quota_wallets w
+	    WHERE w.owner_user_id=u.id AND w.owner_lifecycle_no=u.account_lifecycle_no),0)
 	  FROM platform_users u`+where+` ORDER BY u.created_seq LIMIT ? OFFSET ?`, queryArguments...)
 	if err != nil {
 		return domain.UserPage{}, err
@@ -55,7 +57,7 @@ func (r Repository) ListUsers(adminID string, filter domain.UserFilter) (domain.
 		var disabled sql.NullInt64
 		var cancelled sql.NullInt64
 		if err = rows.Scan(&userID, &item.Account, &item.Role, &item.Status, &created, &disabled, &item.DisabledReason,
-			&cancelled, &item.LifecycleNo, &item.DouyinAccountCount); err != nil {
+			&cancelled, &item.LifecycleNo, &item.DouyinAccountCount, &item.PermanentQuota); err != nil {
 			return domain.UserPage{}, err
 		}
 		item.CreatedAt = time.UnixMilli(created).UTC()

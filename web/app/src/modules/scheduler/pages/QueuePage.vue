@@ -14,6 +14,10 @@ import PaginationBar from '@/shared/components/PaginationBar.vue'
 const route = useRoute(),
   admin = !!route.meta.admin,
   query = usePageQuery(20)
+const detailLink = (runID: string) => ({
+  path: (admin ? '/admin' : '') + '/runs/' + runID,
+  query: { return_to: route.fullPath },
+})
 const running = useResource(
   () => queueApi.list(admin, { status: 'running', limit: 10 }),
   { jobs: [], total: 0 } as JobPage,
@@ -40,7 +44,8 @@ watch(
   <div class="stack">
     <PageHeader
       :title="admin ? '全局任务队列' : '任务队列'"
-      :back="admin ? '/admin' : '/accounts'"
+      :back="admin ? '/admin' : '/me'"
+      :back-label="admin ? undefined : '返回我的'"
       description="一次执行一个抖音号，其他任务按照进入队列的规则等待。"
     />
     <section class="panel stack">
@@ -64,14 +69,9 @@ watch(
           {{ sourceName(job.source) }} · {{ dateTime(job.started_at) }} 开始
         </p>
         <p v-if="admin" class="small muted">归属 {{ job.owner_platform_account }}</p>
-        <RouterLink
-          v-if="job.run_id"
-          :to="(admin ? '/admin' : '') + '/runs/' + job.run_id"
-          class="text-button"
-          >
-查看实时运行详情 →
-</RouterLink
-        >
+        <RouterLink v-if="job.run_id" :to="detailLink(job.run_id)" class="text-button">
+          查看实时运行详情 →
+        </RouterLink>
       </article>
     </section>
     <section class="panel stack">
@@ -110,14 +110,9 @@ watch(
           }}<span v-if="admin"> · 归属 {{ job.owner_platform_account }}</span>
         </p>
         <p v-if="job.failure" class="notice error">{{ job.failure }}</p>
-        <RouterLink
-          v-if="job.run_id"
-          :to="(admin ? '/admin' : '') + '/runs/' + job.run_id"
-          class="text-button"
-          >
-查看运行结果 →
-</RouterLink
-        >
+        <RouterLink v-if="job.run_id" :to="detailLink(job.run_id)" class="text-button">
+          查看运行结果 →
+        </RouterLink>
       </article>
       <PaginationBar
         :page="query.page.value"

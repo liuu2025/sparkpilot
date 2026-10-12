@@ -56,9 +56,36 @@ func (h Handler) Register(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/v1/admin/douyin/bindings", h.adminGuard(h.adminBindings))
 	mux.HandleFunc("GET /api/v1/admin/douyin/login-attempts", h.adminGuard(h.adminLoginAttempts))
 	mux.HandleFunc("GET /api/v1/admin/douyin/accounts/{uid}", h.adminGuard(h.managementAccount))
+	mux.HandleFunc("POST /api/v1/admin/douyin/accounts/{uid}/credential-check", h.adminGuard(h.adminCredentialCheck))
 	mux.HandleFunc("GET /api/v1/admin/douyin/accounts/{uid}/automation-settings", h.adminGuard(h.managementSettings))
 	mux.HandleFunc("PUT /api/v1/admin/douyin/accounts/{uid}/automation-settings", h.adminGuard(h.managementSave))
 	mux.HandleFunc("PUT /api/v1/admin/douyin/accounts/{uid}/automatic-sending", h.adminGuard(h.managementAutomatic))
+}
+
+func (h Handler) adminCredentialCheck(w http.ResponseWriter, r *http.Request) {
+	adminID, _ := h.Admin(r)
+	ownerID, err := h.Accounts.AdminOwner(adminID, r.PathValue("uid"))
+	if err != nil {
+		failure(w, err)
+		return
+	}
+	result, err := h.Credentials.Start(ownerID, r.PathValue("uid"))
+	if err != nil {
+		switch {
+		case errors.Is(err, application.ErrAccountNotFound):
+			write(w, http.StatusNotFound, map[string]string{"error": "抖音账号不存在"})
+		case errors.Is(err, application.ErrCredentialCheckActive), errors.Is(err, application.ErrCredentialInvalid), errors.Is(err, application.ErrCredentialMismatch):
+			write(w, http.StatusConflict, map[string]string{"error": err.Error()})
+		default:
+			write(w, http.StatusInternalServerError, map[string]string{"error": "无法开始检测登录凭证"})
+		}
+		return
+	}
+	if err = h.Accounts.AuditAdminAction(adminID, ownerID, r.PathValue("uid"), "admin_check_credential"); err != nil {
+		write(w, http.StatusInternalServerError, map[string]string{"error": "检测已开始，但无法写入操作审计"})
+		return
+	}
+	write(w, http.StatusAccepted, result)
 }
 
 func (h Handler) adminLoginAttempts(w http.ResponseWriter, r *http.Request) {

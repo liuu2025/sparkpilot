@@ -181,10 +181,6 @@ func TestWhitespaceOnlyMessageCannotEnterTestQueue(t *testing.T) {
 	if _, err := repository.EnqueueTest("u1", "a1", now); !errors.Is(err, application.ErrMessageEmpty) {
 		t.Fatalf("whitespace-only message enqueue error=%v", err)
 	}
-	var usage int
-	if err := repository.DB.QueryRow("SELECT COUNT(*) FROM daily_test_usage WHERE owner_user_id='u1' AND douyin_uid='a1'").Scan(&usage); err != nil || usage != 0 {
-		t.Fatalf("blocked test consumed quota: usage=%d err=%v", usage, err)
-	}
 }
 
 func TestWhitespaceOnlyLegacyMessageCannotEnterScheduledQueue(t *testing.T) {
@@ -203,34 +199,17 @@ func TestWhitespaceOnlyLegacyMessageCannotEnterScheduledQueue(t *testing.T) {
 	}
 }
 
-func TestDailyTestQuotaPerDouyinAccount(t *testing.T) {
+func TestTestRunsHaveNoSeparateDailyCountLimit(t *testing.T) {
 	repository := openQueueTestDB(t)
 	now := time.Date(2026, 9, 27, 11, 0, 0, 0, time.FixedZone("CST", 8*60*60))
-	for index := 0; index < 2; index++ {
+	for index := 0; index < 4; index++ {
 		if _, err := repository.EnqueueTest("u1", "a1", now); err != nil {
-			t.Fatal(err)
+			t.Fatalf("test run %d: %v", index+1, err)
 		}
 	}
-	if _, err := repository.EnqueueTest("u1", "a1", now); !errors.Is(err, application.ErrDailyTestLimit) {
-		t.Fatalf("third test error=%v", err)
-	}
-	if err := repository.ResetDailyTestUsage("admin", "1", "a1", "2026-09-27", now); err != nil {
-		t.Fatalf("admin reset: %v", err)
-	}
-	if _, err := repository.EnqueueTest("u1", "a1", now); err != nil {
-		t.Fatalf("test after admin reset: %v", err)
-	}
-	var auditCount int
-	if err := repository.DB.QueryRow("SELECT COUNT(*) FROM admin_audit_log WHERE action='reset_daily_test_usage'").Scan(&auditCount); err != nil || auditCount != 1 {
-		t.Fatalf("admin reset audit count=%d err=%v", auditCount, err)
-	}
-	if _, err := repository.EnqueueTest("u1", "a2", now); err != nil {
-		t.Fatalf("quota was not isolated per douyin account: %v", err)
-	}
-	for index := 0; index < 3; index++ {
-		if _, err := repository.EnqueueTest("admin", "root", now); err != nil {
-			t.Fatalf("admin test %d: %v", index, err)
-		}
+	var queued int
+	if err := repository.DB.QueryRow("SELECT COUNT(*) FROM execution_queue WHERE owner_user_id='u1' AND douyin_uid='a1' AND source='test'").Scan(&queued); err != nil || queued != 4 {
+		t.Fatalf("queued test runs=%d err=%v", queued, err)
 	}
 }
 
@@ -244,11 +223,6 @@ func TestCredentialStatusBlocksQueueBeforeBrowserWork(t *testing.T) {
 	if _, err := repository.EnqueueTest("u1", "a1", now); !errors.Is(err, application.ErrCredentialInvalid) {
 		t.Fatalf("invalid credential enqueue error=%v", err)
 	}
-	var usage int
-	if err := repository.DB.QueryRow("SELECT COUNT(*) FROM daily_test_usage WHERE owner_user_id='u1' AND douyin_uid='a1'").Scan(&usage); err != nil || usage != 0 {
-		t.Fatalf("blocked test consumed quota: usage=%d err=%v", usage, err)
-	}
-
 	if _, err := repository.DB.Exec(`INSERT INTO execution_queue(owner_user_id,douyin_uid,source,ready_at,message_text)
 	  VALUES('u1','a1','test',?,'hello')`, now.UTC().UnixMilli()); err != nil {
 		t.Fatal(err)
@@ -358,9 +332,9 @@ func TestScheduledRunsAreLimitedToTwoPerDouyinAndDay(t *testing.T) {
 			t.Fatalf("third scheduled occurrence bypassed daily limit: count=%d", count)
 		}
 	}
-	localDate, scheduled, tests, admin, err := repository.DailyOperationUsage("u1", "a1", now)
-	if err != nil || localDate != "2026-09-27" || scheduled != 2 || tests != 0 || admin {
-		t.Fatalf("usage date=%s scheduled=%d tests=%d admin=%v err=%v", localDate, scheduled, tests, admin, err)
+	localDate, scheduled, err := repository.DailyOperationUsage("u1", "a1", now)
+	if err != nil || localDate != "2026-09-27" || scheduled != 2 {
+		t.Fatalf("usage date=%s scheduled=%d err=%v", localDate, scheduled, err)
 	}
 	dayStart := time.Date(2026, 9, 27, 0, 0, 0, 0, location)
 	var cancelled, active int

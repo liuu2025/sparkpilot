@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { ref } from 'vue'
+import { useRoute } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { adminApi } from '../adapters/api'
 import { useCollection } from '../application/useCollection'
@@ -8,6 +9,7 @@ import CollectionShell from '../components/CollectionShell.vue'
 import StatusBadge from '@/shared/components/StatusBadge.vue'
 import { dateTime, errorText } from '@/shared/lib/format'
 import { subscriptionSummaryText } from '@/modules/subscription/domain/summary'
+const route = useRoute()
 const { data, error, loading, load, query } = useCollection(async (p) => {
   const result = await adminApi.users(p)
   return { items: result.users, total: result.total }
@@ -57,9 +59,8 @@ async function change(user: PlatformUser) {
     @page="(v) => query.set({ page: v }, false)"
     @size="(v) => query.set({ size: v })"
   >
-    <template #filters
-      >
-<form class="filter-bar wrap" @submit.prevent="query.set({ query: search, status: state })">
+    <template #filters>
+      <form class="filter-bar wrap" @submit.prevent="query.set({ query: search, status: state })">
         <input
           v-model="search"
           class="search-field"
@@ -74,8 +75,7 @@ async function change(user: PlatformUser) {
 </select
         ><button class="btn secondary">查询</button>
       </form>
-</template
-    >
+    </template>
     <div class="desktop-table table-scroll">
       <table class="data-table">
         <thead>
@@ -84,6 +84,7 @@ async function change(user: PlatformUser) {
             <th>抖音号 / 注册时间</th>
             <th>状态</th>
             <th>套餐</th>
+            <th>永久额度</th>
             <th>操作</th>
           </tr>
         </thead>
@@ -109,19 +110,29 @@ async function change(user: PlatformUser) {
               <span class="small">{{ subscriptionSummaryText(user.subscription) }}</span>
             </td>
             <td>
+              <strong>{{ user.permanent_quota_remaining }}</strong> 条
+            </td>
+            <td>
               <RouterLink
                 :to="{ path: '/admin/accounts', query: { owner_account: user.account } }"
                 class="text-button"
-                >
-抖音号
-</RouterLink
               >
+                抖音号
+              </RouterLink>
               ·
               <RouterLink
-                :to="{ path: '/admin/runs', query: { owner_account: user.account, days: '0' } }"
+                :to="{
+                  path: '/admin/runs',
+                  query: {
+                    owner_account: user.account,
+                    scope: 'account',
+                    days: '0',
+                    account_return_to: route.fullPath,
+                  },
+                }"
                 class="text-button"
-                >
-记录
+              >
+                账号运行记录
 </RouterLink
               ><button
                 v-if="user.role !== 'admin' && user.status !== 'cancelled'"
@@ -152,19 +163,28 @@ async function change(user: PlatformUser) {
         </p>
         <p class="small muted">创建于 {{ dateTime(user.created_at, true) }}</p>
         <p class="small muted">套餐：{{ subscriptionSummaryText(user.subscription) }}</p>
+        <p class="small muted">永久额度：{{ user.permanent_quota_remaining }} 条</p>
         <p v-if="user.disabled_reason" class="notice">{{ user.disabled_reason }}</p>
         <div class="row wrap">
           <RouterLink
             class="text-button"
             :to="{ path: '/admin/accounts', query: { owner_account: user.account } }"
-            >
-抖音号
+          >
+            抖音号
 </RouterLink
           ><RouterLink
             class="text-button"
-            :to="{ path: '/admin/runs', query: { owner_account: user.account, days: '0' } }"
-            >
-全部记录
+            :to="{
+              path: '/admin/runs',
+              query: {
+                owner_account: user.account,
+                scope: 'account',
+                days: '0',
+                account_return_to: route.fullPath,
+              },
+            }"
+          >
+            账号运行记录
 </RouterLink
           ><button
             v-if="user.role !== 'admin' && user.status !== 'cancelled'"

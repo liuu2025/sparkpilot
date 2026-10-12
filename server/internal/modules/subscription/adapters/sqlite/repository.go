@@ -16,8 +16,12 @@ func (r Repository) Status(ownerID string, now time.Time) (domain.Status, error)
 	if err := r.DB.QueryRow("SELECT role FROM platform_users WHERE id=?", ownerID).Scan(&role); err != nil {
 		return domain.Status{}, err
 	}
-	limit := domain.DailyTargetLimit
-	status := domain.Status{Unlimited: role == "admin", DailyTargetLimit: &limit, Entitlements: []domain.Entitlement{}}
+	quota, err := r.quotaStatus(ownerID, now)
+	if err != nil {
+		return domain.Status{}, err
+	}
+	limit := quota.DailyLimit
+	status := domain.Status{Unlimited: role == "admin", DailyTargetLimit: &limit, Entitlements: []domain.Entitlement{}, Quota: quota}
 	if status.Unlimited {
 		status.Active, status.DailyTargetLimit = true, nil
 	}
@@ -39,6 +43,18 @@ func (r Repository) Status(ownerID string, now time.Time) (domain.Status, error)
 	}
 	if err = rows.Err(); err != nil {
 		return domain.Status{}, err
+	}
+	if role != "admin" {
+		var lifecycle int
+		if err = r.DB.QueryRow(`SELECT account_lifecycle_no FROM platform_users WHERE id=?`, ownerID).Scan(&lifecycle); err != nil {
+			return domain.Status{}, err
+		}
+		if err = r.DB.QueryRow(`SELECT EXISTS(SELECT 1 FROM long_term_authorizations WHERE owner_user_id=? AND owner_lifecycle_no=? AND revoked_at IS NULL)`, ownerID, lifecycle).Scan(&status.LongTermAuthorized); err != nil {
+			return domain.Status{}, err
+		}
+		if status.LongTermAuthorized {
+			status.Active = true
+		}
 	}
 	if status.Active && !status.Unlimited {
 		coverageEnd := now.UTC()
@@ -105,7 +121,8 @@ func (r Repository) ListOffers(ownerID string, now time.Time) ([]domain.Offer, e
 
 func (r Repository) HasActive(ownerID string, at time.Time) (bool, error) {
 	var role string
-	if err := r.DB.QueryRow("SELECT role FROM platform_users WHERE id=?", ownerID).Scan(&role); err != nil {
+	var lifecycle int
+	if err := r.DB.QueryRow("SELECT role,account_lifecycle_no FROM platform_users WHERE id=?", ownerID).Scan(&role, &lifecycle); err != nil {
 		return false, err
 	}
 	if role == "admin" {
@@ -113,6 +130,7 @@ func (r Repository) HasActive(ownerID string, at time.Time) (bool, error) {
 	}
 	var active bool
 	err := r.DB.QueryRow(`SELECT EXISTS(SELECT 1 FROM package_entitlements
-	  WHERE owner_user_id=? AND starts_at<=? AND expires_at>? AND terminated_at IS NULL)`, ownerID, at.UTC().UnixMilli(), at.UTC().UnixMilli()).Scan(&active)
+	  WHERE owner_user_id=? AND starts_at<=? AND expires_at>? AND terminated_at IS NULL)
+	  OR EXISTS(SELECT 1 FROM long_term_authorizations WHERE owner_user_id=? AND owner_lifecycle_no=? AND revoked_at IS NULL)`, ownerID, at.UTC().UnixMilli(), at.UTC().UnixMilli(), ownerID, lifecycle).Scan(&active)
 	return active, err
 }

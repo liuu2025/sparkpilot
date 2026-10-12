@@ -31,7 +31,7 @@ type fakeAllowances struct {
 	err    error
 }
 
-func (f fakeAllowances) ReserveDailyTargets(_ string, _ string, requested int, _ time.Time) (subscriptiondomain.Allowance, error) {
+func (f fakeAllowances) ReserveDailyTargets(_ string, _ string, _ string, requested int, _ time.Time) (subscriptiondomain.Allowance, error) {
 	if f.err != nil {
 		return subscriptiondomain.Allowance{}, f.err
 	}

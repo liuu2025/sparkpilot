@@ -31,6 +31,7 @@ type AdminUser struct {
 	CancelledAt        *time.Time                 `json:"cancelled_at,omitempty"`
 	LifecycleNo        int                        `json:"lifecycle_no"`
 	DouyinAccountCount int                        `json:"douyin_account_count"`
+	PermanentQuota     int                        `json:"permanent_quota_remaining"`
 	Subscription       subscriptiondomain.Summary `json:"subscription"`
 }
 

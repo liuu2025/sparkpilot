@@ -115,12 +115,76 @@ func (s *Service) HasActive(ownerID string, at time.Time) (bool, error) {
 	return s.repository.HasActive(ownerID, at)
 }
 
-func (s *Service) ReserveDailyTargets(ownerID, douyinUID string, requested int, at time.Time) (domain.Allowance, error) {
-	return s.repository.ReserveDailyTargets(ownerID, douyinUID, requested, at)
+func (s *Service) ReserveDailyTargets(ownerID, douyinUID, runID string, requested int, at time.Time) (domain.Allowance, error) {
+	return s.repository.ReserveDailyTargets(ownerID, douyinUID, runID, requested, at)
 }
 
 func (s *Service) DailyTargetUsage(ownerID, douyinUID string, at time.Time) (used, limit int, unlimited bool, err error) {
 	return s.repository.DailyTargetUsage(ownerID, douyinUID, at)
+}
+
+func (s *Service) DailyDouyinTargetUsage(ownerID, douyinUID string, at time.Time) (int, error) {
+	return s.repository.DailyDouyinTargetUsage(ownerID, douyinUID, at)
+}
+
+func (s *Service) ListQuotaLedger(ownerID string, limit, offset int) (domain.QuotaLedgerPage, error) {
+	if limit < 1 || limit > 100 || offset < 0 {
+		return domain.QuotaLedgerPage{}, ErrInvalidPackage
+	}
+	return s.repository.ListQuotaLedger(ownerID, limit, offset)
+}
+
+func (s *Service) ListAdminQuotaLedger(adminID string, filter domain.AdminQuotaLedgerFilter) (domain.QuotaLedgerPage, error) {
+	filter.TargetAccount = strings.TrimSpace(filter.TargetAccount)
+	if filter.Limit < 1 || filter.Limit > 100 || filter.Offset < 0 || len(filter.TargetAccount) > 100 {
+		return domain.QuotaLedgerPage{}, ErrInvalidPackage
+	}
+	return s.repository.ListAdminQuotaLedger(adminID, filter)
+}
+
+func (s *Service) GrantPermanentQuota(adminID string, input domain.QuotaGrant) (domain.QuotaStatus, error) {
+	input.TargetAccount, input.Note = strings.TrimSpace(input.TargetAccount), strings.TrimSpace(input.Note)
+	if input.TargetAccount == "" || input.Amount < 1 || input.Amount > 1000000 || len([]rune(input.Note)) > 500 {
+		return domain.QuotaStatus{}, ErrInvalidPackage
+	}
+	return s.repository.GrantPermanentQuota(adminID, input, time.Now())
+}
+
+func (s *Service) QuotaSettings(adminID string) ([]domain.DailyQuotaSetting, error) {
+	return s.repository.QuotaSettings(adminID)
+}
+func (s *Service) ScheduleDailyQuota(adminID string, limit int, effectiveMode string) (domain.DailyQuotaSetting, error) {
+	if effectiveMode == "" {
+		effectiveMode = "next_day"
+	}
+	if limit < 0 || limit > 100000 || (effectiveMode != "next_day" && effectiveMode != "immediate") {
+		return domain.DailyQuotaSetting{}, ErrInvalidPackage
+	}
+	return s.repository.ScheduleDailyQuota(adminID, limit, effectiveMode, time.Now())
+}
+func (s *Service) BulkGrantEstimate(adminID string) (int, error) {
+	return s.repository.BulkGrantEstimate(adminID)
+}
+func (s *Service) BulkGrant(adminID string, input domain.BulkGrant) (domain.BulkGrantResult, error) {
+	input.RequestID = strings.TrimSpace(input.RequestID)
+	if validate(input.ValidityType, input.DurationDays, input.FixedExpiresAt) != nil || len(input.RequestID) > 100 {
+		return domain.BulkGrantResult{}, ErrInvalidPackage
+	}
+	return s.repository.BulkGrant(adminID, input, time.Now())
+}
+func (s *Service) GrantLongTerm(adminID, targetAccount, note string) (domain.LongTermAuthorization, error) {
+	targetAccount, note = strings.TrimSpace(targetAccount), strings.TrimSpace(note)
+	if targetAccount == "" || len([]rune(note)) > 500 {
+		return domain.LongTermAuthorization{}, ErrInvalidPackage
+	}
+	return s.repository.GrantLongTerm(adminID, targetAccount, note, time.Now())
+}
+func (s *Service) RevokeLongTerm(adminID, targetAccount, reason string) error {
+	targetAccount, reason = strings.TrimSpace(targetAccount), strings.TrimSpace(reason)
+	if targetAccount == "" || len([]rune(reason)) > 500 {
+		return ErrInvalidPackage
+	}
+	return s.repository.RevokeLongTerm(adminID, targetAccount, reason, time.Now())
 }
 
 func (s *Service) GenerateRedemptionCodes(adminID string, input domain.GenerateRedemptionCodes) ([]domain.RedemptionCode, error) {
@@ -180,6 +244,7 @@ func (s *Service) RedeemCode(ownerID, text string) (domain.RedemptionResult, err
 const redemptionAlphabet = "ABCDEFGHJKMNPQRSTUVWXYZ23456789"
 
 var redemptionPattern = regexp.MustCompile(`(?i)SPK\s*-\s*([A-HJ-KM-NP-Z2-9]{4})\s*-\s*([A-HJ-KM-NP-Z2-9]{4})\s*-\s*([A-HJ-KM-NP-Z2-9]{4})\s*-\s*([A-HJ-KM-NP-Z2-9]{4})`)
+var quotaCodePattern = regexp.MustCompile(`(?i)SPQ\s*-\s*([A-HJ-KM-NP-Z2-9]{4})\s*-\s*([A-HJ-KM-NP-Z2-9]{4})\s*-\s*([A-HJ-KM-NP-Z2-9]{4})\s*-\s*([A-HJ-KM-NP-Z2-9]{4})`)
 
 func ExtractRedemptionCodes(text string) []string {
 	for _, dash := range []string{"‐", "‑", "‒", "–", "—", "―", "−", "－"} {
@@ -214,6 +279,9 @@ func RedemptionMessage(days int, code string) string {
 }
 
 func generateRedemptionCode() (string, error) {
+	return generateCode("SPK")
+}
+func generateCode(prefix string) (string, error) {
 	raw := make([]byte, 16)
 	maximum := big.NewInt(int64(len(redemptionAlphabet)))
 	for index := range raw {
@@ -223,7 +291,84 @@ func generateRedemptionCode() (string, error) {
 		}
 		raw[index] = redemptionAlphabet[value.Int64()]
 	}
-	return "SPK-" + string(raw[0:4]) + "-" + string(raw[4:8]) + "-" + string(raw[8:12]) + "-" + string(raw[12:16]), nil
+	return prefix + "-" + string(raw[0:4]) + "-" + string(raw[4:8]) + "-" + string(raw[8:12]) + "-" + string(raw[12:16]), nil
+}
+
+func extractCodes(text string, pattern *regexp.Regexp, prefix string) []string {
+	for _, dash := range []string{"‐", "‑", "‒", "–", "—", "―", "−", "－"} {
+		text = strings.ReplaceAll(text, dash, "-")
+	}
+	seen := map[string]bool{}
+	out := []string{}
+	for _, m := range pattern.FindAllStringSubmatchIndex(text, -1) {
+		if (m[0] > 0 && asciiAlphaNumeric(text[m[0]-1])) || (m[1] < len(text) && asciiAlphaNumeric(text[m[1]])) {
+			continue
+		}
+		code := prefix + "-" + strings.ToUpper(text[m[2]:m[3]]) + "-" + strings.ToUpper(text[m[4]:m[5]]) + "-" + strings.ToUpper(text[m[6]:m[7]]) + "-" + strings.ToUpper(text[m[8]:m[9]])
+		if !seen[code] {
+			seen[code] = true
+			out = append(out, code)
+		}
+	}
+	return out
+}
+
+func (s *Service) GenerateQuotaCodes(adminID string, amount, count int) ([]domain.QuotaRedemptionCode, error) {
+	if amount < 1 || amount > 1000000 || count < 1 || count > 100 {
+		return nil, ErrInvalidPackage
+	}
+	codes := make([]string, count)
+	for i := range codes {
+		v, err := generateCode("SPQ")
+		if err != nil {
+			return nil, err
+		}
+		codes[i] = v
+	}
+	return s.repository.GenerateQuotaCodes(adminID, amount, count, codes, time.Now())
+}
+func (s *Service) ListQuotaCodes(adminID string, filter domain.QuotaCodeFilter) (domain.QuotaCodePage, error) {
+	if filter.Limit < 1 || filter.Limit > 100 || filter.Offset < 0 {
+		return domain.QuotaCodePage{}, ErrInvalidPackage
+	}
+	return s.repository.ListQuotaCodes(adminID, filter)
+}
+func (s *Service) RevealQuotaCodes(adminID string, ids []string) ([]domain.QuotaRedemptionCode, error) {
+	if len(ids) < 1 || len(ids) > 100 {
+		return nil, ErrInvalidPackage
+	}
+	return s.repository.RevealQuotaCodes(adminID, ids)
+}
+func (s *Service) QuotaCodeMessage(adminID, id string) (string, error) {
+	return s.repository.QuotaCodeMessage(adminID, strings.TrimSpace(id))
+}
+func (s *Service) RevokeQuotaCode(adminID, id string) error {
+	return s.repository.RevokeQuotaCode(adminID, strings.TrimSpace(id), time.Now())
+}
+func (s *Service) RedeemQuotaCode(ownerID, text string) (domain.QuotaRedemptionResult, error) {
+	if len([]rune(text)) > 4096 {
+		return domain.QuotaRedemptionResult{}, ErrRedemptionTooLong
+	}
+	codes := extractCodes(text, quotaCodePattern, "SPQ")
+	if len(codes) == 0 {
+		return domain.QuotaRedemptionResult{}, ErrCodeRequired
+	}
+	if len(codes) > 1 {
+		return domain.QuotaRedemptionResult{}, ErrMultipleCodes
+	}
+	return s.repository.RedeemQuotaCode(ownerID, codes[0], time.Now())
+}
+
+func (s *Service) ListLongTerm(adminID string, filter domain.LongTermAuthorizationFilter) (domain.LongTermAuthorizationPage, error) {
+	if filter.Limit < 1 || filter.Limit > 100 || filter.Offset < 0 {
+		return domain.LongTermAuthorizationPage{}, ErrInvalidPackage
+	}
+	switch filter.State {
+	case "", "active", "revoked", "superseded":
+	default:
+		return domain.LongTermAuthorizationPage{}, ErrInvalidPackage
+	}
+	return s.repository.ListLongTerm(adminID, filter)
 }
 
 func validate(kind string, days *int, fixed *time.Time) error {

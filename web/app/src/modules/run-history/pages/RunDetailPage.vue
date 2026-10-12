@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { watch } from 'vue'
+import { computed, watch } from 'vue'
 import { useRoute } from 'vue-router'
 import { usePageQuery } from '@/shared/composables/usePageQuery'
 import { useResource } from '@/shared/composables/useResource'
@@ -15,6 +15,16 @@ const route = useRoute(),
   admin = !!route.meta.admin,
   id = String(route.params.id),
   query = usePageQuery(30)
+const backTarget = computed(() => {
+  const requested = String(route.query.return_to || '')
+  const requestedPath = requested.split('?')[0]
+  const allowed = admin ? ['/admin/runs', '/admin/queue'] : ['/runs', '/queue']
+  return allowed.includes(requestedPath) ? requested : admin ? '/admin/runs' : '/runs'
+})
+const backLabel = computed(() => {
+  if (backTarget.value.split('?')[0].endsWith('/queue')) return '返回任务队列'
+  return backTarget.value.includes('scope=account') ? '返回账号运行记录' : '返回运行记录'
+})
 const run = useResource(
   () => runsApi.detail(admin, id),
   null as Run | null,
@@ -58,7 +68,8 @@ watch(
   <div class="stack">
     <PageHeader
       :title="(run.data.value?.account_nickname || '抖音号') + ' · 运行详情'"
-      :back="admin ? '/admin/runs' : '/runs'"
+      :back="backTarget"
+      :back-label="backLabel"
       description="查看本次运行的处理路径、发送结果与错误现场。"
     />
     <StatePanel :loading="run.loading.value" :error="run.error.value" @retry="run.load()" />

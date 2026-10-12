@@ -1,10 +1,15 @@
 <script setup lang="ts">
+import { useRoute } from 'vue-router'
 import type { Run } from '../domain/types'
 import { displayRunStatus, sourceName } from '../domain/types'
 import { dateTime, duration } from '@/shared/lib/format'
 import StatusBadge from '@/shared/components/StatusBadge.vue'
 defineProps<{ runs: Run[]; admin: boolean }>()
-const link = (id: string, admin: boolean) => (admin ? '/admin' : '') + '/runs/' + id
+const route = useRoute()
+const link = (id: string, admin: boolean) => ({
+  path: (admin ? '/admin' : '') + '/runs/' + id,
+  query: { return_to: route.fullPath },
+})
 </script>
 <template>
   <div class="desktop-table table-scroll" data-scroll-container>
@@ -53,10 +58,9 @@ const link = (id: string, admin: boolean) => (admin ? '/admin' : '') + '/runs/' 
               :to="link(run.id, admin)"
               class="text-button"
               :aria-label="'查看' + (run.display_id || run.id)"
-              >
-查看
-</RouterLink
             >
+              查看
+            </RouterLink>
           </td>
         </tr>
       </tbody>
@@ -94,11 +98,9 @@ const link = (id: string, admin: boolean) => (admin ? '/admin' : '') + '/runs/' 
         <span
           >快速 {{ run.method_counts.fast_scan }} · 兜底 {{ run.method_counts.precise_fallback }} ·
           {{ duration(run.timing.total_elapsed_ms) }}</span
-        ><RouterLink :to="link(run.id, admin)" :aria-label="'查看' + (run.display_id || run.id)"
-          >
-详情 →
-</RouterLink
-        >
+        ><RouterLink :to="link(run.id, admin)" :aria-label="'查看' + (run.display_id || run.id)">
+          详情 →
+        </RouterLink>
       </div>
     </article>
   </div>

@@ -16,6 +16,7 @@ func TestDisableUserRevokesAccessAndCancelsOnlyQueuedWork(t *testing.T) {
 	for _, statement := range []string{
 		`INSERT INTO platform_users(id,account,role,password_salt,password_hash) VALUES('admin','100000','admin','s','h')`,
 		`INSERT INTO platform_users(id,account,role,password_salt,password_hash) VALUES('user','100001','user','s','h')`,
+		`INSERT INTO permanent_quota_wallets(owner_user_id,owner_lifecycle_no,balance,updated_at) VALUES('user',1,42,1)`,
 		`INSERT INTO platform_sessions(token_hash,user_id,expires_at) VALUES('token','user',9999999999999)`,
 		`INSERT INTO douyin_accounts(uid,owner_user_id,douyin_id,nickname,management_order,automatic_sending_enabled,storage_state) VALUES('d','user','123','nick',1,1,'{}')`,
 		`INSERT INTO automation_settings(douyin_uid,message_text,schedule_first_minute) VALUES('d','hello',60)`,
@@ -44,7 +45,7 @@ func TestDisableUserRevokesAccessAndCancelsOnlyQueuedWork(t *testing.T) {
 		t.Fatalf("unexpected disable result: status=%s sessions=%d automatic=%d queued=%d running=%d audits=%d", status, sessions, automatic, queued, running, audits)
 	}
 	page, err := repository.ListUsers("admin", domain.UserFilter{Status: "disabled", Limit: 20})
-	if err != nil || page.Total != 1 || len(page.Users) != 1 || page.Users[0].Account != "100001" {
+	if err != nil || page.Total != 1 || len(page.Users) != 1 || page.Users[0].Account != "100001" || page.Users[0].PermanentQuota != 42 {
 		t.Fatalf("unexpected admin list: %#v %v", page, err)
 	}
 }

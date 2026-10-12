@@ -802,7 +802,7 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/v1/automation/dry-runs": {
+    "/api/v1/admin/automation/dry-runs": {
         parameters: {
             query?: never;
             header?: never;
@@ -811,7 +811,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** 创建不会输入或发送消息的置顶会话只读检查 */
+        /** 管理员为指定抖音号创建不会输入或发送消息的只读检查 */
         post: {
             parameters: {
                 query?: never;
@@ -836,6 +836,7 @@ export interface paths {
                         "application/json": components["schemas"]["AutomationRun"];
                     };
                 };
+                403: components["responses"]["Error"];
                 404: components["responses"]["Error"];
                 409: components["responses"]["Error"];
             };
@@ -891,7 +892,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** 查询指定抖音号当天的发送与手动测试用量 */
+        /** 查询指定抖音号当天的发送与平台账号共享额度 */
         get: {
             parameters: {
                 query: {
@@ -903,7 +904,7 @@ export interface paths {
             };
             requestBody?: never;
             responses: {
-                /** @description 今日用量；只读检查不占用其中任何额度 */
+                /** @description 当前抖音号今日发送统计和平台账号共享额度 */
                 200: {
                     headers: {
                         [name: string]: unknown;
@@ -1136,54 +1137,6 @@ export interface paths {
         };
         put?: never;
         post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/admin/test-usage/reset": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /** 管理员重置指定平台账号下单个抖音号的每日测试次数 */
-        post: {
-            parameters: {
-                query?: never;
-                header?: never;
-                path?: never;
-                cookie?: never;
-            };
-            requestBody: {
-                content: {
-                    "application/json": {
-                        platform_account: string;
-                        douyin_uid: string;
-                        /**
-                         * Format: date
-                         * @description 省略时使用 Asia/Shanghai 当天
-                         */
-                        local_date?: string;
-                    };
-                };
-            };
-            responses: {
-                /** @description 已重置并写入管理员审计日志 */
-                204: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content?: never;
-                };
-                403: components["responses"]["Error"];
-                404: components["responses"]["Error"];
-            };
-        };
         delete?: never;
         options?: never;
         head?: never;
@@ -1723,6 +1676,453 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/subscription/quota-ledger": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 查询当前平台注册周期的永久额度增减记录 */
+        get: {
+            parameters: {
+                query?: {
+                    limit?: number;
+                    offset?: number;
+                };
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description 永久额度记录，不向普通用户返回平台账号 */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["QuotaLedgerPage"];
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/subscription/quota-redemptions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** 从纯卡密或整段说明中识别并兑换永久额度卡密 */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": {
+                        text: string;
+                    };
+                };
+            };
+            responses: {
+                /** @description 当前账号此前已兑换 */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+                /** @description 兑换成功 */
+                201: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["QuotaRedemptionResult"];
+                    };
+                };
+                400: components["responses"]["Error"];
+                409: components["responses"]["Error"];
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/subscription/grants/bulk-estimate": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 统计当前可参加全体直接发放的普通平台账号 */
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description 预计人数 */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            recipient_count: number;
+                        };
+                    };
+                };
+                403: components["responses"]["Error"];
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/subscription/grants/bulk": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** 向确认时全部正常普通平台账号直接发放时限套餐 */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": components["schemas"]["PackageValidityInput"] & {
+                        /** @description 重试幂等标识 */
+                        request_id?: string;
+                    };
+                };
+            };
+            responses: {
+                /** @description 批量发放结果 */
+                201: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["BulkGrantResult"];
+                    };
+                };
+                400: components["responses"]["Error"];
+                403: components["responses"]["Error"];
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/subscription/quota-settings": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 查询每日免费额度设置历史 */
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description 设置历史 */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            settings: components["schemas"]["DailyQuotaSetting"][];
+                        };
+                    };
+                };
+            };
+        };
+        /** 设置全部普通平台账号的每日免费额度 */
+        put: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": {
+                        daily_limit: number;
+                        /**
+                         * @description 次日北京时间零点或立即生效
+                         * @default next_day
+                         * @enum {string}
+                         */
+                        effective_mode?: "next_day" | "immediate";
+                    };
+                };
+            };
+            responses: {
+                /** @description 已安排的设置 */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["DailyQuotaSetting"];
+                    };
+                };
+                400: components["responses"]["Error"];
+                403: components["responses"]["Error"];
+            };
+        };
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/subscription/quota-grants": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** 管理员给指定普通平台账号增加永久额度 */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": {
+                        target_account: string;
+                        amount: number;
+                        note?: string;
+                    };
+                };
+            };
+            responses: {
+                /** @description 增加后的额度状态 */
+                201: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["QuotaStatus"];
+                    };
+                };
+                400: components["responses"]["Error"];
+                403: components["responses"]["Error"];
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/subscription/quota-ledger": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 管理员查询全部平台账号的永久额度增减记录 */
+        get: {
+            parameters: {
+                query?: {
+                    target_account?: string;
+                    limit?: number;
+                    offset?: number;
+                };
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description 管理员额度账本 */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["QuotaLedgerPage"];
+                    };
+                };
+                403: components["responses"]["Error"];
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/subscription/long-term": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 查询长期授权套餐记录 */
+        get: {
+            parameters: {
+                query?: {
+                    /** @description 平台账号部分匹配 */
+                    query?: string;
+                    state?: "active" | "revoked" | "superseded";
+                    limit?: number;
+                    offset?: number;
+                };
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description 长期授权记录 */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["LongTermAuthorizationPage"];
+                    };
+                };
+                403: components["responses"]["Error"];
+            };
+        };
+        put?: never;
+        /** 给指定普通平台账号开通长期授权套餐 */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": {
+                        target_account: string;
+                        note?: string;
+                    };
+                };
+            };
+            responses: {
+                /** @description 已开通 */
+                201: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+                400: components["responses"]["Error"];
+                403: components["responses"]["Error"];
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/subscription/long-term/{account}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** 撤销指定普通平台账号当前注册周期的长期授权套餐 */
+        delete: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    account: string;
+                };
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": {
+                        reason?: string;
+                    };
+                };
+            };
+            responses: {
+                /** @description 已撤销 */
+                204: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+                400: components["responses"]["Error"];
+                403: components["responses"]["Error"];
+            };
+        };
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/admin/subscription/codes": {
         parameters: {
             query?: never;
@@ -1931,6 +2331,464 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/admin/subscription/quota-codes": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 管理员查询永久额度卡密 */
+        get: {
+            parameters: {
+                query?: {
+                    status?: "unused" | "redeemed" | "revoked";
+                    target_account?: string;
+                    code?: string;
+                    limit?: number;
+                    offset?: number;
+                };
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description 额度卡密列表 */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["QuotaCodePage"];
+                    };
+                };
+            };
+        };
+        put?: never;
+        /** 管理员生成长期有效的永久额度卡密 */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": {
+                        amount: number;
+                        count: number;
+                    };
+                };
+            };
+            responses: {
+                /** @description 已生成本批次额度卡密 */
+                201: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            codes: components["schemas"]["QuotaRedemptionCode"][];
+                        };
+                    };
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/subscription/quota-codes/reveal": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** 管理员显式显示指定额度卡密 */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": {
+                        ids: string[];
+                    };
+                };
+            };
+            responses: {
+                /** @description 包含完整卡密 */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/subscription/quota-codes/{id}/copy": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** 取得包含额度卡密与兑换步骤的单段说明 */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    id: components["parameters"]["ID"];
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description 可复制给用户的说明 */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/subscription/quota-codes/{id}/revoke": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** 作废尚未兑换的额度卡密 */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    id: components["parameters"]["ID"];
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description 已作废 */
+                204: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/support/contacts": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 查询当前显示的官方联系方式 */
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description 联系方式 */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            contacts: components["schemas"]["SupportContact"][];
+                        };
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/support/contacts/{id}/image": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 获取联系方式原始图片 */
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    id: components["parameters"]["ID"];
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description JPG或PNG原图 */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+                404: components["responses"]["Error"];
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/support/contacts": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 管理员查询全部联系方式 */
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description 包含隐藏项的联系方式列表 */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+            };
+        };
+        put?: never;
+        /** 新增联系方式 */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": components["schemas"]["SupportContactInput"];
+                };
+            };
+            responses: {
+                /** @description 已新增 */
+                201: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/support/contacts/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** 编辑联系方式文字、可复制字段和显隐状态 */
+        put: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    id: components["parameters"]["ID"];
+                };
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": components["schemas"]["SupportContactInput"];
+                };
+            };
+            responses: {
+                /** @description 已更新 */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+            };
+        };
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/support/contacts/{id}/image": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** 上传或替换联系方式JPG/PNG原图，最大2MB */
+        put: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    id: components["parameters"]["ID"];
+                };
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "image/jpeg": string;
+                    "image/png": string;
+                };
+            };
+            responses: {
+                /** @description 已更新 */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+            };
+        };
+        post?: never;
+        /** 删除联系方式图片 */
+        delete: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    id: components["parameters"]["ID"];
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description 已删除 */
+                204: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+            };
+        };
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/support/contacts/{id}/move": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** 上移或下移联系方式 */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    id: components["parameters"]["ID"];
+                };
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": {
+                        /** @enum {string} */
+                        direction: "up" | "down";
+                    };
+                };
+            };
+            responses: {
+                /** @description 已处理 */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/automation/runs/{id}": {
         parameters: {
             query?: never;
@@ -1981,17 +2839,17 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * 分页查询当前平台账号的全部运行记录
+         * 分页查询当前平台账号下指定抖音号的运行记录
          * @description 后端分页并按created_at及id倒序稳定排序；列表不携带targets和errors明细，统计字段覆盖整轮。
          */
         get: {
             parameters: {
-                query?: {
+                query: {
                     limit?: number;
                     offset?: number;
                     /** @description 搜索运行编号、抖音昵称或抖音号，百分号和下划线作为普通文字。 */
                     query?: string;
-                    douyin_uid?: string;
+                    douyin_uid: string;
                     /** @description 管理员查询时筛选历史归属账号；普通接口仍受当前注册周期与绑定权限限制。 */
                     owner_account?: string;
                     status?: "created" | "initializing" | "running_fast_scan" | "running_precise_fallback" | "recovering" | "completed" | "completed_recovered" | "completed_with_errors" | "aborted";
@@ -2874,6 +3732,47 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/admin/douyin/accounts/{uid}/credential-check": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** 管理员检测当前绑定抖音号的登录凭证并记录操作审计 */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    uid: components["parameters"]["UID"];
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description 检测已开始 */
+                202: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["CredentialState"];
+                    };
+                };
+                403: components["responses"]["Error"];
+                404: components["responses"]["Error"];
+                409: components["responses"]["Error"];
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/admin/douyin/accounts/{uid}/automatic-sending": {
         parameters: {
             query?: never;
@@ -2947,6 +3846,8 @@ export interface components {
             /** Format: date-time */
             cancelled_at?: string;
             douyin_account_count: number;
+            /** @description 当前注册周期内剩余的永久发送额度 */
+            permanent_quota_remaining: number;
             subscription: components["schemas"]["SubscriptionSummary"];
         };
         DouyinIdentity: {
@@ -3185,9 +4086,9 @@ export interface components {
             snapshot_target_count: number;
             /** @description 本轮从完整快照中冻结并占用额度的目标数 */
             selected_target_count: number;
-            /** @description 因普通账号每日30个目标额度而未选中的数量 */
+            /** @description 因平台账号共享免费额度和永久额度均不足而未选中的数量 */
             skipped_daily_limit_count: number;
-            /** @description 普通账号为30；管理员省略 */
+            /** @description 本次运行采用的平台账号每日免费额度；管理员省略 */
             daily_target_limit?: number;
             daily_targets_used_before: number;
             daily_targets_used_after: number;
@@ -3292,12 +4193,12 @@ export interface components {
         DailyAutomationUsage: {
             /** Format: date */
             local_date: string;
+            /** @description 当前抖音号今天实际占用的发送额度；不作为抖音号独立上限 */
+            douyin_targets_used: number;
             /** @description 定时发送与测试发送共同消耗；按本轮选中目标数计数，失败不返还 */
             daily_targets: components["schemas"]["DailyUsageMetric"];
             /** @description 每个抖音号每天最多两轮；修改发送时间不会增加次数 */
             scheduled_runs: components["schemas"]["DailyUsageMetric"];
-            /** @description 普通账号每个抖音号每天最多两次，管理员不限；加入队列即计数 */
-            test_runs: components["schemas"]["DailyUsageMetric"];
         };
         PackageValidityInput: {
             /** @enum {string} */
@@ -3445,15 +4346,123 @@ export interface components {
             /** Format: date-time */
             revoked_at?: string;
         };
+        QuotaStatus: {
+            /** @enum {string} */
+            model: "legacy_douyin" | "platform_account";
+            daily_limit: number;
+            daily_used: number;
+            daily_remaining: number;
+            permanent_remaining: number;
+            next_daily_limit?: number;
+            /** Format: date-time */
+            next_effective_at?: string;
+        };
+        QuotaLedgerEntry: {
+            /** Format: int64 */
+            id: number;
+            /** @enum {string} */
+            change_type: "admin_grant" | "code_redemption" | "run_reservation";
+            delta: number;
+            balance_before: number;
+            balance_after: number;
+            run_id?: string;
+            /** @description 仅管理员接口用于审计 */
+            douyin_uid?: string;
+            /** @description 仅管理员接口返回 */
+            platform_account?: string;
+            note?: string;
+            /** Format: date-time */
+            created_at: string;
+        };
+        QuotaLedgerPage: {
+            entries: components["schemas"]["QuotaLedgerEntry"][];
+            total: number;
+        };
+        DailyQuotaSetting: {
+            daily_limit: number;
+            /** Format: date-time */
+            effective_at: string;
+            /** Format: date-time */
+            created_at: string;
+        };
+        BulkGrantResult: {
+            batch_id: string;
+            recipient_count: number;
+            success_count: number;
+        };
+        QuotaRedemptionCode: {
+            id: string;
+            masked_code: string;
+            code?: string;
+            amount: number;
+            /** @enum {string} */
+            status: "unused" | "redeemed" | "revoked";
+            /** Format: date-time */
+            created_at: string;
+            redeemed_account?: string;
+            /** Format: date-time */
+            redeemed_at?: string;
+            /** Format: date-time */
+            revoked_at?: string;
+        };
+        QuotaCodePage: {
+            codes: components["schemas"]["QuotaRedemptionCode"][];
+            total: number;
+        };
+        QuotaRedemptionResult: {
+            amount: number;
+            balance: number;
+            already_redeemed: boolean;
+        };
+        LongTermAuthorization: {
+            /** Format: int64 */
+            id: number;
+            platform_account: string;
+            lifecycle_no: number;
+            /** Format: date-time */
+            granted_at: string;
+            /** Format: date-time */
+            revoked_at?: string;
+            /** @enum {string} */
+            state: "active" | "revoked" | "superseded";
+            note?: string;
+            revocation_reason?: string;
+        };
+        LongTermAuthorizationPage: {
+            authorizations: components["schemas"]["LongTermAuthorization"][];
+            total: number;
+        };
+        SupportContactField: {
+            /** Format: int64 */
+            id?: number;
+            label: string;
+            value: string;
+            button_label: string;
+        };
+        SupportContactInput: {
+            /** @enum {string} */
+            kind: "qq_group" | "wechat_group" | "official_account" | "other";
+            title: string;
+            summary: string;
+            description: string;
+            visible: boolean;
+            fields: components["schemas"]["SupportContactField"][];
+        };
+        SupportContact: components["schemas"]["SupportContactInput"] & {
+            /** Format: int64 */
+            id: number;
+            has_image: boolean;
+            /** Format: int64 */
+            image_version: number;
+        };
         SubscriptionStatus: {
             /** @description 仅管理员为true */
             unlimited: boolean;
             active: boolean;
-            /**
-             * @description 管理员省略
-             * @constant
-             */
-            daily_target_limit?: 30;
+            /** @description 当前每日免费额度；管理员省略 */
+            daily_target_limit?: number;
+            long_term_authorized: boolean;
+            quota: components["schemas"]["QuotaStatus"];
             /** Format: date-time */
             active_until?: string;
             entitlements: components["schemas"]["PackageEntitlement"][];

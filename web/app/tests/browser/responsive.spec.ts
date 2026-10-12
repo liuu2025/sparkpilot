@@ -18,6 +18,9 @@ const paths = [
   '/admin/audit',
   '/admin/packages',
   '/admin/codes',
+  '/admin/quota-codes',
+  '/admin/quota',
+  '/admin/authorization',
 ]
 for (const width of [360, 390, 430, 1365]) {
   test('all pages fit ' + width, async ({ page }) => {
@@ -62,7 +65,7 @@ test('320px fallback, landscape, and filters', async ({ page }) => {
 test('pagination, detail navigation and unknown result stay distinct', async ({ page }) => {
   await fixtures(page)
   await page.setViewportSize({ width: 390, height: 844 })
-  await page.goto('/runs')
+  await page.goto('/runs?douyin_uid=dy-test')
   await expect(page.locator('.mobile-records .record-card')).toHaveCount(10)
   await page.getByRole('button', { name: '下一页', exact: true }).click()
   await expect(page).toHaveURL(/page=2/)
@@ -73,13 +76,48 @@ test('pagination, detail navigation and unknown result stay distinct', async ({ 
   await page.getByRole('link', { name: '← 返回' }).click()
   await expect(page).toHaveURL(/page=2/)
 })
+test('account scoped administrator runs keep their scope and return path', async ({ page }) => {
+  await fixtures(page)
+  await page.setViewportSize({ width: 1365, height: 900 })
+  await page.goto('/admin/users?query=100001')
+  await page.getByRole('link', { name: '账号运行记录' }).click()
+  await expect(page).toHaveURL(/owner_account=100000/)
+  await expect(page).toHaveURL(/scope=account/)
+  await expect(page.getByRole('heading', { name: '账号运行记录' })).toBeVisible()
+  await expect(page.getByText('仅查看平台账号 100000 管理的所有抖音号运行记录。')).toBeVisible()
+
+  await page.getByRole('button', { name: '筛选', exact: true }).click()
+  await page.getByRole('button', { name: '重置', exact: true }).click()
+  await expect(page).toHaveURL(/owner_account=100000/)
+  await expect(page).toHaveURL(/scope=account/)
+
+  await page.locator('.records-panel .desktop-table tbody tr').first().getByRole('link').click()
+  await page.getByRole('link', { name: '← 返回账号运行记录' }).click()
+  await expect(page).toHaveURL(/owner_account=100000/)
+  await page.getByRole('link', { name: '← 返回平台账号' }).click()
+  await expect(page).toHaveURL(/\/admin\/users\?query=100001/)
+})
+test('task queue lives under profile without a duplicate desktop navigation entry', async ({
+  page,
+}) => {
+  await fixtures(page, false)
+  await page.setViewportSize({ width: 1365, height: 900 })
+  await page.goto('/accounts')
+  await expect(page.locator('.sidebar').getByRole('link', { name: '任务队列' })).toHaveCount(0)
+  await page.goto('/me')
+  await page.getByRole('link', { name: '任务队列' }).click()
+  await expect(page.getByRole('heading', { name: '任务队列', exact: true })).toBeVisible()
+  await expect(page.getByRole('link', { name: '← 返回我的' })).toBeVisible()
+})
 test('regular user cannot open admin route', async ({ page }) => {
   await fixtures(page, false)
   await page.goto('/admin/runs')
   await expect(page).toHaveURL(/\/accounts$/)
   await expect(page.getByRole('link', { name: '管理中心' })).toHaveCount(0)
 })
-test('claimable package reminder follows the user path and clears after claiming', async ({ page }) => {
+test('claimable package reminder follows the user path and clears after claiming', async ({
+  page,
+}) => {
   await page.setViewportSize({ width: 390, height: 844 })
   await fixtures(page, false)
   let claimed = false
@@ -87,10 +125,17 @@ test('claimable package reminder follows the user path and clears after claiming
     await route.fulfill({
       contentType: 'application/json',
       body: JSON.stringify({
-        offers: [{
-          id: 'offer', name: '月度体验套餐', validity_type: 'duration', duration_days: 30,
-          claim_start_at: run.created_at, claim_end_at: '2026-12-30T00:00:00Z', claimed,
-        }],
+        offers: [
+          {
+            id: 'offer',
+            name: '月度体验套餐',
+            validity_type: 'duration',
+            duration_days: 30,
+            claim_start_at: run.created_at,
+            claim_end_at: '2026-12-30T00:00:00Z',
+            claimed,
+          },
+        ],
       }),
     })
   })
@@ -112,13 +157,19 @@ test('claimable package reminder follows the user path and clears after claiming
   await expect(mainNavigation.getByRole('link', { name: '我的' })).toBeVisible()
   await expect(page.locator('.attention-dot')).toHaveCount(0)
 })
-test('administrator mobile navigation exposes management as a root destination', async ({ page }) => {
+test('administrator mobile navigation exposes management as a root destination', async ({
+  page,
+}) => {
   await page.setViewportSize({ width: 320, height: 740 })
   await fixtures(page)
   await page.goto('/accounts')
   const navigation = page.getByRole('navigation', { name: '主导航' })
-  await expect(navigation.getByRole('link')).toHaveCount(4)
-  expect(await navigation.getByRole('link').allTextContents()).toEqual(['抖音号', '运行记录', '管理中心', '我的'])
+  await expect(navigation.getByRole('link')).toHaveCount(3)
+  expect(await navigation.getByRole('link').allTextContents()).toEqual([
+    '抖音号',
+    '管理中心',
+    '我的',
+  ])
   await navigation.getByRole('link', { name: '管理中心' }).click()
   await expect(page).toHaveURL(/\/admin$/)
   await expect(navigation.getByRole('link', { name: '管理中心' })).toHaveClass(/selected/)
@@ -170,7 +221,10 @@ test('dark theme covers settings and Element Plus confirmation', async ({ page }
   expect(colors.panel).not.toBe('rgb(255, 255, 255)')
   expect(colors.input).not.toBe('rgb(255, 255, 255)')
 
-  await page.getByRole('button', { name: /测试操作/ }).click()
+  await page
+    .getByRole('button', { name: /测试发送/ })
+    .first()
+    .click()
   await page.getByRole('button', { name: '测试发送', exact: true }).last().click()
   const dialog = page.locator('.el-message-box')
   await expect(dialog).toBeVisible()
@@ -201,35 +255,49 @@ test('dark theme keeps key mobile pages readable and contained', async ({ page }
   await page.setViewportSize({ width: 1365, height: 1000 })
   await page.goto('/admin/users')
   await expect(page.locator('h1')).toBeVisible()
+  await expect(page.getByRole('cell').filter({ hasText: '100 条' })).toBeVisible()
   expect(
     await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth),
   ).toBeLessThanOrEqual(1)
   await page.screenshot({ path: 'test-results/1365-dark-admin-users.png', fullPage: true })
   expect(errors).toEqual([])
 })
-test('official support group is available from profile and subscription', async ({ page }) => {
+test('administrator credential checks require confirmation', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 })
+  await fixtures(page)
+  await page.goto('/admin/accounts')
+  await page.getByRole('button', { name: '检测登录凭证' }).click()
+  const dialog = page.locator('.el-message-box')
+  await expect(dialog).toBeVisible()
+  await expect(dialog).toContainText('确认检测登录凭证')
+  await expect(page.getByText(/确认检测抖音号/)).toBeVisible()
+  await page.getByRole('button', { name: '取消' }).click()
+  await expect(dialog).toBeHidden()
+})
+test('support contacts are available from profile and subscription', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 })
   await fixtures(page, false)
   await page.goto('/me')
-  await page.getByRole('button', { name: '官方交流群' }).click()
-  await expect(page.getByRole('dialog', { name: 'Sparkpilot 官方交流群' })).toBeVisible()
+  await page.getByRole('button', { name: '帮助与反馈' }).click()
+  await expect(page.getByRole('dialog', { name: '官方联系方式' })).toBeVisible()
+  await page.getByRole('button', { name: /Sparkpilot 官方交流群/ }).click()
   await expect(page.getByText('123456789', { exact: true })).toBeVisible()
-  await expect(page.getByRole('button', { name: '放大查看官方QQ群二维码' })).toBeVisible()
+  await expect(page.getByRole('button', { name: /点击放大/ })).toBeVisible()
   await page.waitForTimeout(350)
   await page.screenshot({ path: 'test-results/390-support-group.png' })
-  await page.getByRole('button', { name: '复制QQ群号' }).click()
-  await expect(page.getByRole('button', { name: '群号已复制' })).toBeVisible()
-  await page.getByRole('button', { name: '放大查看官方QQ群二维码' }).click()
-  await expect(page.getByRole('dialog', { name: '官方QQ群二维码' })).toBeVisible()
-  await expect(page.getByAltText('Sparkpilot 官方QQ群二维码原图')).toBeVisible()
+  await page.getByRole('button', { name: '复制群号' }).click()
+  await expect(page.getByText('群号已复制')).toBeVisible()
+  await page.getByRole('button', { name: /点击放大/ }).click()
+  await expect(page.getByRole('dialog', { name: 'Sparkpilot 官方交流群图片' })).toBeVisible()
+  await expect(page.getByAltText('Sparkpilot 官方交流群图片原图')).toBeVisible()
   await page.screenshot({ path: 'test-results/390-support-group-full.png' })
   await page.keyboard.press('Escape')
   await expect(page.getByRole('dialog', { name: '官方QQ群二维码' })).toBeHidden()
 
   await page.goto('/subscription')
   await page.getByRole('button', { name: /套餐与使用帮助/ }).click()
-  await page.getByRole('button', { name: '查看官方QQ群' }).click()
-  await expect(page.getByRole('dialog', { name: 'Sparkpilot 官方交流群' })).toBeVisible()
+  await page.getByRole('button', { name: '查看官方联系方式' }).click()
+  await expect(page.getByRole('dialog', { name: '官方联系方式' })).toBeVisible()
   expect(
     await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth),
   ).toBeLessThanOrEqual(1)
@@ -253,13 +321,29 @@ test('card codes stay hidden until requested and complete messages can be redeem
   await page.getByRole('button', { name: '复制给用户' }).click()
   await expect(page.getByText('已复制完整卡密及兑换说明')).toBeVisible()
 
+  await page.getByRole('button', { name: '额度卡密', exact: true }).click()
+  await expect(page).toHaveURL(/\/admin\/quota-codes$/)
+  await expect(
+    page
+      .getByRole('tablist', { name: '额度卡密管理内容' })
+      .getByRole('button', { name: '卡密记录' }),
+  ).toBeVisible()
+  await expect(
+    page.locator('strong:visible').filter({ hasText: 'SPQ-••••-••••-••••-8T3R' }),
+  ).toBeVisible()
+
   await page.goto('/subscription')
   await page.getByRole('button', { name: /兑换卡密/ }).click()
   await page
-    .getByLabel('套餐卡密')
+    .getByLabel('兑换卡密')
     .fill('这是一个30天套餐卡密：SPK-7K9M-H2QF-ABCD-8T3R。可以整段复制兑换。')
   await page.getByRole('button', { name: '立即兑换' }).click()
-  await expect(page.getByText('卡密兑换成功')).toBeVisible()
+  await expect(page.getByText('套餐卡密兑换成功')).toBeVisible()
+  await page
+    .getByLabel('兑换卡密')
+    .fill('这是一个100条永久额度卡密：SPQ-7K9M-H2QF-ABCD-8T3R。可以整段复制兑换。')
+  await page.getByRole('button', { name: '立即兑换' }).click()
+  await expect(page.getByText('兑换成功，已增加 100 条永久额度')).toBeVisible()
 })
 test('mobile card management stays compact and uses the themed date time picker', async ({
   page,
@@ -280,22 +364,28 @@ test('mobile card management stays compact and uses the themed date time picker'
   })
   expect(colors).toEqual({ color: 'rgb(237, 241, 250)', background: 'rgb(32, 39, 56)' })
 })
-test('mobile subscription uses accordions and exposes expired package history', async ({ page }) => {
+test('mobile subscription uses accordions and exposes expired package history', async ({
+  page,
+}) => {
   await page.setViewportSize({ width: 390, height: 844 })
   await fixtures(page, false)
   await page.goto('/subscription')
-  await expect(page.getByLabel('套餐卡密')).toBeHidden()
+  await expect(page.getByLabel('兑换卡密')).toBeHidden()
   await expect(page.locator('.history-panel')).toBeHidden()
   await page.getByRole('button', { name: /兑换卡密/ }).click()
-  await expect(page.getByLabel('套餐卡密')).toBeVisible()
+  await expect(page.getByLabel('兑换卡密')).toBeVisible()
   await page.getByRole('button', { name: /兑换卡密/ }).click()
-  await expect(page.getByLabel('套餐卡密')).toBeHidden()
+  await expect(page.getByLabel('兑换卡密')).toBeHidden()
   await page.getByRole('button', { name: /套餐记录/ }).click()
   await expect(page.locator('.history-panel')).toBeVisible()
-  await expect(page.locator('.history-list .record-card').filter({ hasText: '已结束' })).toBeVisible()
+  await expect(
+    page.locator('.history-list .record-card').filter({ hasText: '已结束' }),
+  ).toBeVisible()
   await expect(page.getByRole('button', { name: '已结束 1', exact: true })).toBeVisible()
 })
-test('administrator can inspect package activities and claimed users on mobile', async ({ page }) => {
+test('administrator can inspect package activities and claimed users on mobile', async ({
+  page,
+}) => {
   await page.setViewportSize({ width: 390, height: 844 })
   await fixtures(page)
   await page.goto('/admin/packages')
@@ -304,7 +394,10 @@ test('administrator can inspect package activities and claimed users on mobile',
   const activityOption = deliveryMethods.getByRole('button', { name: /创建领取活动/ })
   await expect(direct).toContainText('指定账号生效')
   await expect(activityOption).toContainText('用户自行领取')
-  const [directBox, activityBox] = await Promise.all([direct.boundingBox(), activityOption.boundingBox()])
+  const [directBox, activityBox] = await Promise.all([
+    direct.boundingBox(),
+    activityOption.boundingBox(),
+  ])
   expect(directBox?.y).toBe(activityBox?.y)
   await page.getByRole('button', { name: '活动管理', exact: true }).click()
   await expect(page.getByRole('heading', { name: '活动管理' })).toBeVisible()
@@ -336,7 +429,12 @@ test('mobile run history exposes a compact page-size selector', async ({ page })
 test('desktop record-heavy tables use a larger adaptive viewport', async ({ page }) => {
   await page.setViewportSize({ width: 1365, height: 1000 })
   await fixtures(page)
-  for (const path of ['/admin/runs', '/admin/codes', '/admin/users', '/admin/packages?view=records']) {
+  for (const path of [
+    '/admin/runs',
+    '/admin/codes',
+    '/admin/users',
+    '/admin/packages?view=records',
+  ]) {
     await page.goto(path)
     const table = page.locator('.records-panel .table-scroll').first()
     await expect(table).toBeVisible()
@@ -351,11 +449,11 @@ test('mobile settings use clear quotas, wheel time selection, and separate confi
   await page.setViewportSize({ width: 390, height: 844 })
   await fixtures(page, false)
   await page.goto('/accounts/dy-test')
-  const usageSection = page.getByRole('button', { name: /今日用量/ })
+  const usageSection = page.getByRole('button', { name: /今日发送与额度/ })
   await expect(usageSection).toBeVisible()
   await usageSection.click()
-  await expect(page.getByText('7/30', { exact: true })).toBeVisible()
-  await expect(page.getByText('1/2', { exact: true })).toHaveCount(2)
+  await expect(page.getByText('7/10', { exact: true })).toBeVisible()
+  await expect(page.getByText('100 条', { exact: true })).toBeVisible()
   await page.getByRole('button', { name: /自动发送/ }).click()
   await expect(page.getByText('当前未开启')).toBeVisible()
   await expect(page.getByText('请记得开启自动发送')).toBeVisible()
@@ -372,15 +470,12 @@ test('mobile settings use clear quotas, wheel time selection, and separate confi
   await expect(page.getByLabel('自定义消息')).toHaveValue('每天问候一下')
   await page.getByRole('radio', { name: /完整时间/ }).click()
 
-  await page.getByRole('button', { name: /测试操作/ }).click()
-  await page.getByRole('radio', { name: '只读检查' }).click()
-  await expect(page.getByText('不会发送消息')).toBeVisible()
-  await page.getByRole('button', { name: '开始只读检查' }).click()
-  await expect(page.getByText('不会输入或发送任何消息')).toBeVisible()
-  await page.getByRole('button', { name: '取消' }).click()
-
-  await page.getByRole('radio', { name: '测试发送' }).click()
+  await page
+    .getByRole('button', { name: /测试发送/ })
+    .first()
+    .click()
   await expect(page.getByText('会真实发送消息')).toBeVisible()
+  await expect(page.getByText('不再限制每日测试次数', { exact: false })).toBeVisible()
   await page.getByRole('button', { name: '测试发送', exact: true }).last().click()
   await expect(page.getByText('发送失败也不会返还额度')).toBeVisible()
   await page.getByRole('button', { name: '取消' }).click()
