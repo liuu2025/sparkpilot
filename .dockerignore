@@ -1,7 +1,8 @@
 .git
 .env
 backups
-视频
+docs
+视频图片
 server/.cache
 server/tmp
 web/app/dist

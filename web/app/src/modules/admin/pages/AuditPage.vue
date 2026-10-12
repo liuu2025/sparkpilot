@@ -27,6 +27,13 @@ const actionNames: Record<string, string> = {
   generate_admin_recovery_session: '生成管理员恢复会话',
   consume_admin_recovery_session: '使用管理员恢复会话',
   transfer_administrator: '转移管理员身份',
+  grant_permanent_quota: '发放永久额度',
+  bulk_grant_permanent_quota: '批量发放永久额度',
+  schedule_daily_quota: '设置每日免费额度',
+  generate_quota_codes: '生成永久额度卡密',
+  bulk_grant_package: '批量发放套餐',
+  grant_long_term_authorization: '添加长期授权',
+  revoke_long_term_authorization: '撤销长期授权',
 }
 const detailNames: Record<string, string> = {
   account: '平台账号',
@@ -56,6 +63,51 @@ const detailNames: Record<string, string> = {
   provider: '验证来源',
   source: '操作来源',
   session_expires_at: '会话到期时间',
+  amount: '额度数量',
+  balance_before: '操作前余额',
+  balance_after: '操作后余额',
+  note: '备注',
+  batch_id: '批次编号',
+  recipient_count: '成功处理账号数',
+  daily_limit: '每日免费额度',
+  effective_at: '生效时间',
+  effective_mode: '生效方式',
+  authorization_id: '授权记录编号',
+  run_id: '运行记录编号',
+}
+const actionDetailNames: Record<string, Record<string, string>> = {
+  grant_permanent_quota: {
+    amount: '发放数量',
+    balance_before: '发放前永久额度',
+    balance_after: '发放后永久额度',
+    note: '备注',
+  },
+  bulk_grant_permanent_quota: {
+    batch_id: '发放批次编号',
+    amount: '每个账号发放数量',
+    recipient_count: '成功发放账号数',
+    note: '备注',
+  },
+  schedule_daily_quota: {
+    daily_limit: '调整后每日免费额度',
+    effective_at: '生效时间',
+    effective_mode: '生效方式',
+  },
+  generate_quota_codes: {
+    amount: '每张卡密额度',
+    count: '生成数量',
+  },
+  bulk_grant_package: {
+    batch_id: '发放批次编号',
+    recipient_count: '成功发放账号数',
+  },
+  grant_long_term_authorization: {
+    authorization_id: '授权记录编号',
+    note: '备注',
+  },
+  revoke_long_term_authorization: {
+    reason: '撤销原因',
+  },
 }
 const valueNames: Record<string, string> = {
   active: '正常',
@@ -69,6 +121,8 @@ const valueNames: Record<string, string> = {
   server_cli: '服务器命令行',
   wechat_mp: '微信公众号',
   wechat_official_account: '微信公众号',
+  immediate: '立即生效',
+  next_day: '次日生效',
 }
 const timeFields = new Set([
   'fixed_expires_at',
@@ -77,9 +131,10 @@ const timeFields = new Set([
   'starts_at',
   'expires_at',
   'session_expires_at',
+  'effective_at',
 ])
 function actionText(action: string) {
-  return actionNames[action] || '其他管理员操作'
+  return actionNames[action] || `其他管理员操作（${action}）`
 }
 function detailValue(key: string, value: unknown) {
   if (value === null || value === undefined || value === '') return '无'
@@ -92,14 +147,70 @@ function detailValue(key: string, value: unknown) {
   if (Array.isArray(value)) return value.length ? value.join('、') : '无'
   if (typeof value === 'boolean') return value ? '是' : '否'
   if (typeof value === 'object') return '结构化信息'
+  if (typeof value === 'number') {
+    if (['amount', 'balance_before', 'balance_after', 'daily_limit'].includes(key)) return `${value} 条`
+    if (key === 'recipient_count') return `${value} 个账号`
+    if (key === 'count') return `${value} 张`
+    if (key === 'duration_days') return `${value} 天`
+    if (key === 'claim_count') return `${value} 人`
+    if (key === 'message_length') return `${value} 字`
+  }
   return String(value)
 }
-function detailRows(details: Audit['details']) {
-  if (!details || typeof details !== 'object' || Array.isArray(details)) return []
-  return Object.entries(details).map(([key, value]) => ({
-    label: detailNames[key] || '其他信息',
+function detailObject(details: Audit['details']) {
+  if (!details || typeof details !== 'object' || Array.isArray(details)) return null
+  return details as Record<string, unknown>
+}
+function detailRows(action: string, details: Audit['details']) {
+  const values = detailObject(details)
+  if (!values) return []
+  const names = actionDetailNames[action] || {}
+  return Object.entries(values).map(([key, value]) => ({
+    label: names[key] || detailNames[key] || `未识别字段（${key}）`,
     value: detailValue(key, value),
   }))
+}
+function auditSummary(action: string, details: Audit['details']) {
+  const values = detailObject(details)
+  if (!values) return ''
+  const number = (key: string) => (typeof values[key] === 'number' ? values[key] : null)
+  switch (action) {
+    case 'grant_permanent_quota': {
+      const amount = number('amount')
+      const before = number('balance_before')
+      const after = number('balance_after')
+      if (amount === null || before === null || after === null) return ''
+      return `发放 ${amount} 条永久额度，余额由 ${before} 条增加到 ${after} 条。`
+    }
+    case 'bulk_grant_permanent_quota': {
+      const amount = number('amount')
+      const recipients = number('recipient_count')
+      if (amount === null || recipients === null) return ''
+      return `已给 ${recipients} 个平台账号各发放 ${amount} 条永久额度。`
+    }
+    case 'schedule_daily_quota': {
+      const limit = number('daily_limit')
+      if (limit === null) return ''
+      const mode = values.effective_mode === 'next_day' ? '次日生效' : values.effective_mode === 'immediate' ? '立即生效' : ''
+      return `每日免费额度调整为 ${limit} 条${mode ? `，${mode}` : ''}。`
+    }
+    case 'generate_quota_codes': {
+      const amount = number('amount')
+      const count = number('count')
+      if (amount === null || count === null) return ''
+      return `生成 ${count} 张永久额度卡密，每张包含 ${amount} 条额度。`
+    }
+    case 'bulk_grant_package': {
+      const recipients = number('recipient_count')
+      return recipients === null ? '' : `已向 ${recipients} 个平台账号批量发放套餐。`
+    }
+    case 'grant_long_term_authorization':
+      return '已为目标平台账号添加长期授权。'
+    case 'revoke_long_term_authorization':
+      return '已撤销目标平台账号的长期授权。'
+    default:
+      return ''
+  }
 }
 </script>
 <template>
@@ -144,10 +255,13 @@ function detailRows(details: Audit['details']) {
             </td>
             <td>{{ a.actor_platform_account }}</td>
             <td>
-              <details v-if="detailRows(a.details).length">
+              <details v-if="detailRows(a.action, a.details).length">
                 <summary class="text-button">展开详情</summary>
+                <p v-if="auditSummary(a.action, a.details)" class="audit-summary">
+                  {{ auditSummary(a.action, a.details) }}
+                </p>
                 <dl class="audit-details">
-                  <template v-for="(item, index) in detailRows(a.details)" :key="index">
+                  <template v-for="(item, index) in detailRows(a.action, a.details)" :key="index">
                     <dt>{{ item.label }}</dt>
                     <dd>{{ item.value }}</dd>
                   </template>
@@ -166,10 +280,13 @@ function detailRows(details: Audit['details']) {
           {{ a.target_platform_account || '系统' }}
         </p>
         <p v-if="a.douyin_nickname" class="small break">{{ a.douyin_nickname }}</p>
-        <details v-if="detailRows(a.details).length">
+        <details v-if="detailRows(a.action, a.details).length">
           <summary class="text-button">操作详情</summary>
+          <p v-if="auditSummary(a.action, a.details)" class="audit-summary">
+            {{ auditSummary(a.action, a.details) }}
+          </p>
           <dl class="audit-details">
-            <template v-for="(item, index) in detailRows(a.details)" :key="index">
+            <template v-for="(item, index) in detailRows(a.action, a.details)" :key="index">
               <dt>{{ item.label }}</dt>
               <dd>{{ item.value }}</dd>
             </template>
@@ -180,6 +297,13 @@ function detailRows(details: Audit['details']) {
   </CollectionShell>
 </template>
 <style scoped>
+.audit-summary {
+  margin: 10px 0 0;
+  color: var(--text);
+  font-size: 13px;
+  line-height: 1.6;
+}
+
 .audit-details {
   display: grid;
   grid-template-columns: max-content minmax(0, 1fr);
