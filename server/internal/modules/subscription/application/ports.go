@@ -43,6 +43,8 @@ type Repository interface {
 	ListQuotaLedger(ownerID string, limit, offset int) (domain.QuotaLedgerPage, error)
 	ListAdminQuotaLedger(adminID string, filter domain.AdminQuotaLedgerFilter) (domain.QuotaLedgerPage, error)
 	GrantPermanentQuota(adminID string, input domain.QuotaGrant, now time.Time) (domain.QuotaStatus, error)
+	BulkQuotaGrantEstimate(adminID string) (int, error)
+	BulkGrantPermanentQuota(adminID string, input domain.BulkQuotaGrant, now time.Time) (domain.BulkGrantResult, error)
 	QuotaSettings(adminID string) ([]domain.DailyQuotaSetting, error)
 	ScheduleDailyQuota(adminID string, limit int, effectiveMode string, now time.Time) (domain.DailyQuotaSetting, error)
 	BulkGrantEstimate(adminID string) (int, error)

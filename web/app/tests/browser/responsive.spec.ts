@@ -46,6 +46,21 @@ for (const width of [360, 390, 430, 1365]) {
     expect(errors).toEqual([])
   })
 }
+test('quota management keeps daily settings and reveals permanent quota actions by layer', async ({ page }) => {
+  await fixtures(page)
+  await page.setViewportSize({ width: 390, height: 844 })
+  await page.goto('/admin/quota')
+  await expect(page.getByRole('heading', { name: '每日免费额度', exact: true })).toBeVisible()
+  await page.getByRole('button', { name: '永久额度', exact: true }).click()
+  await expect(page.getByRole('button', { name: '额度发放', exact: true })).toBeVisible()
+  await expect(page.getByRole('button', { name: '额度记录', exact: true })).toBeVisible()
+  await page.getByRole('button', { name: '全部现有普通用户', exact: false }).click()
+  await expect(page.getByText('当前预计 3 人', { exact: true })).toBeVisible()
+  await page.getByRole('button', { name: '额度记录', exact: true }).click()
+  await page.getByRole('button', { name: '批量发放', exact: true }).click()
+  await expect(page.locator('.mobile-records').getByText('100001', { exact: true })).toBeVisible()
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(391)
+})
 test('320px fallback, landscape, and filters', async ({ page }) => {
   await fixtures(page)
   for (const size of [

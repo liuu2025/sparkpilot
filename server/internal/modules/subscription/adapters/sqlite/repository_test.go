@@ -203,6 +203,48 @@ func TestAccountWideQuotaUsesPermanentBalanceAndRunReservationIsIdempotent(t *te
 	}
 }
 
+func TestBulkPermanentQuotaGrantUsesActiveUserSnapshotAndIsIdempotent(t *testing.T) {
+	repository := testRepository(t)
+	now := time.Date(2026, 10, 12, 10, 0, 0, 0, time.UTC)
+	if _, err := repository.DB.Exec(`INSERT INTO platform_users(id,account,role,password_salt,password_hash) VALUES
+      ('second','100002','user','s','h'),('disabled','100003','user','s','h')`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := repository.DB.Exec(`UPDATE platform_users SET status='disabled' WHERE id='disabled'`); err != nil {
+		t.Fatal(err)
+	}
+	count, err := repository.BulkQuotaGrantEstimate("admin")
+	if err != nil || count != 2 {
+		t.Fatalf("estimate=%d err=%v", count, err)
+	}
+	input := domain.BulkQuotaGrant{RequestID: "quota-batch-test", Amount: 25, Note: "全体赠送"}
+	result, err := repository.BulkGrantPermanentQuota("admin", input, now)
+	if err != nil || result.BatchID != input.RequestID || result.RecipientCount != 2 || result.SuccessCount != 2 {
+		t.Fatalf("result=%+v err=%v", result, err)
+	}
+	for _, ownerID := range []string{"user", "second"} {
+		var balance int
+		if err = repository.DB.QueryRow(`SELECT balance FROM permanent_quota_wallets WHERE owner_user_id=?`, ownerID).Scan(&balance); err != nil || balance != 25 {
+			t.Fatalf("owner=%s balance=%d err=%v", ownerID, balance, err)
+		}
+	}
+	var disabledWallets int
+	if err = repository.DB.QueryRow(`SELECT COUNT(*) FROM permanent_quota_wallets WHERE owner_user_id='disabled'`).Scan(&disabledWallets); err != nil || disabledWallets != 0 {
+		t.Fatalf("disabled wallets=%d err=%v", disabledWallets, err)
+	}
+	if _, err = repository.BulkGrantPermanentQuota("admin", input, now.Add(time.Minute)); err != nil {
+		t.Fatal(err)
+	}
+	var totalBalance int
+	if err = repository.DB.QueryRow(`SELECT SUM(balance) FROM permanent_quota_wallets`).Scan(&totalBalance); err != nil || totalBalance != 50 {
+		t.Fatalf("idempotent total balance=%d err=%v", totalBalance, err)
+	}
+	page, err := repository.ListAdminQuotaLedger("admin", domain.AdminQuotaLedgerFilter{GrantScope: "bulk", Limit: 20})
+	if err != nil || page.Total != 2 || len(page.Entries) != 2 || page.Entries[0].GrantBatchID != input.RequestID {
+		t.Fatalf("bulk ledger=%+v err=%v", page, err)
+	}
+}
+
 func TestDailyQuotaChangeSupportsNextDayAndImmediateModes(t *testing.T) {
 	now := time.Date(2026, 10, 12, 10, 30, 0, 0, time.UTC)
 

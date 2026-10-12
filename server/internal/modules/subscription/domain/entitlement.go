@@ -150,6 +150,7 @@ type QuotaLedgerEntry struct {
 	RunID           string    `json:"run_id,omitempty"`
 	DouyinUID       string    `json:"douyin_uid,omitempty"`
 	PlatformAccount string    `json:"platform_account,omitempty"`
+	GrantBatchID    string    `json:"grant_batch_id,omitempty"`
 	Note            string    `json:"note,omitempty"`
 	CreatedAt       time.Time `json:"created_at"`
 }
@@ -160,6 +161,7 @@ type QuotaLedgerPage struct {
 }
 type AdminQuotaLedgerFilter struct {
 	TargetAccount string
+	GrantScope    string
 	Limit         int
 	Offset        int
 }
@@ -167,6 +169,11 @@ type QuotaGrant struct {
 	TargetAccount string
 	Amount        int
 	Note          string
+}
+type BulkQuotaGrant struct {
+	RequestID string
+	Amount    int
+	Note      string
 }
 type DailyQuotaSetting struct {
 	DailyLimit  int       `json:"daily_limit"`

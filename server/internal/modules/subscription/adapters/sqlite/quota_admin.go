@@ -54,18 +54,27 @@ func (r Repository) ListAdminQuotaLedger(adminID string, filter domain.AdminQuot
 	if err := requireAdminDB(r.DB, adminID); err != nil {
 		return domain.QuotaLedgerPage{}, err
 	}
-	condition := ""
+	conditions := []string{}
 	args := []any{}
 	if filter.TargetAccount != "" {
-		condition = ` WHERE u.account LIKE ? ESCAPE '\'`
+		conditions = append(conditions, `u.account LIKE ? ESCAPE '\'`)
 		args = append(args, "%"+subscriptionEscapeLike(filter.TargetAccount)+"%")
+	}
+	if filter.GrantScope == "single" {
+		conditions = append(conditions, `l.change_type='admin_grant' AND l.grant_batch_id IS NULL`)
+	} else if filter.GrantScope == "bulk" {
+		conditions = append(conditions, `l.change_type='admin_grant' AND l.grant_batch_id IS NOT NULL`)
+	}
+	condition := ""
+	if len(conditions) > 0 {
+		condition = " WHERE " + strings.Join(conditions, " AND ")
 	}
 	p := domain.QuotaLedgerPage{Entries: []domain.QuotaLedgerEntry{}}
 	if err := r.DB.QueryRow(`SELECT COUNT(*) FROM permanent_quota_ledger l JOIN platform_users u ON u.id=l.owner_user_id`+condition, args...).Scan(&p.Total); err != nil {
 		return p, err
 	}
 	args = append(args, filter.Limit, filter.Offset)
-	rows, err := r.DB.Query(`SELECT l.id,l.change_type,l.delta,l.balance_before,l.balance_after,COALESCE(l.run_id,''),COALESCE(l.douyin_uid,''),u.account,l.note,l.created_at FROM permanent_quota_ledger l JOIN platform_users u ON u.id=l.owner_user_id`+condition+` ORDER BY l.created_at DESC,l.id DESC LIMIT ? OFFSET ?`, args...)
+	rows, err := r.DB.Query(`SELECT l.id,l.change_type,l.delta,l.balance_before,l.balance_after,COALESCE(l.run_id,''),COALESCE(l.douyin_uid,''),u.account,COALESCE(l.grant_batch_id,''),l.note,l.created_at FROM permanent_quota_ledger l JOIN platform_users u ON u.id=l.owner_user_id`+condition+` ORDER BY l.created_at DESC,l.id DESC LIMIT ? OFFSET ?`, args...)
 	if err != nil {
 		return p, err
 	}
@@ -73,13 +82,102 @@ func (r Repository) ListAdminQuotaLedger(adminID string, filter domain.AdminQuot
 	for rows.Next() {
 		var v domain.QuotaLedgerEntry
 		var at int64
-		if err = rows.Scan(&v.ID, &v.ChangeType, &v.Delta, &v.BalanceBefore, &v.BalanceAfter, &v.RunID, &v.DouyinUID, &v.PlatformAccount, &v.Note, &at); err != nil {
+		if err = rows.Scan(&v.ID, &v.ChangeType, &v.Delta, &v.BalanceBefore, &v.BalanceAfter, &v.RunID, &v.DouyinUID, &v.PlatformAccount, &v.GrantBatchID, &v.Note, &at); err != nil {
 			return p, err
 		}
 		v.CreatedAt = time.UnixMilli(at).UTC()
 		p.Entries = append(p.Entries, v)
 	}
 	return p, rows.Err()
+}
+
+func (r Repository) BulkQuotaGrantEstimate(adminID string) (int, error) {
+	if err := requireAdminDB(r.DB, adminID); err != nil {
+		return 0, err
+	}
+	var count int
+	err := r.DB.QueryRow(`SELECT COUNT(*) FROM platform_users WHERE role='user' AND status='active' AND cancelled_at IS NULL`).Scan(&count)
+	return count, err
+}
+
+func (r Repository) BulkGrantPermanentQuota(adminID string, input domain.BulkQuotaGrant, now time.Time) (domain.BulkGrantResult, error) {
+	tx, err := r.DB.Begin()
+	if err != nil {
+		return domain.BulkGrantResult{}, err
+	}
+	defer tx.Rollback()
+	if err = requireAdmin(tx, adminID); err != nil {
+		return domain.BulkGrantResult{}, err
+	}
+	if input.RequestID != "" {
+		var result domain.BulkGrantResult
+		err = tx.QueryRow(`SELECT id,recipient_count,success_count FROM quota_grant_batches WHERE id=? AND created_by=?`, input.RequestID, adminID).Scan(&result.BatchID, &result.RecipientCount, &result.SuccessCount)
+		if err == nil {
+			return result, tx.Commit()
+		}
+		if !errors.Is(err, sql.ErrNoRows) {
+			return domain.BulkGrantResult{}, err
+		}
+	}
+	type recipient struct {
+		id        string
+		lifecycle int
+	}
+	rows, err := tx.Query(`SELECT id,account_lifecycle_no FROM platform_users WHERE role='user' AND status='active' AND cancelled_at IS NULL ORDER BY created_seq`)
+	if err != nil {
+		return domain.BulkGrantResult{}, err
+	}
+	recipients := []recipient{}
+	for rows.Next() {
+		var item recipient
+		if err = rows.Scan(&item.id, &item.lifecycle); err != nil {
+			rows.Close()
+			return domain.BulkGrantResult{}, err
+		}
+		recipients = append(recipients, item)
+	}
+	rows.Close()
+	if err = rows.Err(); err != nil {
+		return domain.BulkGrantResult{}, err
+	}
+	batchID := input.RequestID
+	if batchID == "" {
+		batchID, err = randomID()
+		if err != nil {
+			return domain.BulkGrantResult{}, err
+		}
+	}
+	_, err = tx.Exec(`INSERT INTO quota_grant_batches(id,amount,recipient_count,note,created_by,created_at) VALUES(?,?,?,?,?,?)`, batchID, input.Amount, len(recipients), input.Note, adminID, now.UTC().UnixMilli())
+	if err != nil {
+		return domain.BulkGrantResult{}, err
+	}
+	for _, item := range recipients {
+		var before int
+		err = tx.QueryRow(`SELECT balance FROM permanent_quota_wallets WHERE owner_user_id=? AND owner_lifecycle_no=?`, item.id, item.lifecycle).Scan(&before)
+		if errors.Is(err, sql.ErrNoRows) {
+			before, err = 0, nil
+		}
+		if err != nil {
+			return domain.BulkGrantResult{}, err
+		}
+		after := before + input.Amount
+		if _, err = tx.Exec(`INSERT INTO permanent_quota_wallets(owner_user_id,owner_lifecycle_no,balance,updated_at) VALUES(?,?,?,?) ON CONFLICT(owner_user_id,owner_lifecycle_no) DO UPDATE SET balance=excluded.balance,updated_at=excluded.updated_at`, item.id, item.lifecycle, after, now.UTC().UnixMilli()); err != nil {
+			return domain.BulkGrantResult{}, err
+		}
+		if _, err = tx.Exec(`INSERT INTO permanent_quota_ledger(owner_user_id,owner_lifecycle_no,change_type,delta,balance_before,balance_after,admin_user_id,note,created_at,grant_batch_id) VALUES(?,?,'admin_grant',?,?,?,?,?,?,?)`, item.id, item.lifecycle, input.Amount, before, after, adminID, input.Note, now.UTC().UnixMilli(), batchID); err != nil {
+			return domain.BulkGrantResult{}, err
+		}
+	}
+	if _, err = tx.Exec(`UPDATE quota_grant_batches SET success_count=? WHERE id=?`, len(recipients), batchID); err != nil {
+		return domain.BulkGrantResult{}, err
+	}
+	if _, err = tx.Exec(`INSERT INTO admin_audit_log(admin_user_id,action,details_json,created_at) VALUES(?,'bulk_grant_permanent_quota',json_object('batch_id',?,'amount',?,'recipient_count',?,'note',?),?)`, adminID, batchID, input.Amount, len(recipients), input.Note, now.UTC().UnixMilli()); err != nil {
+		return domain.BulkGrantResult{}, err
+	}
+	if err = tx.Commit(); err != nil {
+		return domain.BulkGrantResult{}, err
+	}
+	return domain.BulkGrantResult{BatchID: batchID, RecipientCount: len(recipients), SuccessCount: len(recipients)}, nil
 }
 
 func (r Repository) QuotaSettings(adminID string) ([]domain.DailyQuotaSetting, error) {

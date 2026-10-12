@@ -227,6 +227,10 @@ export async function fixtures(page: Page, admin = true) {
       data = {
         settings: [{ daily_limit: 10, effective_at: run.created_at, created_at: run.created_at }],
       }
+    else if (path.endsWith('/admin/subscription/quota-grants/bulk-estimate'))
+      data = { recipient_count: 3 }
+    else if (path.endsWith('/admin/subscription/quota-grants/bulk'))
+      data = { batch_id: 'quota-batch-1', recipient_count: 3, success_count: 3 }
     else if (path.endsWith('/admin/subscription/quota-ledger'))
       data = {
         entries: [

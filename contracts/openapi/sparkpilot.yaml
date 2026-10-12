@@ -755,11 +755,36 @@ paths:
         '201': { description: 增加后的额度状态, content: { application/json: { schema: { $ref: '#/components/schemas/QuotaStatus' } } } }
         '400': { $ref: '#/components/responses/Error' }
         '403': { $ref: '#/components/responses/Error' }
+  /api/v1/admin/subscription/quota-grants/bulk-estimate:
+    get:
+      summary: 统计当前可参加永久额度批量发放的普通平台账号
+      responses:
+        '200': { description: 预计人数, content: { application/json: { schema: { type: object, required: [ recipient_count ], properties: { recipient_count: { type: integer, minimum: 0 } } } } } }
+        '403': { $ref: '#/components/responses/Error' }
+  /api/v1/admin/subscription/quota-grants/bulk:
+    post:
+      summary: 向确认时全部正常普通平台账号分别发放永久额度
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [ amount ]
+              properties:
+                request_id: { type: string, maxLength: 100, description: 重试幂等标识 }
+                amount: { type: integer, minimum: 1, maximum: 1000000, description: 每个账号获得的额度 }
+                note: { type: string, maxLength: 500 }
+      responses:
+        '201': { description: 批量发放结果, content: { application/json: { schema: { $ref: '#/components/schemas/BulkGrantResult' } } } }
+        '400': { $ref: '#/components/responses/Error' }
+        '403': { $ref: '#/components/responses/Error' }
   /api/v1/admin/subscription/quota-ledger:
     get:
       summary: 管理员查询全部平台账号的永久额度增减记录
       parameters:
         - { name: target_account, in: query, schema: { type: string } }
+        - { name: grant_scope, in: query, schema: { type: string, enum: [ single, bulk ] }, description: 仅筛选单独发放或批量发放记录 }
         - { name: limit, in: query, schema: { type: integer, minimum: 1, maximum: 100, default: 50 } }
         - { name: offset, in: query, schema: { type: integer, minimum: 0, default: 0 } }
       responses:
@@ -2344,6 +2369,7 @@ components:
         run_id: { type: string }
         douyin_uid: { type: string, description: 仅管理员接口用于审计 }
         platform_account: { type: string, description: 仅管理员接口返回 }
+        grant_batch_id: { type: string, description: 批量发放记录的批次编号，仅管理员接口返回 }
         note: { type: string }
         created_at: { type: string, format: date-time }
     QuotaLedgerPage:

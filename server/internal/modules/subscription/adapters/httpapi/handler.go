@@ -43,6 +43,8 @@ func (h Handler) Register(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/v1/admin/subscription/quota-settings", h.guard(h.quotaSettings))
 	mux.HandleFunc("PUT /api/v1/admin/subscription/quota-settings", h.guard(h.scheduleQuota))
 	mux.HandleFunc("POST /api/v1/admin/subscription/quota-grants", h.guard(h.grantQuota))
+	mux.HandleFunc("GET /api/v1/admin/subscription/quota-grants/bulk-estimate", h.guard(h.bulkQuotaGrantEstimate))
+	mux.HandleFunc("POST /api/v1/admin/subscription/quota-grants/bulk", h.guard(h.bulkGrantQuota))
 	mux.HandleFunc("GET /api/v1/admin/subscription/quota-ledger", h.guard(h.adminQuotaLedger))
 	mux.HandleFunc("POST /api/v1/admin/subscription/long-term", h.guard(h.grantLongTerm))
 	mux.HandleFunc("GET /api/v1/admin/subscription/long-term", h.guard(h.listLongTerm))
@@ -595,7 +597,7 @@ func (h Handler) quotaLedger(w http.ResponseWriter, r *http.Request) {
 
 func (h Handler) adminQuotaLedger(w http.ResponseWriter, r *http.Request) {
 	admin, _ := h.Owner(r)
-	result, err := h.Service.ListAdminQuotaLedger(admin, domain.AdminQuotaLedgerFilter{TargetAccount: strings.TrimSpace(r.URL.Query().Get("target_account")), Limit: parseInt(r.URL.Query().Get("limit"), 50), Offset: parseInt(r.URL.Query().Get("offset"), 0)})
+	result, err := h.Service.ListAdminQuotaLedger(admin, domain.AdminQuotaLedgerFilter{TargetAccount: strings.TrimSpace(r.URL.Query().Get("target_account")), GrantScope: strings.TrimSpace(r.URL.Query().Get("grant_scope")), Limit: parseInt(r.URL.Query().Get("limit"), 50), Offset: parseInt(r.URL.Query().Get("offset"), 0)})
 	if err != nil {
 		writeServiceError(w, err)
 		return
@@ -638,6 +640,32 @@ func (h Handler) grantQuota(w http.ResponseWriter, r *http.Request) {
 	}
 	admin, _ := h.Owner(r)
 	result, err := h.Service.GrantPermanentQuota(admin, domain.QuotaGrant{TargetAccount: input.TargetAccount, Amount: input.Amount, Note: input.Note})
+	if err != nil {
+		writeServiceError(w, err)
+		return
+	}
+	write(w, 201, result)
+}
+func (h Handler) bulkQuotaGrantEstimate(w http.ResponseWriter, r *http.Request) {
+	admin, _ := h.Owner(r)
+	count, err := h.Service.BulkQuotaGrantEstimate(admin)
+	if err != nil {
+		writeServiceError(w, err)
+		return
+	}
+	write(w, 200, map[string]int{"recipient_count": count})
+}
+func (h Handler) bulkGrantQuota(w http.ResponseWriter, r *http.Request) {
+	var input struct {
+		RequestID string `json:"request_id"`
+		Amount    int    `json:"amount"`
+		Note      string `json:"note"`
+	}
+	if !decode(w, r, &input) {
+		return
+	}
+	admin, _ := h.Owner(r)
+	result, err := h.Service.BulkGrantPermanentQuota(admin, domain.BulkQuotaGrant{RequestID: input.RequestID, Amount: input.Amount, Note: input.Note})
 	if err != nil {
 		writeServiceError(w, err)
 		return

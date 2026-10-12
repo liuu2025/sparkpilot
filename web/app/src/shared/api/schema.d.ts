@@ -1968,6 +1968,93 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/admin/subscription/quota-grants/bulk-estimate": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 统计当前可参加永久额度批量发放的普通平台账号 */
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description 预计人数 */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            recipient_count: number;
+                        };
+                    };
+                };
+                403: components["responses"]["Error"];
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/subscription/quota-grants/bulk": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** 向确认时全部正常普通平台账号分别发放永久额度 */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": {
+                        /** @description 重试幂等标识 */
+                        request_id?: string;
+                        /** @description 每个账号获得的额度 */
+                        amount: number;
+                        note?: string;
+                    };
+                };
+            };
+            responses: {
+                /** @description 批量发放结果 */
+                201: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["BulkGrantResult"];
+                    };
+                };
+                400: components["responses"]["Error"];
+                403: components["responses"]["Error"];
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/admin/subscription/quota-ledger": {
         parameters: {
             query?: never;
@@ -1980,6 +2067,8 @@ export interface paths {
             parameters: {
                 query?: {
                     target_account?: string;
+                    /** @description 仅筛选单独发放或批量发放记录 */
+                    grant_scope?: "single" | "bulk";
                     limit?: number;
                     offset?: number;
                 };
@@ -4370,6 +4459,8 @@ export interface components {
             douyin_uid?: string;
             /** @description 仅管理员接口返回 */
             platform_account?: string;
+            /** @description 批量发放记录的批次编号，仅管理员接口返回 */
+            grant_batch_id?: string;
             note?: string;
             /** Format: date-time */
             created_at: string;

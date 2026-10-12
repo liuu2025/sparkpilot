@@ -136,10 +136,23 @@ func (s *Service) ListQuotaLedger(ownerID string, limit, offset int) (domain.Quo
 
 func (s *Service) ListAdminQuotaLedger(adminID string, filter domain.AdminQuotaLedgerFilter) (domain.QuotaLedgerPage, error) {
 	filter.TargetAccount = strings.TrimSpace(filter.TargetAccount)
-	if filter.Limit < 1 || filter.Limit > 100 || filter.Offset < 0 || len(filter.TargetAccount) > 100 {
+	if filter.Limit < 1 || filter.Limit > 100 || filter.Offset < 0 || len(filter.TargetAccount) > 100 ||
+		(filter.GrantScope != "" && filter.GrantScope != "single" && filter.GrantScope != "bulk") {
 		return domain.QuotaLedgerPage{}, ErrInvalidPackage
 	}
 	return s.repository.ListAdminQuotaLedger(adminID, filter)
+}
+
+func (s *Service) BulkQuotaGrantEstimate(adminID string) (int, error) {
+	return s.repository.BulkQuotaGrantEstimate(adminID)
+}
+
+func (s *Service) BulkGrantPermanentQuota(adminID string, input domain.BulkQuotaGrant) (domain.BulkGrantResult, error) {
+	input.RequestID, input.Note = strings.TrimSpace(input.RequestID), strings.TrimSpace(input.Note)
+	if input.Amount < 1 || input.Amount > 1000000 || len(input.RequestID) > 100 || len([]rune(input.Note)) > 500 {
+		return domain.BulkGrantResult{}, ErrInvalidPackage
+	}
+	return s.repository.BulkGrantPermanentQuota(adminID, input, time.Now())
 }
 
 func (s *Service) GrantPermanentQuota(adminID string, input domain.QuotaGrant) (domain.QuotaStatus, error) {
