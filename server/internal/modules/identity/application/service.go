@@ -25,6 +25,8 @@ var (
 	ErrLocalTestLogin      = errors.New("local test login is unavailable")
 )
 
+const SessionIdleTimeout = 72 * time.Hour
+
 type Repository interface {
 	Load() ([]domain.Credential, error)
 }
@@ -104,10 +106,11 @@ func (s *Service) createSession(user domain.User) (string, error) {
 		return "", err
 	}
 	token := hex.EncodeToString(raw)
-	expires := time.Now().Add(24 * time.Hour)
+	now := time.Now()
+	expires := now.Add(SessionIdleTimeout)
 	s.mu.Lock()
 	for key, item := range s.sessions {
-		if time.Now().After(item.expires) {
+		if now.After(item.expires) {
 			delete(s.sessions, key)
 		}
 	}
@@ -125,6 +128,43 @@ func (s *Service) createSession(user domain.User) (string, error) {
 }
 
 func (s *Service) Current(token string) (domain.User, bool) { return s.Authenticate(token) }
+
+// RefreshSession records meaningful browser activity and moves the idle
+// deadline forward. Automatic business work and polling do not call this
+// method, so they cannot keep an unattended browser signed in indefinitely.
+func (s *Service) RefreshSession(token string) (domain.User, time.Time, bool) {
+	now := time.Now()
+	if s.sessionRepository != nil {
+		if token == "" {
+			return domain.User{}, time.Time{}, false
+		}
+		user, currentExpiry, err := s.sessionRepository.LoadSession(token)
+		if err != nil || !now.Before(currentExpiry) {
+			if err == nil {
+				_ = s.sessionRepository.DeleteSession(token)
+			}
+			return domain.User{}, time.Time{}, false
+		}
+		expires := now.Add(SessionIdleTimeout)
+		if err = s.sessionRepository.SaveSession(token, user, expires); err != nil {
+			// A failed renewal must not turn a still-valid session into a logout.
+			return user, currentExpiry, true
+		}
+		return user, expires, true
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	item, ok := s.sessions[token]
+	if !ok || !now.Before(item.expires) {
+		if ok {
+			delete(s.sessions, token)
+		}
+		return domain.User{}, time.Time{}, false
+	}
+	item.expires = now.Add(SessionIdleTimeout)
+	s.sessions[token] = item
+	return item.user, item.expires, true
+}
 
 func (s *Service) LocalTestAccounts(allowed map[string]bool) []LocalTestAccount {
 	s.mu.Lock()

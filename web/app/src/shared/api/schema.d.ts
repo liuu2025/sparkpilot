@@ -11,7 +11,10 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** 当前平台账号 */
+        /**
+         * 当前平台账号
+         * @description 读取当前账号，并把有效会话的三天空闲期限从本次真实活动起重新计算。
+         */
         get: {
             parameters: {
                 query?: never;

@@ -44,7 +44,7 @@ func (s *Service) ConsumeAdminRecoveryToken(token string) (string, domain.User, 
 		return "", domain.User{}, err
 	}
 	now := time.Now()
-	user, err := s.recoveryRepo.ConsumeAdminRecoveryToken(strings.TrimSpace(token), sessionToken, now, now.Add(24*time.Hour))
+	user, err := s.recoveryRepo.ConsumeAdminRecoveryToken(strings.TrimSpace(token), sessionToken, now, now.Add(SessionIdleTimeout))
 	if err != nil {
 		return "", domain.User{}, err
 	}

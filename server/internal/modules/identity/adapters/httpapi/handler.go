@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"sparkpilot/server/internal/modules/identity/application"
 	"strings"
+	"time"
 )
 
 type Handler struct {
@@ -32,11 +33,13 @@ func reply(w http.ResponseWriter, status int, data any) {
 }
 func (h Handler) Register(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/v1/auth/me", func(w http.ResponseWriter, r *http.Request) {
-		user, ok := h.Service.Authenticate(token(r))
+		sessionToken := token(r)
+		user, expires, ok := h.Service.RefreshSession(sessionToken)
 		if !ok {
 			reply(w, 401, map[string]string{"error": "请先登录平台账号"})
 			return
 		}
+		setSessionCookieUntil(w, r, sessionToken, expires)
 		reply(w, 200, user)
 	})
 	mux.HandleFunc("POST /api/v1/auth/logout", func(w http.ResponseWriter, r *http.Request) {
@@ -115,8 +118,17 @@ func (h Handler) recoveryLink(w http.ResponseWriter, r *http.Request) {
 }
 
 func setSessionCookie(w http.ResponseWriter, r *http.Request, sessionToken string) {
+	setSessionCookieUntil(w, r, sessionToken, time.Now().Add(application.SessionIdleTimeout))
+}
+
+func setSessionCookieUntil(w http.ResponseWriter, r *http.Request, sessionToken string, expires time.Time) {
+	remaining := time.Until(expires)
+	maxAge := int((remaining + time.Second - 1) / time.Second)
+	if maxAge < 1 {
+		maxAge = 1
+	}
 	http.SetCookie(w, &http.Cookie{Name: "sparkpilot_session", Value: sessionToken, Path: "/", HttpOnly: true,
-		Secure: requestIsSecure(r), SameSite: http.SameSiteStrictMode, MaxAge: 86400})
+		Secure: requestIsSecure(r), SameSite: http.SameSiteStrictMode, MaxAge: maxAge, Expires: expires.UTC()})
 }
 
 func clearSessionCookie(w http.ResponseWriter, r *http.Request) {

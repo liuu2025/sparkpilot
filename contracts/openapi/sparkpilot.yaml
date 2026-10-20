@@ -11,6 +11,7 @@ paths:
   /api/v1/auth/me:
     get:
       summary: 当前平台账号
+      description: 读取当前账号，并把有效会话的三天空闲期限从本次真实活动起重新计算。
       responses:
         '200':
           description: 当前用户
