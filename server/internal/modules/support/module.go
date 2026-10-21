@@ -24,15 +24,16 @@ type Field struct {
 	ButtonLabel string `json:"button_label"`
 }
 type Contact struct {
-	ID           int64   `json:"id"`
-	Kind         string  `json:"kind"`
-	Title        string  `json:"title"`
-	Summary      string  `json:"summary"`
-	Description  string  `json:"description"`
-	Visible      bool    `json:"visible"`
-	HasImage     bool    `json:"has_image"`
-	ImageVersion int64   `json:"image_version"`
-	Fields       []Field `json:"fields"`
+	ContentRevision int64   `json:"content_revision"`
+	ID              int64   `json:"id"`
+	Kind            string  `json:"kind"`
+	Title           string  `json:"title"`
+	Summary         string  `json:"summary"`
+	Description     string  `json:"description"`
+	Visible         bool    `json:"visible"`
+	HasImage        bool    `json:"has_image"`
+	ImageVersion    int64   `json:"image_version"`
+	Fields          []Field `json:"fields"`
 }
 type input struct {
 	Kind        string  `json:"kind"`
@@ -50,6 +51,8 @@ type handler struct {
 func Register(mux *http.ServeMux, db *sql.DB, owner, admin func(*http.Request) (string, bool)) {
 	h := handler{db: db, owner: owner, admin: admin}
 	mux.HandleFunc("GET /api/v1/support/contacts", h.user(h.listVisible))
+	mux.HandleFunc("GET /api/v1/support/updates", h.user(h.getUpdates))
+	mux.HandleFunc("POST /api/v1/support/read", h.user(h.markRead))
 	mux.HandleFunc("GET /api/v1/support/contacts/{id}/image", h.user(h.image))
 	mux.HandleFunc("GET /api/v1/admin/support/contacts", h.administrator(h.listAll))
 	mux.HandleFunc("POST /api/v1/admin/support/contacts", h.administrator(h.create))
@@ -103,11 +106,15 @@ func valid(in input) bool {
 	return true
 }
 func (h handler) query(visibleOnly bool) ([]Contact, error) {
+	return queryContacts(h.db, visibleOnly)
+}
+
+func queryContacts(q contactQuerier, visibleOnly bool) ([]Contact, error) {
 	condition := ""
 	if visibleOnly {
 		condition = " WHERE visible=1"
 	}
-	rows, err := h.db.Query(`SELECT id,kind,title,summary,description,visible,image_data IS NOT NULL,updated_at FROM support_contacts` + condition + ` ORDER BY sort_order,id`)
+	rows, err := q.Query(`SELECT id,kind,title,summary,description,visible,image_data IS NOT NULL,updated_at,content_revision FROM support_contacts` + condition + ` ORDER BY sort_order,id`)
 	if err != nil {
 		return nil, err
 	}
@@ -115,7 +122,7 @@ func (h handler) query(visibleOnly bool) ([]Contact, error) {
 	out := []Contact{}
 	for rows.Next() {
 		var c Contact
-		if err = rows.Scan(&c.ID, &c.Kind, &c.Title, &c.Summary, &c.Description, &c.Visible, &c.HasImage, &c.ImageVersion); err != nil {
+		if err = rows.Scan(&c.ID, &c.Kind, &c.Title, &c.Summary, &c.Description, &c.Visible, &c.HasImage, &c.ImageVersion, &c.ContentRevision); err != nil {
 			return nil, err
 		}
 		c.Fields = []Field{}
@@ -126,7 +133,7 @@ func (h handler) query(visibleOnly bool) ([]Contact, error) {
 	}
 	rows.Close()
 	for index := range out {
-		fr, err := h.db.Query(`SELECT id,label,value,button_label FROM support_contact_fields WHERE contact_id=? ORDER BY sort_order,id`, out[index].ID)
+		fr, err := q.Query(`SELECT id,label,value,button_label FROM support_contact_fields WHERE contact_id=? ORDER BY sort_order,id`, out[index].ID)
 		if err != nil {
 			return nil, err
 		}
@@ -143,12 +150,29 @@ func (h handler) query(visibleOnly bool) ([]Contact, error) {
 	return out, nil
 }
 func (h handler) listVisible(w http.ResponseWriter, r *http.Request) {
-	v, err := h.query(true)
+	owner, _ := h.owner(r)
+	tx, err := h.db.Begin()
 	if err != nil {
 		write(w, 500, map[string]string{"error": "无法读取联系方式"})
 		return
 	}
-	write(w, 200, map[string]any{"contacts": v})
+	defer tx.Rollback()
+	v, err := queryContacts(tx, true)
+	if err != nil {
+		write(w, 500, map[string]string{"error": "无法读取联系方式"})
+		return
+	}
+	state, err := updateState(tx, owner)
+	if err != nil {
+		write(w, 500, map[string]string{"error": "无法读取帮助版本"})
+		return
+	}
+	if err = tx.Commit(); err != nil {
+		write(w, 500, map[string]string{"error": "无法读取联系方式"})
+		return
+	}
+	w.Header().Set("Cache-Control", "no-store")
+	write(w, 200, map[string]any{"contacts": v, "revision": state.Revision, "seen_revision": state.SeenRevision, "unread": state.Unread})
 }
 func (h handler) listAll(w http.ResponseWriter, r *http.Request) {
 	v, err := h.query(false)
@@ -168,6 +192,39 @@ func decode(w http.ResponseWriter, r *http.Request, v any) bool {
 	return true
 }
 func (h handler) saveFields(tx *sql.Tx, id int64, fields []Field) error {
+	// Do not delete/reinsert identical fields: that would publish a false update.
+	rows, err := tx.Query(`SELECT label,value,button_label FROM support_contact_fields WHERE contact_id=? ORDER BY sort_order,id`, id)
+	if err != nil {
+		return err
+	}
+	var existing []Field
+	for rows.Next() {
+		var field Field
+		if err = rows.Scan(&field.Label, &field.Value, &field.ButtonLabel); err != nil {
+			rows.Close()
+			return err
+		}
+		existing = append(existing, field)
+	}
+	err = rows.Err()
+	rows.Close()
+	if err != nil {
+		return err
+	}
+	same := len(existing) == len(fields)
+	for i := range fields {
+		button := strings.TrimSpace(fields[i].ButtonLabel)
+		if button == "" {
+			button = "复制"
+		}
+		if i >= len(existing) || existing[i].Label != strings.TrimSpace(fields[i].Label) || existing[i].Value != strings.TrimSpace(fields[i].Value) || existing[i].ButtonLabel != button {
+			same = false
+			break
+		}
+	}
+	if same {
+		return nil
+	}
 	if _, err := tx.Exec(`DELETE FROM support_contact_fields WHERE contact_id=?`, id); err != nil {
 		return err
 	}

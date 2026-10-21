@@ -284,6 +284,9 @@ func loginWindowError(parent, bounded context.Context) error {
 }
 
 func (s *Service) finalize(ctx context.Context, item *session, browser Browser, identity domain.Identity, loginDeadline time.Time) error {
+	if expected := domain.ExpectedUID(ctx); expected != "" && identity.UID != expected {
+		return stageError{"relogin_account_mismatch", "credential", "登录的抖音号与要重新登录的账号不一致，未保存凭证，请使用原抖音号重试", ErrAccountNotFound}
+	}
 	s.update(item, domain.VerifyingStorage, "聊天数据已加载，正在保存登录凭证")
 	finalizeContext, cancel := boundedContext(ctx, loginDeadline)
 	defer cancel()
@@ -304,8 +307,32 @@ func (s *Service) finalize(ctx context.Context, item *session, browser Browser, 
 	copy := identity
 	item.snapshot.Identity = &copy
 	item.snapshot.Error = nil
+	confirmed := cloneSnapshot(item.snapshot)
 	s.mu.Unlock()
-	s.update(item, domain.LoggedIn, "登录成功，凭证已保存")
+	confirmed.Status, confirmed.Message, confirmed.UpdatedAt = domain.LoggedIn, "登录成功，凭证已保存", time.Now().UTC()
+	// Record only a fully saved login. This advisory must never turn successfully
+	// saved credentials into a failed login when its bookkeeping is unavailable.
+	if s.attempts != nil {
+		var confirmationErr error
+		for attempt := 0; attempt < 3; attempt++ {
+			confirmationErr = s.attempts.UpdateLoginAttempt(confirmed)
+			if confirmationErr == nil {
+				break
+			}
+			if attempt < 2 {
+				time.Sleep(50 * time.Millisecond)
+			}
+		}
+		if confirmationErr != nil {
+			log.Printf("保存抖音登录完成记录失败 session=%s err=%v", shortSessionID(confirmed.ID), confirmationErr)
+		}
+	}
+	s.mu.Lock()
+	item.snapshot = confirmed
+	item.qr = nil
+	item.qrObservedAt = time.Time{}
+	item.snapshot.QRVersion = ""
+	s.mu.Unlock()
 	return nil
 }
 

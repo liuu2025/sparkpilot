@@ -4,6 +4,7 @@ import { useRoute } from 'vue-router'
 import { AudioLines, UsersRound, UserRound, ShieldCheck, ArrowUpRight } from 'lucide-vue-next'
 import { useSession } from '@/modules/identity/application/session'
 import { useClaimableOffers } from '@/modules/subscription/application/claimableOffers'
+import { useSupportUpdates } from '@/modules/support/application/updates'
 import { useTableViewport } from '@/shared/composables/useTableViewport'
 import { useMobileKeyboard } from '@/shared/composables/useMobileKeyboard'
 import AdminCategoryNav from '@/modules/admin/components/AdminCategoryNav.vue'
@@ -16,6 +17,8 @@ const links = [
   { to: '/accounts', name: '抖音号', icon: UsersRound },
   { to: '/me', name: '我的', icon: UserRound },
 ]
+const supportUpdates = useSupportUpdates()
+const hasProfileNotice = computed(() => claimableOffers.hasClaimable || supportUpdates.hasUnread)
 const adminLink = { to: '/admin', name: '管理中心', icon: ShieldCheck }
 const bottomLinks = computed(() => (session.isAdmin ? [links[0], adminLink, links[1]] : links))
 const active = (path: string) =>
@@ -30,7 +33,7 @@ const breadcrumbTitle = computed(() =>
     ? '账号运行记录'
     : route.meta.title,
 )
-const refreshClaimableOffers = () => void claimableOffers.refresh()
+const refreshClaimableOffers = () => { void claimableOffers.refresh(); void supportUpdates.refresh() }
 watch(() => route.path, refreshClaimableOffers, { immediate: true })
 onMounted(() => window.addEventListener('focus', refreshClaimableOffers))
 onBeforeUnmount(() => window.removeEventListener('focus', refreshClaimableOffers))
@@ -96,12 +99,12 @@ onBeforeUnmount(() => window.removeEventListener('focus', refreshClaimableOffers
         :to="link.to"
         :class="{ selected: active(link.to) }"
         :aria-label="
-          link.to === '/me' && claimableOffers.hasClaimable ? '我的，有可领取套餐' : link.name
+          link.to === '/me' && hasProfileNotice ? '我的，有待查看提示' : link.name
         "
       >
         <component :is="link.icon" :size="22" /><span>{{ link.name }}</span>
         <span
-          v-if="link.to === '/me' && claimableOffers.hasClaimable"
+          v-if="link.to === '/me' && hasProfileNotice"
           class="attention-dot bottom-nav-attention"
           aria-hidden="true"
         />

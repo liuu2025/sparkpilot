@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"log"
 	"path/filepath"
 	automationdomain "sparkpilot/server/internal/modules/automation/domain"
 	"sparkpilot/server/internal/modules/douyinaccount/application"
@@ -216,7 +217,19 @@ func (r Repository) List(ownerID string) ([]domain.Account, error) {
 		}
 		accounts = append(accounts, account)
 	}
-	return accounts, rows.Err()
+	if err = rows.Err(); err != nil {
+		return nil, err
+	}
+	rows.Close()
+	for i := range accounts {
+		maintenance, maintenanceErr := r.LoginMaintenance(ownerID, accounts[i].Identity.UID, time.Now())
+		if maintenanceErr != nil {
+			log.Printf("读取抖音维护建议失败: %v", maintenanceErr)
+			continue
+		}
+		accounts[i].LoginMaintenance = maintenance
+	}
+	return accounts, nil
 }
 
 func (r Repository) Capacity(ownerID string) (*int, error) {

@@ -84,6 +84,30 @@ func New(factory BrowserFactory, runtimes RuntimePool, repository Repository, co
 func (s *Service) Start(owners ...string) (domain.Snapshot, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	expected := ""
+	if len(owners) > 1 {
+		expected = owners[1]
+	}
+	if expected != "" {
+		repo, ok := s.repository.(AccountRepository)
+		if !ok {
+			return domain.Snapshot{}, ErrAccountNotFound
+		}
+		accounts, err := repo.List(ownerFrom(owners))
+		if err != nil {
+			return domain.Snapshot{}, err
+		}
+		found := false
+		for _, account := range accounts {
+			if account.Identity.UID == expected {
+				found = true
+				break
+			}
+		}
+		if !found {
+			return domain.Snapshot{}, ErrAccountNotFound
+		}
+	}
 	active := 0
 	for id, old := range s.sessions {
 		if old.snapshot.Status.Terminal() {
@@ -92,6 +116,9 @@ func (s *Service) Start(owners ...string) (domain.Snapshot, error) {
 		}
 		active++
 		if old.snapshot.OwnerID == ownerFrom(owners) {
+			if old.snapshot.ExpectedUID != expected {
+				return domain.Snapshot{}, ErrBusy
+			}
 			return cloneSnapshot(old.snapshot), nil
 		}
 	}
@@ -108,7 +135,9 @@ func (s *Service) Start(owners ...string) (domain.Snapshot, error) {
 	owner := ownerFrom(owners)
 	ctx = domain.WithOwner(ctx, owner)
 	ctx = domain.WithLoginSession(ctx, id)
+	ctx = domain.WithExpectedUID(ctx, expected)
 	item := &session{snapshot: domain.Snapshot{OwnerID: owner, ID: id, Status: domain.Starting, CreatedAt: now, UpdatedAt: now}, actions: make(chan domain.Action, 1), cancel: cancel, done: make(chan struct{})}
+	item.snapshot.ExpectedUID = expected
 	if s.attempts != nil {
 		if err := s.attempts.CreateLoginAttempt(item.snapshot); err != nil {
 			cancel()

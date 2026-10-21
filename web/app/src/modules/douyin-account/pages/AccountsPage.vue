@@ -15,6 +15,7 @@ import { settingsApi } from '@/modules/automation-settings/adapters/api'
 import type { DailyUsage } from '@/modules/automation-settings/domain/usage'
 import { metricText } from '@/modules/automation-settings/domain/usage'
 import { subscriptionApi } from '@/modules/subscription/adapters/api'
+import LoginMaintenanceHint from '../components/LoginMaintenanceHint.vue'
 
 type ParticipationState = {
   text: string
@@ -268,6 +269,7 @@ function loadUsagesFromCache() {
         <span>本抖音号今日已发送 {{ usages[account.identity.uid]?.douyin_targets_used ?? 0 }} 条</span>
         <span>定时发送 {{ metricText(usages[account.identity.uid]?.scheduled_runs) }}</span>
       </div>
+      <LoginMaintenanceHint :maintenance="account.login_maintenance" :uid="account.identity.uid" :credential-status="account.credential.status" show-action />
       <div class="account-status">
         <RouterLink
           :to="{ path: '/runs', query: { douyin_uid: account.identity.uid } }"

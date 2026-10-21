@@ -20,7 +20,7 @@ function accessibleRemoteURL(raw: string | undefined) {
   }
 }
 
-export function useLoginFlow() {
+export function useLoginFlow(expectedUID = '') {
   const session = ref<LoginSession | null>(null)
   const error = ref('')
   const busy = ref(false)
@@ -91,6 +91,10 @@ export function useLoginFlow() {
     try {
       const result = await accountApi.current()
       if (!stopped && result.session) {
+        if ((result.session.expected_uid ?? '') !== expectedUID) {
+          error.value = '已有其他登录流程，请先完成或取消该流程后再重新登录。'
+          return
+        }
         session.value = result.session
         schedulePoll()
       }
@@ -107,7 +111,7 @@ export function useLoginFlow() {
     linkUnavailable.value = false
     launchAttempted.value = false
     try {
-      session.value = await accountApi.start()
+      session.value = await accountApi.start(expectedUID)
       schedulePoll()
     } catch (e) {
       error.value = errorText(e)

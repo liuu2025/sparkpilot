@@ -33,11 +33,12 @@ export function useSettings(uid: string, admin: boolean) {
     () => loaded.value && JSON.stringify(times.value) !== JSON.stringify(savedTimes.value),
   )
   const dirty = computed(() => messageDirty.value || timesDirty.value)
+  let maintenanceRefreshedAt = 0
   useResource(
     async () => {
-      if (admin || account.value?.credential.status !== 'checking') return null
-      const found = (await accountApi.list()).accounts.find((a) => a.identity.uid === uid)
-      if (found && account.value) account.value.credential = found.credential
+      if (!account.value || (account.value.credential.status !== 'checking' && Date.now() - maintenanceRefreshedAt < 60_000)) return null
+      const found = admin ? await accountApi.adminAccount(uid) : (await accountApi.list()).accounts.find((a) => a.identity.uid === uid)
+      if (found && account.value) { account.value.credential = found.credential; account.value.login_maintenance = found.login_maintenance; maintenanceRefreshedAt = Date.now() }
       return null
     },
     null,

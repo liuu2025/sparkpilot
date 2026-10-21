@@ -10,10 +10,10 @@ import (
 
 func (r Repository) CreateLoginAttempt(snapshot domain.Snapshot) error {
 	result, err := r.DB.Exec(`INSERT INTO douyin_login_attempts(
-	  id,owner_user_id,owner_lifecycle_no,status,message,created_at,updated_at,expires_at)
-	  SELECT ?,u.id,u.account_lifecycle_no,?,?,?,?,? FROM platform_users u
+	  id,owner_user_id,owner_lifecycle_no,status,message,created_at,updated_at,expires_at,expected_uid)
+	  SELECT ?,u.id,u.account_lifecycle_no,?,?,?,?,?,? FROM platform_users u
 	  WHERE u.id=? AND u.cancelled_at IS NULL`, snapshot.ID, snapshot.Status, snapshot.Message,
-		snapshot.CreatedAt.UTC().UnixMilli(), snapshot.UpdatedAt.UTC().UnixMilli(), timeMillis(snapshot.ExpiresAt), snapshot.OwnerID)
+		snapshot.CreatedAt.UTC().UnixMilli(), snapshot.UpdatedAt.UTC().UnixMilli(), timeMillis(snapshot.ExpiresAt), snapshot.ExpectedUID, snapshot.OwnerID)
 	if err != nil {
 		return err
 	}
@@ -24,6 +24,17 @@ func (r Repository) CreateLoginAttempt(snapshot domain.Snapshot) error {
 }
 
 func (r Repository) UpdateLoginAttempt(snapshot domain.Snapshot) error {
+	tx, err := r.DB.Begin()
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	var recorded bool
+	if snapshot.Status == domain.LoggedIn {
+		if err = tx.QueryRow(`SELECT maintenance_recorded FROM douyin_login_attempts WHERE id=? AND owner_user_id=?`, snapshot.ID, snapshot.OwnerID).Scan(&recorded); err != nil {
+			return err
+		}
+	}
 	var uid, douyinID, nickname any
 	if snapshot.Identity != nil {
 		uid, douyinID, nickname = snapshot.Identity.UID, snapshot.Identity.DouyinID, snapshot.Identity.Nickname
@@ -40,7 +51,7 @@ func (r Repository) UpdateLoginAttempt(snapshot domain.Snapshot) error {
 	if snapshot.Status.Terminal() {
 		finished = snapshot.UpdatedAt.UTC().UnixMilli()
 	}
-	_, err := r.DB.Exec(`UPDATE douyin_login_attempts SET
+	_, err = tx.Exec(`UPDATE douyin_login_attempts SET
 	  status=?,message=?,douyin_uid=COALESCE(?,douyin_uid),douyin_id=COALESCE(?,douyin_id),
 	  douyin_nickname=COALESCE(?,douyin_nickname),error_code=?,error_phase=?,error_message=?,
 	  error_screenshot_id=?,updated_at=?,expires_at=COALESCE(?,expires_at),finished_at=COALESCE(?,finished_at),
@@ -49,7 +60,18 @@ func (r Repository) UpdateLoginAttempt(snapshot domain.Snapshot) error {
 	    'credential_updated') ELSE result_type END
 	  WHERE id=?`, snapshot.Status, snapshot.Message, uid, douyinID, nickname, code, phase, message, screenshot,
 		snapshot.UpdatedAt.UTC().UnixMilli(), timeMillis(snapshot.ExpiresAt), finished, snapshot.Status, snapshot.ID, snapshot.ID)
-	return err
+	if err != nil {
+		return err
+	}
+	if snapshot.Status == domain.LoggedIn && !recorded {
+		if err = recordSuccessfulLogin(tx, snapshot); err != nil {
+			return err
+		}
+		if _, err = tx.Exec(`UPDATE douyin_login_attempts SET maintenance_recorded=1 WHERE id=?`, snapshot.ID); err != nil {
+			return err
+		}
+	}
+	return tx.Commit()
 }
 
 func (r Repository) RecoverLoginAttempts(now time.Time) error {

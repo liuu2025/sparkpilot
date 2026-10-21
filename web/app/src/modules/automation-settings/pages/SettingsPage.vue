@@ -10,6 +10,7 @@ import PageHeader from '@/shared/components/PageHeader.vue'
 import StatePanel from '@/shared/components/StatePanel.vue'
 import StatusBadge from '@/shared/components/StatusBadge.vue'
 import ErrorEvidence from '@/shared/components/ErrorEvidence.vue'
+import LoginMaintenanceHint from '@/modules/douyin-account/components/LoginMaintenanceHint.vue'
 import DailyUsageCard from '../components/DailyUsageCard.vue'
 import MessageComposer from '../components/MessageComposer.vue'
 import TimeWheelPicker from '../components/TimeWheelPicker.vue'
@@ -443,6 +444,7 @@ async function unbind() {
             <p v-if="account.credential.message" class="small break">
               {{ account.credential.message }}
             </p>
+            <LoginMaintenanceHint :maintenance="account.login_maintenance" :uid="account.identity.uid" :credential-status="account.credential.status" />
             <ErrorEvidence
               v-if="account.credential.screenshot_url"
               :errors="[
@@ -464,7 +466,7 @@ async function unbind() {
                 ><span class="motion-status-dot" />正在检测…</span
               ><span v-else>检测登录凭证</span>
             </button>
-            <RouterLink v-if="!admin" to="/accounts/add" class="text-button">
+            <RouterLink v-if="!admin" :to="{ path: '/accounts/add', query: { relogin_uid: uid } }" class="text-button">
               重新登录抖音号 →
             </RouterLink>
           </section>

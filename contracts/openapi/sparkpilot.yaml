@@ -332,6 +332,15 @@ paths:
   /api/v1/douyin/login-sessions:
     post:
       summary: 创建抖音登录会话
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              properties:
+                expected_uid: { type: string, maxLength: 128, description: 重新登录已有账号时传入本人抖音UID；识别结果不匹配则在保存前拒绝 }
       responses:
         '201':
           description: 登录会话
@@ -1033,7 +1042,28 @@ paths:
     get:
       summary: 查询当前显示的官方联系方式
       responses:
-        '200': { description: 联系方式, content: { application/json: { schema: { type: object, required: [ contacts ], properties: { contacts: { type: array, items: { $ref: '#/components/schemas/SupportContact' } } } } } } }
+        '200': { description: 同一快照中的公开联系方式与版本；GET不标记已读, content: { application/json: { schema: { allOf: [ { $ref: '#/components/schemas/SupportUpdates' }, { type: object, required: [ contacts ], properties: { contacts: { type: array, items: { $ref: '#/components/schemas/SupportContact' } } } } ] } } } }
+  /api/v1/support/updates:
+    get:
+      summary: 查询当前账号注册周期的帮助更新提示
+      responses:
+        '200': { description: 轻量版本和未读状态, content: { application/json: { schema: { $ref: '#/components/schemas/SupportUpdates' } } } }
+  /api/v1/support/read:
+    post:
+      summary: 确认已展示的帮助内容版本；不清除之后发布的更新
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [ revision ]
+              properties:
+                revision: { type: integer, format: int64, minimum: 0 }
+      responses:
+        '200': { description: 保存后最新提示状态, content: { application/json: { schema: { $ref: '#/components/schemas/SupportUpdates' } } } }
+        '400': { $ref: '#/components/responses/Error' }
   /api/v1/support/contacts/{id}/image:
     get:
       summary: 获取联系方式原始图片
@@ -1983,6 +2013,7 @@ components:
         identity: { $ref: '#/components/schemas/DouyinIdentity' }
         automatic_sending_enabled: { type: boolean }
         credential: { $ref: '#/components/schemas/CredentialState' }
+        login_maintenance: { $ref: '#/components/schemas/LoginMaintenance' }
     AdminDouyinAccount:
       type: object
       required: [ identity, owner_platform_account, owner_status, owner_lifecycle_no, automatic_sending_enabled, credential, management_order, created_at, subscription, participation ]
@@ -1993,6 +2024,7 @@ components:
         owner_lifecycle_no: { type: integer, minimum: 1 }
         automatic_sending_enabled: { type: boolean }
         credential: { $ref: '#/components/schemas/CredentialState' }
+        login_maintenance: { $ref: '#/components/schemas/LoginMaintenance' }
         management_order: { type: integer }
         created_at: { type: string, format: date-time }
         subscription: { $ref: '#/components/schemas/SubscriptionSummary' }
@@ -2095,6 +2127,7 @@ components:
       required: [ id, status, created_at, updated_at ]
       properties:
         id: { type: string }
+        expected_uid: { type: string }
         status: { type: string }
         identity: { $ref: '#/components/schemas/DouyinIdentity' }
         qr_version: { type: string }
@@ -2104,6 +2137,15 @@ components:
         created_at: { type: string, format: date-time }
         updated_at: { type: string, format: date-time }
         expires_at: { type: string, format: date-time, description: 有效二维码提供给前端后开始计算的五分钟总截止时间 }
+    LoginMaintenance:
+      type: object
+      description: 仅为维护建议，不参与凭证有效性、发送资格、套餐或额度判断；成功添加并保存凭证才计入
+      required: [ stage, state ]
+      properties:
+        stage: { type: string, enum: [ first, second, routine ] }
+        state: { type: string, enum: [ quiet, suggested, overdue, completed, processing, unknown ] }
+        last_login_at: { type: string, format: date-time }
+        due_at: { type: string, format: date-time, description: 本阶段建议日期；提前完成或未进入常规提醒窗口时省略 }
     AutomationTargetTiming:
       type: object
       properties:
@@ -2555,6 +2597,14 @@ components:
             id: { type: integer, format: int64 }
             has_image: { type: boolean }
             image_version: { type: integer, format: int64 }
+            content_revision: { type: integer, format: int64 }
+    SupportUpdates:
+      type: object
+      required: [ revision, seen_revision, unread ]
+      properties:
+        revision: { type: integer, format: int64, minimum: 0, description: 当前公开内容的版本；隐藏内容不计入 }
+        seen_revision: { type: integer, format: int64, minimum: 0 }
+        unread: { type: boolean }
     SubscriptionStatus:
       type: object
       required: [ unlimited, active, long_term_authorized, quota, entitlements ]

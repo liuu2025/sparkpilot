@@ -14,12 +14,14 @@ import { useSession } from '../application/session'
 import { useClaimableOffers } from '@/modules/subscription/application/claimableOffers'
 import PageHeader from '@/shared/components/PageHeader.vue'
 import SupportGroupDialog from '@/modules/support/components/SupportGroupDialog.vue'
+import { useSupportUpdates } from '@/modules/support/application/updates'
 import { errorText } from '@/shared/lib/format'
 import packageInfo from '../../../../package.json'
 const session = useSession(),
   router = useRouter(),
   claimableOffers = useClaimableOffers()
 const supportOpen = ref(false)
+const supportUpdates = useSupportUpdates()
 const appVersion = packageInfo.version
 async function logout() {
   try {
@@ -52,7 +54,7 @@ async function logout() {
         <span class="row"><Clock3 :size="20" />任务队列</span><ChevronRight :size="18" />
       </RouterLink>
       <button type="button" class="section-link profile-action-link" @click="supportOpen = true">
-        <span class="row"><MessageCircle :size="20" />帮助与反馈</span><ChevronRight :size="18" />
+        <span class="row"><MessageCircle :size="20" />帮助与反馈<span v-if="supportUpdates.hasUnread" class="attention-dot" aria-label="帮助与反馈有新内容" /></span><ChevronRight :size="18" />
       </button>
       <RouterLink to="/me/cancel" class="section-link">
         <span>注销平台账号</span><ChevronRight :size="18" />

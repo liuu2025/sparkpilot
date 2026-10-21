@@ -34,6 +34,37 @@ func (f *fakeBrowser) Close() {}
 
 type fakeRepository struct{ saved atomic.Int32 }
 
+type failedConfirmationRepository struct{ fakeRepository }
+
+func (*failedConfirmationRepository) CreateLoginAttempt(domain.Snapshot) error { return nil }
+func (*failedConfirmationRepository) UpdateLoginAttempt(domain.Snapshot) error {
+	return errors.New("storage unavailable")
+}
+func (*failedConfirmationRepository) RecoverLoginAttempts(time.Time) error { return nil }
+func (*failedConfirmationRepository) ListLoginAttempts(string, domain.LoginAttemptFilter) (domain.LoginAttemptPage, error) {
+	return domain.LoginAttemptPage{}, nil
+}
+
+func TestAdvisoryBookkeepingFailureDoesNotBlockSuccessfulLogin(t *testing.T) {
+	repo := &failedConfirmationRepository{}
+	s := New(func(LoginRuntime) Browser { return &fakeBrowser{} }, &fakeRuntimePool{}, repo, Config{})
+	item := &session{snapshot: domain.Snapshot{ID: "test", OwnerID: "owner"}}
+	err := s.finalize(context.Background(), item, &fakeBrowser{}, domain.Identity{UID: "uid", DouyinID: "123", Nickname: "test"}, time.Now().Add(time.Minute))
+	if err != nil || item.snapshot.Status != domain.LoggedIn || repo.saved.Load() != 1 {
+		t.Fatal("advisory bookkeeping failure blocked successful login")
+	}
+}
+
+func TestTargetedReloginRejectsDifferentUIDBeforeSaving(t *testing.T) {
+	repo := &fakeRepository{}
+	s := New(func(LoginRuntime) Browser { return &fakeBrowser{} }, &fakeRuntimePool{}, repo, Config{})
+	item := &session{snapshot: domain.Snapshot{ID: "test", OwnerID: "owner"}}
+	err := s.finalize(domain.WithExpectedUID(context.Background(), "expected"), item, &fakeBrowser{}, domain.Identity{UID: "wrong", DouyinID: "wrong", Nickname: "wrong"}, time.Now().Add(time.Minute))
+	if err == nil || repo.saved.Load() != 0 || item.snapshot.Status == domain.LoggedIn {
+		t.Fatal("wrong account saved during targeted relogin")
+	}
+}
+
 func (f *fakeRepository) Save(context.Context, domain.Identity, []byte) error {
 	f.saved.Add(1)
 	return nil

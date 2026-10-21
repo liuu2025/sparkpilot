@@ -783,7 +783,14 @@ export interface paths {
                 path?: never;
                 cookie?: never;
             };
-            requestBody?: never;
+            requestBody?: {
+                content: {
+                    "application/json": {
+                        /** @description 重新登录已有账号时传入本人抖音UID；识别结果不匹配则在保存前拒绝 */
+                        expected_uid?: string;
+                    };
+                };
+            };
             responses: {
                 /** @description 登录会话 */
                 201: {
@@ -2793,13 +2800,13 @@ export interface paths {
             };
             requestBody?: never;
             responses: {
-                /** @description 联系方式 */
+                /** @description 同一快照中的公开联系方式与版本；GET不标记已读 */
                 200: {
                     headers: {
                         [name: string]: unknown;
                     };
                     content: {
-                        "application/json": {
+                        "application/json": components["schemas"]["SupportUpdates"] & {
                             contacts: components["schemas"]["SupportContact"][];
                         };
                     };
@@ -2808,6 +2815,86 @@ export interface paths {
         };
         put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/support/updates": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 查询当前账号注册周期的帮助更新提示 */
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description 轻量版本和未读状态 */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["SupportUpdates"];
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/support/read": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** 确认已展示的帮助内容版本；不清除之后发布的更新 */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": {
+                        /** Format: int64 */
+                        revision: number;
+                    };
+                };
+            };
+            responses: {
+                /** @description 保存后最新提示状态 */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["SupportUpdates"];
+                    };
+                };
+                400: components["responses"]["Error"];
+            };
+        };
         delete?: never;
         options?: never;
         head?: never;
@@ -4139,6 +4226,7 @@ export interface components {
             identity: components["schemas"]["DouyinIdentity"];
             automatic_sending_enabled: boolean;
             credential: components["schemas"]["CredentialState"];
+            login_maintenance?: components["schemas"]["LoginMaintenance"];
         };
         AdminDouyinAccount: {
             identity: components["schemas"]["DouyinIdentity"];
@@ -4148,6 +4236,7 @@ export interface components {
             owner_lifecycle_no: number;
             automatic_sending_enabled: boolean;
             credential: components["schemas"]["CredentialState"];
+            login_maintenance?: components["schemas"]["LoginMaintenance"];
             management_order: number;
             /** Format: date-time */
             created_at: string;
@@ -4260,6 +4349,7 @@ export interface components {
         };
         LoginSession: {
             id: string;
+            expected_uid?: string;
             status: string;
             identity?: components["schemas"]["DouyinIdentity"];
             qr_version?: string;
@@ -4276,6 +4366,20 @@ export interface components {
              * @description 有效二维码提供给前端后开始计算的五分钟总截止时间
              */
             expires_at?: string;
+        };
+        /** @description 仅为维护建议，不参与凭证有效性、发送资格、套餐或额度判断；成功添加并保存凭证才计入 */
+        LoginMaintenance: {
+            /** @enum {string} */
+            stage: "first" | "second" | "routine";
+            /** @enum {string} */
+            state: "quiet" | "suggested" | "overdue" | "completed" | "processing" | "unknown";
+            /** Format: date-time */
+            last_login_at?: string;
+            /**
+             * Format: date-time
+             * @description 本阶段建议日期；提前完成或未进入常规提醒窗口时省略
+             */
+            due_at?: string;
         };
         AutomationTargetTiming: {
             /** Format: date-time */
@@ -4740,6 +4844,18 @@ export interface components {
             has_image: boolean;
             /** Format: int64 */
             image_version: number;
+            /** Format: int64 */
+            content_revision?: number;
+        };
+        SupportUpdates: {
+            /**
+             * Format: int64
+             * @description 当前公开内容的版本；隐藏内容不计入
+             */
+            revision: number;
+            /** Format: int64 */
+            seen_revision: number;
+            unread: boolean;
         };
         SubscriptionStatus: {
             /** @description 仅管理员为true */

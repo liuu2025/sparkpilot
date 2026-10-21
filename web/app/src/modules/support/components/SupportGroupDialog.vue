@@ -1,19 +1,55 @@
 <script setup lang="ts">
-import { ref, watch } from 'vue'
+import { nextTick, onBeforeUnmount, ref, watch } from 'vue'
 import { ChevronDown, Copy, ExternalLink, ZoomIn } from 'lucide-vue-next'
 import { ElMessage } from 'element-plus'
 import { copyText } from '@/shared/lib/clipboard'
 import { supportApi, contactImage, type SupportContact } from '../adapters/api'
+import { useSupportUpdates } from '../application/updates'
 
 const open = defineModel<boolean>({ default: false })
 const contacts = ref<SupportContact[]>([])
 const active = ref<number | null>(null)
 const enlarged = ref<SupportContact | null>(null)
 const loading = ref(false)
+const contentRoot = ref<HTMLElement | null>(null)
+const updates = useSupportUpdates()
+let generation = 0
+let loadController: AbortController | undefined
+async function displayedImagesLoaded(signal: AbortSignal) {
+  const images = Array.from(contentRoot.value?.querySelectorAll('img') ?? [])
+  return (await Promise.all(images.map(image => new Promise<boolean>(resolve => {
+    if (signal.aborted) { resolve(false); return }
+    if (image.complete) { resolve(image.naturalWidth > 0); return }
+    const finish = (loaded: boolean) => { image.removeEventListener('load', onLoad); image.removeEventListener('error', onError); signal.removeEventListener('abort', onError); resolve(loaded) }
+    const onLoad = () => finish(true), onError = () => finish(false)
+    image.addEventListener('load', onLoad, { once: true }); image.addEventListener('error', onError, { once: true })
+    signal.addEventListener('abort', onError, { once: true })
+  })))).every(Boolean)
+}
 const imageSource = (item: SupportContact) => item.has_image ? contactImage(item) : ''
-async function load() { loading.value = true; try { contacts.value = (await supportApi.contacts()).contacts } catch { ElMessage.error('暂时无法读取联系方式') } finally { loading.value = false } }
+async function load() {
+  const request = ++generation, owner = updates.ownerKey()
+  loadController?.abort()
+  const controller = new AbortController()
+  loadController = controller
+  loading.value = true
+  try {
+    const result = await supportApi.contacts()
+    if (request !== generation || !open.value || owner !== updates.ownerKey()) return
+    contacts.value = result.contacts
+    active.value = result.contacts.find(item => (item.content_revision ?? 0) > result.seen_revision)?.id ?? null
+    loading.value = false
+    await nextTick()
+    if (!await displayedImagesLoaded(controller.signal)) return
+    if (open.value && request === generation && Number.isSafeInteger(result.revision)) {
+      try { await updates.markRead(result.revision, owner) } catch { /* Keep the indicator until read acknowledgement succeeds. */ }
+    }
+  } catch { if (request === generation && open.value) ElMessage.error('暂时无法读取联系方式') }
+  finally { if (request === generation) loading.value = false }
+}
 async function copy(value: string, label: string) { if (await copyText(value)) ElMessage.success(`${label}已复制`); else ElMessage.error('自动复制失败，请长按内容复制') }
-watch(open, value => { if (value) void load(); if (!value) { active.value = null; enlarged.value = null } })
+watch(open, value => { if (value) void load(); if (!value) { generation++; loadController?.abort(); active.value = null; enlarged.value = null } })
+onBeforeUnmount(() => { generation++; loadController?.abort() })
 </script>
 
 <template>
@@ -24,7 +60,7 @@ watch(open, value => { if (value) void load(); if (!value) { active.value = null
       <p class="small muted">长按图片可以保存，再使用对应应用识别。</p>
     </div>
     <p v-else-if="loading" class="muted">正在读取联系方式…</p>
-    <div v-else class="contact-list">
+    <div v-else ref="contentRoot" class="contact-list">
       <p v-if="!contacts.length" class="muted">暂时没有公开联系方式。</p>
       <article v-for="item in contacts" :key="item.id" class="contact-card" :class="{ active: active===item.id }">
         <button class="contact-trigger" :aria-expanded="active===item.id" @click="active=active===item.id?null:item.id"><span><strong>{{ item.title }}</strong><small>{{ item.summary }}</small></span><ChevronDown :size="19" /></button>

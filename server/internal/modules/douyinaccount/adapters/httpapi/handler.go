@@ -298,7 +298,18 @@ func (h Handler) automaticSending(w http.ResponseWriter, r *http.Request) {
 }
 func (h Handler) start(w http.ResponseWriter, r *http.Request) {
 	owner, _ := h.Owner(r)
-	snapshot, err := h.Service.Start(owner)
+	var input struct {
+		ExpectedUID string `json:"expected_uid"`
+	}
+	if r.ContentLength != 0 {
+		decoder := json.NewDecoder(http.MaxBytesReader(w, r.Body, 2048))
+		decoder.DisallowUnknownFields()
+		if decoder.Decode(&input) != nil || len(input.ExpectedUID) > 128 {
+			write(w, 400, map[string]string{"error": "登录参数无效"})
+			return
+		}
+	}
+	snapshot, err := h.Service.Start(owner, input.ExpectedUID)
 	if err != nil {
 		failure(w, err)
 		return

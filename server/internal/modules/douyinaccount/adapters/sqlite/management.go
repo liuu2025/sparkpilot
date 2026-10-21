@@ -51,7 +51,7 @@ func (r Repository) AdminAccount(adminID, uid string) (domain.AdminAccount, erro
 				return domain.AdminAccount{}, err
 			}
 			item := domain.AdminAccount{OwnerID: owner, OwnerStatus: ownerStatus, Identity: a.Identity, OwnerPlatformAccount: number,
-				ManagementOrder: order, CreatedAt: time.UnixMilli(createdAt).UTC(), AutomaticSendingEnabled: a.AutomaticSendingEnabled, Credential: a.Credential}
+				ManagementOrder: order, CreatedAt: time.UnixMilli(createdAt).UTC(), AutomaticSendingEnabled: a.AutomaticSendingEnabled, Credential: a.Credential, LoginMaintenance: a.LoginMaintenance}
 			var realSending bool
 			if err = r.DB.QueryRow("SELECT bool_value FROM system_settings WHERE key='real_sending_enabled'").Scan(&realSending); err != nil {
 				return domain.AdminAccount{}, err
@@ -141,7 +141,7 @@ func (r Repository) AdminAutomatic(adminID, uid string, enabled bool) (domain.Ac
 		return domain.Account{}, err
 	}
 	a, err := r.AdminAccount(adminID, uid)
-	return domain.Account{Identity: a.Identity, AutomaticSendingEnabled: a.AutomaticSendingEnabled, Credential: a.Credential}, err
+	return domain.Account{Identity: a.Identity, AutomaticSendingEnabled: a.AutomaticSendingEnabled, Credential: a.Credential, LoginMaintenance: a.LoginMaintenance}, err
 }
 func managementAudit(tx *sql.Tx, admin, owner, uid, action string, details []byte) error {
 	_, err := tx.Exec(`INSERT INTO admin_audit_log(admin_user_id,action,target_user_id,douyin_uid,details_json,created_at) VALUES(?,?,?,?,?,?)`, admin, action, owner, uid, string(details), time.Now().UnixMilli())

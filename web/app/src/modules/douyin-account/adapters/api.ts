@@ -4,7 +4,7 @@ export const accountApi = {
   list: () => get<AccountPage>('/douyin/accounts'),
   remove: (uid: string) => remove('/douyin/accounts/' + key(uid)),
   check: (uid: string) => post('/douyin/accounts/' + key(uid) + '/credential-check'),
-  start: () => post<LoginSession>('/douyin/login-sessions'),
+  start: (expectedUID = '') => post<LoginSession>('/douyin/login-sessions', expectedUID ? { expected_uid: expectedUID } : {}),
   current: () => get<{ session: LoginSession | null }>('/douyin/login-sessions/current'),
   status: (id: string) => get<LoginSession>('/douyin/login-sessions/' + key(id)),
   action: (id: string, kind: string, code = '') =>

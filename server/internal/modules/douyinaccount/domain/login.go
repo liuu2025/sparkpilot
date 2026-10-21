@@ -8,6 +8,15 @@ import (
 
 type ownerKey struct{}
 type loginSessionKey struct{}
+type expectedUIDKey struct{}
+
+func WithExpectedUID(ctx context.Context, uid string) context.Context {
+	return context.WithValue(ctx, expectedUIDKey{}, uid)
+}
+func ExpectedUID(ctx context.Context) string {
+	uid, _ := ctx.Value(expectedUIDKey{}).(string)
+	return uid
+}
 
 func WithOwner(ctx context.Context, id string) context.Context {
 	return context.WithValue(ctx, ownerKey{}, id)
@@ -51,9 +60,10 @@ type Identity struct {
 func (i Identity) Ready() bool { return i.UID != "" && i.DouyinID != "" && i.Nickname != "" }
 
 type Account struct {
-	Identity                Identity        `json:"identity"`
-	AutomaticSendingEnabled bool            `json:"automatic_sending_enabled"`
-	Credential              CredentialState `json:"credential"`
+	LoginMaintenance        *LoginMaintenance `json:"login_maintenance,omitempty"`
+	Identity                Identity          `json:"identity"`
+	AutomaticSendingEnabled bool              `json:"automatic_sending_enabled"`
+	Credential              CredentialState   `json:"credential"`
 }
 
 type AccountFilter struct {
@@ -66,6 +76,7 @@ type AccountFilter struct {
 }
 
 type AdminAccount struct {
+	LoginMaintenance        *LoginMaintenance          `json:"login_maintenance,omitempty"`
 	OwnerID                 string                     `json:"-"`
 	OwnerStatus             string                     `json:"owner_status"`
 	OwnerLifecycleNo        int                        `json:"owner_lifecycle_no"`
@@ -133,17 +144,18 @@ type AutomationSettings struct {
 }
 
 type Snapshot struct {
-	OwnerID   string       `json:"-"`
-	ID        string       `json:"id"`
-	Status    Status       `json:"status"`
-	Identity  *Identity    `json:"identity,omitempty"`
-	QRVersion string       `json:"qr_version,omitempty"`
-	Message   string       `json:"message,omitempty"`
-	Error     *ErrorRecord `json:"error,omitempty"`
-	RemoteURL string       `json:"remote_url,omitempty"`
-	CreatedAt time.Time    `json:"created_at"`
-	UpdatedAt time.Time    `json:"updated_at"`
-	ExpiresAt *time.Time   `json:"expires_at,omitempty"`
+	ExpectedUID string       `json:"expected_uid,omitempty"`
+	OwnerID     string       `json:"-"`
+	ID          string       `json:"id"`
+	Status      Status       `json:"status"`
+	Identity    *Identity    `json:"identity,omitempty"`
+	QRVersion   string       `json:"qr_version,omitempty"`
+	Message     string       `json:"message,omitempty"`
+	Error       *ErrorRecord `json:"error,omitempty"`
+	RemoteURL   string       `json:"remote_url,omitempty"`
+	CreatedAt   time.Time    `json:"created_at"`
+	UpdatedAt   time.Time    `json:"updated_at"`
+	ExpiresAt   *time.Time   `json:"expires_at,omitempty"`
 }
 
 type LoginAttemptFilter struct {

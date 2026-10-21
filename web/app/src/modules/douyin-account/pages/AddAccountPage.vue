@@ -1,10 +1,12 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
 import { ElMessageBox } from 'element-plus'
+import { useRoute } from 'vue-router'
 import PageHeader from '@/shared/components/PageHeader.vue'
 import ErrorEvidence from '@/shared/components/ErrorEvidence.vue'
 import { useLoginFlow } from '../application/useLoginFlow'
 import { useIdleAttention } from '@/shared/composables/useIdleAttention'
+const expectedUID = String(useRoute().query.relogin_uid || '')
 const {
   session,
   error,
@@ -23,7 +25,7 @@ const {
   getLink,
   cancel,
   markLaunchAttempted,
-} = useLoginFlow()
+} = useLoginFlow(expectedUID)
 const code = ref('')
 const remoteExpanded = ref(false)
 const remoteInteractive = ref(false)
@@ -115,7 +117,7 @@ watch(
 <template>
   <div class="narrow-page stack">
     <PageHeader
-      title="添加抖音号"
+      :title="expectedUID ? '重新登录抖音号' : '添加抖音号'"
       back="/accounts"
       description="在抖音官方页面登录，成功后自动识别并保存账号。"
     >
@@ -133,6 +135,7 @@ watch(
         <span v-if="session && !terminal" class="motion-status-dot" />{{ title }}
       </h2>
       <template v-if="!session">
+        <p v-if="expectedUID" class="notice">请登录原抖音号。成功后更新已有凭证，不占用新的绑定名额；登录其他账号不会保存。</p>
         <p class="muted">
           可以扫描二维码，也可以在手机上打开官方验证链接。遇到身份验证时，按页面提示继续完成。
         </p>
