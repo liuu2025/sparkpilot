@@ -112,7 +112,7 @@ async function test() {
   }
   try {
     await ElMessageBox.confirm(
-      '这会立即加入发送队列，向当前置顶会话真实发送已保存的消息，并按本轮实际选中的对象占用平台账号共享发送额度；发送失败也不会返还额度。',
+      '这会立即加入发送队列，向当前置顶会话真实发送已保存的消息，并预留平台账号共享发送额度；任务结束后，明确未发送和未执行的额度会返还，结果未知暂不返还。',
       '确认测试发送',
       { confirmButtonText: '确认发送', cancelButtonText: '取消' },
     )
@@ -407,7 +407,7 @@ async function unbind() {
             <div class="manual-mode-copy">
               <strong>会真实发送消息</strong>
               <p>不再限制每日测试次数，发送对象统一使用平台账号共享额度。</p>
-              <p>额度按实际选中的对象占用；发送失败不返还已经占用的额度。</p>
+              <p>发送前预留额度；任务结束后，明确未发送和未执行的额度会返还，结果未知暂不返还。</p>
             </div>
             <button
               class="btn secondary full"

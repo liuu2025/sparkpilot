@@ -90,7 +90,7 @@ func (c *Client) SendText(ctx context.Context, targetID, text string) error {
 			remaining, readErr := readMessageEditor(editor)
 			if readErr == nil && messageTextContains(remaining, text) {
 				_ = clearMessageEditor(editor)
-				return errors.New("message remained in editor after submit")
+				return fmt.Errorf("%w: message remained in editor after submit", application.ErrSendUnknown)
 			}
 			return application.ErrSendUnknown
 		case <-ticker.C:

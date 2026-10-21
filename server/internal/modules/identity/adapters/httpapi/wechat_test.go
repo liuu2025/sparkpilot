@@ -101,3 +101,25 @@ func TestWechatAttemptCookieBindsAndReusesBrowserFlow(t *testing.T) {
 		t.Fatal("verified browser did not receive a platform session")
 	}
 }
+
+func TestVerificationContextIsEstablishedBeforeAnyHubMutation(t *testing.T) {
+	h := Handler{}
+	mux := http.NewServeMux()
+	mux.HandleFunc("GET /context", h.wechatContext)
+	first := httptest.NewRecorder()
+	mux.ServeHTTP(first, httptest.NewRequest("GET", "/context", nil))
+	if first.Code != 204 || len(first.Result().Cookies()) != 1 {
+		t.Fatalf("context status=%d", first.Code)
+	}
+	cookie := first.Result().Cookies()[0]
+	if !cookie.HttpOnly || cookie.Value == "" || cookie.SameSite != http.SameSiteStrictMode {
+		t.Fatal("invalid binding cookie")
+	}
+	req := httptest.NewRequest("GET", "/context", nil)
+	req.AddCookie(cookie)
+	again := httptest.NewRecorder()
+	mux.ServeHTTP(again, req)
+	if again.Result().Cookies()[0].Value != cookie.Value {
+		t.Fatal("context unexpectedly changed")
+	}
+}

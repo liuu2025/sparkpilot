@@ -29,6 +29,8 @@ type CredentialProvider interface {
 
 type AllowanceProvider interface {
 	ReserveDailyTargets(ownerID, douyinUID, runID string, requested int, at time.Time) (subscriptiondomain.Allowance, error)
+	BeginTargetSend(runID, conversationID string, at time.Time) error
+	FinishTargetSend(runID, conversationID, outcome string, at time.Time) error
 }
 
 type RunRepository interface {

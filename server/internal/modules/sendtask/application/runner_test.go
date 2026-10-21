@@ -31,6 +31,9 @@ type fakeAllowances struct {
 	err    error
 }
 
+func (fakeAllowances) BeginTargetSend(string, string, time.Time) error          { return nil }
+func (fakeAllowances) FinishTargetSend(string, string, string, time.Time) error { return nil }
+
 func (f fakeAllowances) ReserveDailyTargets(_ string, _ string, _ string, requested int, _ time.Time) (subscriptiondomain.Allowance, error) {
 	if f.err != nil {
 		return subscriptiondomain.Allowance{}, f.err

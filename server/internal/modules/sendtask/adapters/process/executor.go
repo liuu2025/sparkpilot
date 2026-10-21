@@ -24,8 +24,9 @@ const (
 )
 
 type Executor struct {
-	Binary  string
-	TempDir string
+	Binary     string
+	TempDir    string
+	CanRestart func(runID string) (bool, error)
 }
 
 func (e Executor) Execute(run domain.Run, state []byte, request domain.ExecutionRequest, publish func(domain.Run) error) (domain.Run, error) {
@@ -36,7 +37,12 @@ func (e Executor) Execute(run domain.Run, state []byte, request domain.Execution
 		if err == nil {
 			return latest, nil
 		}
-		if attempt == 0 && safeToRestart(latest) {
+		canRestart := attempt == 0 && safeToRestart(latest)
+		if canRestart && e.CanRestart != nil {
+			allowed, checkErr := e.CanRestart(latest.ID)
+			canRestart = checkErr == nil && allowed
+		}
+		if canRestart {
 			latest.WorkerRestartAttempts++
 			latest.Status = domain.RunRecovering
 			now := time.Now().UTC()

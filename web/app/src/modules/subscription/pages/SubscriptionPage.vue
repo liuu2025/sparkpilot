@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref, watch } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { ChevronDown, Crown, MessageCircle } from 'lucide-vue-next'
 import { ElMessage } from 'element-plus'
 import PageHeader from '@/shared/components/PageHeader.vue'
@@ -12,6 +12,8 @@ import { useClaimableOffers } from '../application/claimableOffers'
 import { dateTime, errorText } from '@/shared/lib/format'
 import { invalidateResourceCache, loadFreshCachedResource } from '@/shared/lib/resourceCache'
 import type { Entitlement, QuotaLedgerEntry } from '../domain/types'
+import HubRedemptionStatus from '../components/HubRedemptionStatus.vue'
+import type { HubRedemption } from '../domain/types'
 
 type Section = 'quota' | 'redeem' | 'offers' | 'history' | 'help'
 type HistoryState = '' | 'active' | 'scheduled' | 'expired' | 'terminated'
@@ -63,6 +65,32 @@ const {
 )
 const busy = ref('')
 const redemptionText = ref('')
+const redemptionSource = ref<'local' | 'hub'>('local')
+const hubEnabled = ref(false), hubRecords = ref<HubRedemption[]>([]), hubError = ref('')
+let hubTimer: ReturnType<typeof setTimeout> | undefined
+let disposed = false
+async function loadHubRecords() {
+  clearTimeout(hubTimer)
+  try {
+    const result = await subscriptionApi.hubRedemptions()
+    if (disposed) return
+    const previous = new Set(hubRecords.value.filter((r) => r.state !== 'credited').map((r) => r.id))
+    hubEnabled.value = result.enabled
+    hubRecords.value = result.records
+    hubError.value = ''
+    if (result.records.some((r) => r.state === 'credited' && previous.has(r.id))) {
+      quotaLoaded.value = false
+      await reloadAll()
+    }
+    if (result.records.some((r) => ['prepared', 'submitting', 'confirmed'].includes(r.state))) {
+      hubTimer = setTimeout(loadHubRecords, 5000)
+    }
+  } catch (e) {
+    if (!disposed) { hubError.value = errorText(e); hubTimer = setTimeout(loadHubRecords, 10000) }
+  }
+}
+onMounted(loadHubRecords)
+onBeforeUnmount(() => { disposed = true; clearTimeout(hubTimer) })
 const redeeming = ref(false)
 const supportOpen = ref(false)
 const activeSection = ref<Section | null>(null)
@@ -115,6 +143,27 @@ async function claim(id: string) {
 }
 
 async function redeem() {
+  if (redemptionSource.value === 'hub') {
+    if (!redemptionText.value.trim()) { ElMessage.warning('请输入中枢提供的完整卡密'); return }
+    redeeming.value = true
+    try {
+      const result = await subscriptionApi.redeemHub(redemptionText.value.trim())
+      if (result.state === 'credited') {
+        ElMessage.success('中枢卡密权益已到账')
+        redemptionText.value = ''
+        quotaLoaded.value = false
+        await reloadAll()
+      } else if (result.state !== 'rejected') {
+        redemptionText.value = ''
+        ElMessage.info('兑换正在处理，到账状态会自动更新')
+      }
+      await loadHubRecords()
+    } catch (e) {
+      ElMessage.error(errorText(e))
+      await loadHubRecords()
+    } finally { redeeming.value = false }
+    return
+  }
   const codes = extractCardCodes(redemptionText.value)
   if (!redemptionText.value.trim() || !codes.length) {
     ElMessage.warning('请粘贴卡密或包含卡密的完整说明')
@@ -220,7 +269,7 @@ const stateNames: Record<string, string> = {
 
       <div v-if="!data.status.unlimited" class="subscription-section" :class="{ active: activeSection === 'quota' }">
         <button type="button" class="subscription-section-trigger" :aria-expanded="activeSection === 'quota'" @click="toggleSection('quota')"><span><strong>发送额度</strong><small>{{ data.status.quota.model === 'legacy_douyin' ? '旧额度规则过渡中' : `今日免费 ${data.status.quota.daily_used}/${data.status.quota.daily_limit}` }} · 永久剩余 {{ data.status.quota.permanent_remaining }}</small></span><ChevronDown :size="19" /></button>
-        <div class="subscription-section-content"><section class="panel stack"><div class="desktop-section-heading"><h2>发送额度</h2><p class="small muted">{{ data.status.quota.model === 'legacy_douyin' ? '当前仍按每个抖音号每日30条的旧规则计算。' : '平台账号内所有抖音号共享；每天先扣免费额度，再扣永久额度。' }}</p></div><div v-if="data.status.quota.model !== 'legacy_douyin'" class="quota-grid"><div><span>每日免费额度</span><strong>{{ data.status.quota.daily_limit }}条</strong></div><div><span>今日已使用</span><strong>{{ data.status.quota.daily_used }}条</strong></div><div><span>当前免费剩余</span><strong>{{ data.status.quota.daily_remaining }}条</strong></div><div><span>永久额度剩余</span><strong>{{ data.status.quota.permanent_remaining }}条</strong></div></div><div v-else class="quota-grid"><div><span>当前额度规则</span><strong>每个抖音号每日30条</strong></div><div><span>永久额度剩余</span><strong>{{ data.status.quota.permanent_remaining }}条</strong></div></div><p v-if="data.status.quota.next_effective_at" class="notice">{{ dateTime(data.status.quota.next_effective_at) }} 起，改为每个平台账号每日 {{ data.status.quota.next_daily_limit }} 条，账号内所有抖音号共享。</p><h3>永久额度记录</h3><p v-if="quotaLoading" class="muted small">正在读取…</p><p v-else-if="!quotaEntries.length" class="muted small">暂时没有永久额度增减记录。</p><article v-for="item in quotaEntries" :key="item.id" class="record-card"><div class="row between"><strong>{{ item.change_type==='run_reservation'?'发送任务扣减':item.change_type==='code_redemption'?'额度卡密兑换':'管理员增加额度' }}</strong><span :class="item.delta>0?'good':'warn'">{{ item.delta>0?'+':'' }}{{ item.delta }}条</span></div><p class="small muted">余额 {{ item.balance_before }} → {{ item.balance_after }} · {{ dateTime(item.created_at) }}<template v-if="item.run_id"><br><router-link class="text-button" :to="`/runs/${item.run_id}`">查看关联运行</router-link></template><template v-if="item.note"><br>{{ item.note }}</template></p></article><p v-if="quotaTotal>quotaEntries.length" class="small muted">当前显示最近 {{ quotaEntries.length }} 条，共 {{ quotaTotal }} 条。</p></section></div>
+        <div class="subscription-section-content"><section class="panel stack"><div class="desktop-section-heading"><h2>发送额度</h2><p class="small muted">{{ data.status.quota.model === 'legacy_douyin' ? '当前仍按每个抖音号每日30条的旧规则计算。' : '平台账号内所有抖音号共享；每天先扣免费额度，再扣永久额度。' }}</p></div><div v-if="data.status.quota.model !== 'legacy_douyin'" class="quota-grid"><div><span>每日免费额度</span><strong>{{ data.status.quota.daily_limit }}条</strong></div><div><span>今日已使用</span><strong>{{ data.status.quota.daily_used }}条</strong></div><div><span>当前免费剩余</span><strong>{{ data.status.quota.daily_remaining }}条</strong></div><div><span>永久额度剩余</span><strong>{{ data.status.quota.permanent_remaining }}条</strong></div></div><div v-else class="quota-grid"><div><span>当前额度规则</span><strong>每个抖音号每日30条</strong></div><div><span>永久额度剩余</span><strong>{{ data.status.quota.permanent_remaining }}条</strong></div></div><p v-if="data.status.quota.next_effective_at" class="notice">{{ dateTime(data.status.quota.next_effective_at) }} 起，改为每个平台账号每日 {{ data.status.quota.next_daily_limit }} 条，账号内所有抖音号共享。</p><p class="small muted">任务结束后，明确未发送和未执行的额度会返还，结果未知暂不返还。</p><h3>永久额度记录</h3><p v-if="quotaLoading" class="muted small">正在读取…</p><p v-else-if="!quotaEntries.length" class="muted small">暂时没有永久额度增减记录。</p><article v-for="item in quotaEntries" :key="item.id" class="record-card"><div class="row between"><strong>{{ item.change_type==='run_reservation'?(item.delta>0?'发送任务返还':'发送任务预扣'):item.change_type==='code_redemption'?'额度卡密兑换':'管理员增加额度' }}</strong><span :class="item.delta>0?'good':'warn'">{{ item.delta>0?'+':'' }}{{ item.delta }}条</span></div><p class="small muted">余额 {{ item.balance_before }} → {{ item.balance_after }} · {{ dateTime(item.created_at) }}<template v-if="item.run_id"><br><router-link class="text-button" :to="`/runs/${item.run_id}`">查看关联运行</router-link></template><template v-if="item.note"><br>{{ item.note }}</template></p></article><p v-if="quotaTotal>quotaEntries.length" class="small muted">当前显示最近 {{ quotaEntries.length }} 条，共 {{ quotaTotal }} 条。</p></section></div>
       </div>
 
       <div class="subscription-section" :class="{ active: activeSection === 'redeem' }">
@@ -231,10 +280,22 @@ const stateNames: Record<string, string> = {
           <section class="panel stack">
             <div class="desktop-section-heading">
               <h2>兑换卡密</h2>
-              <p class="small muted">支持套餐卡密和额度卡密；可以粘贴纯卡密，也可以直接粘贴管理员发来的完整说明。</p>
+              <p class="small muted">{{ redemptionSource === 'local' ? '本项目套餐卡密和额度卡密支持纯卡密或管理员发来的完整说明。' : '中枢卡密在这里核销，权益到账后可在套餐或额度记录中查看。' }}</p>
             </div>
-            <textarea v-model="redemptionText" maxlength="4096" placeholder="粘贴卡密或包含卡密的完整说明" aria-label="兑换卡密" />
+            <label v-if="hubEnabled" class="field">卡密来源
+              <select v-model="redemptionSource" :disabled="redeeming">
+                <option value="local">本项目卡密</option>
+                <option value="hub">中枢卡密</option>
+              </select>
+            </label>
+            <p v-if="redemptionSource === 'hub'" class="small muted">请粘贴中枢提供的完整卡密。套餐增加使用天数，额度卡增加永久发送额度。</p>
+            <textarea v-model="redemptionText" :maxlength="redemptionSource === 'hub' ? 100 : 4096" :placeholder="redemptionSource === 'hub' ? '粘贴中枢完整卡密' : '粘贴卡密或包含卡密的完整说明'" aria-label="兑换卡密" />
             <button class="btn full" :disabled="redeeming" @click="redeem">{{ redeeming ? '正在兑换…' : '立即兑换' }}</button>
+            <p v-if="hubError" class="notice error">{{ hubError }}</p>
+            <template v-if="hubRecords.length">
+              <h3>中枢兑换记录</h3>
+              <HubRedemptionStatus v-for="record in hubRecords" :key="record.id" :record="record" />
+            </template>
           </section>
         </div>
       </div>

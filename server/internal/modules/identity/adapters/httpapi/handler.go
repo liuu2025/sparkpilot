@@ -11,7 +11,7 @@ import (
 
 type Handler struct {
 	Service           *application.Service
-	Wechat            *application.WechatService
+	Wechat            WechatVerification
 	RecoveryRedirect  string
 	LocalTestAccounts map[string]bool
 }
@@ -50,6 +50,8 @@ func (h Handler) Register(mux *http.ServeMux) {
 	mux.HandleFunc("POST /api/v1/auth/wechat/attempts", h.startWechatAttempt)
 	mux.HandleFunc("GET /api/v1/auth/wechat/attempts/{id}", h.checkWechatAttempt)
 	mux.HandleFunc("POST /api/v1/auth/wechat/code-login", h.loginWithWechatCode)
+	mux.HandleFunc("GET /api/v1/auth/wechat/code-login", h.currentWechatCodeLogin)
+	mux.HandleFunc("GET /api/v1/auth/wechat/context", h.wechatContext)
 	mux.HandleFunc("POST /api/v1/auth/recovery-sessions", h.recoverySession)
 	mux.HandleFunc("GET /api/v1/auth/recovery", h.recoveryLink)
 	if len(h.LocalTestAccounts) > 0 {

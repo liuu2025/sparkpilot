@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"sparkpilot/server/internal/modules/sendtask/domain"
+	subscriptionsqlite "sparkpilot/server/internal/modules/subscription/adapters/sqlite"
 	"strings"
 	"time"
 )
@@ -22,15 +23,28 @@ func (r RunRepository) Save(run domain.Run) error {
 		  WHERE douyin_uid=? AND owner_user_id=? AND ended_at IS NULL`, run.DouyinUID, run.OwnerID).
 			Scan(&run.BindingID)
 	}
-	payload, err := json.Marshal(run)
-	if err != nil {
-		return err
-	}
 	tx, err := r.DB.Begin()
 	if err != nil {
 		return err
 	}
 	defer tx.Rollback()
+	// A settled result is immutable. Late worker events must not reopen it.
+	var settled bool
+	if err = tx.QueryRow(`SELECT EXISTS(SELECT 1 FROM quota_settlements WHERE run_id=?)`, run.ID).Scan(&settled); err != nil {
+		return err
+	}
+	if settled {
+		return nil
+	}
+	if run.Status == domain.RunCompleted || run.Status == domain.RunCompletedWithErrors || run.Status == domain.RunAborted {
+		if err = reconcileSendJournal(tx, &run); err != nil {
+			return err
+		}
+	}
+	payload, err := json.Marshal(run)
+	if err != nil {
+		return err
+	}
 	_, err = tx.Exec(`INSERT INTO automation_runs(id,owner_user_id,douyin_uid,mode,source,status,started_at,finished_at,payload_json,created_at,binding_id)
 	  VALUES(?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET status=excluded.status,
       started_at=excluded.started_at, finished_at=excluded.finished_at, payload_json=excluded.payload_json`,
@@ -66,6 +80,9 @@ func (r RunRepository) Save(run domain.Run) error {
 		if err = insertError(tx, run.ID, "", item); err != nil {
 			return err
 		}
+	}
+	if err = subscriptionsqlite.SettleRunQuotaTx(tx, run.ID, time.Now()); err != nil {
+		return err
 	}
 	return tx.Commit()
 }

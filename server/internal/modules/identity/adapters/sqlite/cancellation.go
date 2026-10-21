@@ -16,10 +16,16 @@ func (r Repository) CancelVerified(userID, provider, subject string, now time.Ti
 		return err
 	}
 	defer tx.Rollback()
+	if err = cancelVerifiedTx(tx, userID, provider, subject, now); err != nil {
+		return err
+	}
+	return tx.Commit()
+}
+func cancelVerifiedTx(tx *sql.Tx, userID, provider, subject string, now time.Time) error {
 	var role string
 	var lifecycle int
 	var cancelled sql.NullInt64
-	err = tx.QueryRow(`SELECT u.role,u.account_lifecycle_no,u.cancelled_at
+	err := tx.QueryRow(`SELECT u.role,u.account_lifecycle_no,u.cancelled_at
 	  FROM platform_users u JOIN platform_external_identities e ON e.user_id=u.id
 	  WHERE u.id=? AND e.provider=? AND e.subject=?`, userID, provider, subject).
 		Scan(&role, &lifecycle, &cancelled)
@@ -69,5 +75,5 @@ func (r Repository) CancelVerified(userID, provider, subject string, now time.Ti
 	if _, err = tx.Exec("UPDATE platform_users SET cancelled_at=? WHERE id=?", millis, userID); err != nil {
 		return err
 	}
-	return tx.Commit()
+	return nil
 }

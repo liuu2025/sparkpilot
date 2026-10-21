@@ -12,7 +12,10 @@ import (
 	"time"
 )
 
-type Service struct{ repository Repository }
+type Service struct {
+	repository Repository
+	Center     *CardCenter
+}
 
 func New(repository Repository) *Service { return &Service{repository: repository} }
 
@@ -117,6 +120,14 @@ func (s *Service) HasActive(ownerID string, at time.Time) (bool, error) {
 
 func (s *Service) ReserveDailyTargets(ownerID, douyinUID, runID string, requested int, at time.Time) (domain.Allowance, error) {
 	return s.repository.ReserveDailyTargets(ownerID, douyinUID, runID, requested, at)
+}
+
+func (s *Service) BeginTargetSend(runID, conversationID string, at time.Time) error {
+	return s.repository.BeginTargetSend(runID, conversationID, at)
+}
+
+func (s *Service) FinishTargetSend(runID, conversationID, outcome string, at time.Time) error {
+	return s.repository.FinishTargetSend(runID, conversationID, outcome, at)
 }
 
 func (s *Service) DailyTargetUsage(ownerID, douyinUID string, at time.Time) (used, limit int, unlimited bool, err error) {

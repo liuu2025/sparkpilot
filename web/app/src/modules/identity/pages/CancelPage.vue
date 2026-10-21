@@ -37,12 +37,13 @@ const { attempt, busy, restoring, error, copied, remaining, start, copy } = useV
 <label class="check-label"
           ><input v-model="accepted" type="checkbox">我已了解注销的影响</label
         >
-        <div v-if="attempt && remaining > 0" class="verification-box">
+        <div v-if="attempt?.code && remaining > 0 && attempt.status === 'pending'" class="verification-box">
           <span>请在公众号回复注销验证码</span>
           <div class="verification-code">{{ attempt.code }}</div>
           <button class="text-button" @click="copy">{{ copied ? '验证码已复制' : '复制验证码' }}</button
           ><span class="small muted">{{ remaining }} 秒后过期</span>
         </div>
+        <p v-else-if="attempt?.status === 'pending'" class="notice">正在确认原验证请求，请稍候…</p>
         <button v-else class="btn danger" :disabled="!accepted || busy || restoring" @click="start">
           {{ restoring ? '正在恢复验证码…' : '获取注销验证码' }}
         </button>

@@ -75,3 +75,26 @@ func TestWorkerIdentityCannotChangeOverIPC(t *testing.T) {
 		t.Fatal("accepted mismatched worker identity")
 	}
 }
+
+func TestWorkerRestartRequiresDurableSafetyCheck(t *testing.T) {
+	for _, tc := range []struct {
+		name         string
+		allowed      bool
+		checkErr     error
+		wantRestarts int
+	}{
+		{"reservation_exists", false, nil, 0},
+		{"database_unavailable", false, errors.New("storage unavailable"), 0},
+		{"before_reservation", true, nil, 1},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			calls := 0
+			executor := Executor{Binary: filepath.Join(t.TempDir(), "missing-worker"), TempDir: t.TempDir(), CanRestart: func(string) (bool, error) { calls++; return tc.allowed, tc.checkErr }}
+			run := domain.Run{ID: "run", Status: domain.RunCreated}
+			result, err := executor.Execute(run, []byte(`{}`), domain.ExecutionRequest{}, func(domain.Run) error { return nil })
+			if err == nil || calls != 1 || result.WorkerRestartAttempts != tc.wantRestarts {
+				t.Fatalf("calls=%d restarts=%d err=%v", calls, result.WorkerRestartAttempts, err)
+			}
+		})
+	}
+}

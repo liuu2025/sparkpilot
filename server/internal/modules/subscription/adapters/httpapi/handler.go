@@ -25,6 +25,9 @@ func NewHandler(service *application.Service, owner func(*http.Request) (string,
 }
 
 func (h Handler) Register(mux *http.ServeMux) {
+	mux.HandleFunc("GET /api/v1/subscription/hub-redemptions", h.guard(h.hubRedemptions))
+	mux.HandleFunc("GET /api/v1/admin/subscription/hub-redemptions", h.guard(h.adminHubRedemptions))
+	mux.HandleFunc("POST /api/v1/subscription/hub-redemptions", h.guard(h.redeemHub))
 	mux.HandleFunc("GET /api/v1/subscription", h.guard(h.status))
 	mux.HandleFunc("GET /api/v1/subscription/entitlements", h.guard(h.entitlements))
 	mux.HandleFunc("GET /api/v1/subscription/offers", h.guard(h.offers))
@@ -272,6 +275,8 @@ func writeServiceError(w http.ResponseWriter, err error) {
 	switch {
 	case errors.Is(err, application.ErrAdminRequired):
 		status = http.StatusForbidden
+	case errors.Is(err, application.ErrHubPending):
+		status = http.StatusConflict
 	case errors.Is(err, application.ErrCodeNotFound):
 		status = http.StatusNotFound
 	case errors.Is(err, application.ErrOfferNotFound):

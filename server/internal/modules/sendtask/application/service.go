@@ -5,6 +5,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"log"
 	automationapp "sparkpilot/server/internal/modules/automation/application"
 	"sparkpilot/server/internal/modules/sendtask/domain"
 	"strings"
@@ -255,7 +256,16 @@ func (s *Service) publish(run domain.Run) {
 	s.mu.Lock()
 	s.runs[run.ID] = copy
 	s.mu.Unlock()
-	_ = s.repository.Save(copy)
+	err := s.repository.Save(copy)
+	if runFinished(copy.Status) {
+		for attempt := 0; err != nil && attempt < 2; attempt++ {
+			time.Sleep(50 * time.Millisecond)
+			err = s.repository.Save(copy)
+		}
+	}
+	if err != nil {
+		log.Printf("persist send run %s (%s): %v; interrupted runs will be recovered at startup", copy.ID, copy.Status, err)
+	}
 }
 
 func cloneRun(run domain.Run) domain.Run {

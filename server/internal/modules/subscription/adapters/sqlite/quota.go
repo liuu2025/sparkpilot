@@ -47,6 +47,9 @@ func (r Repository) DailyTargetUsage(ownerID, douyinUID string, at time.Time) (u
 	return used, limit, role == "admin", err
 }
 
+// DailyDouyinTargetUsage reports successful sends, independently of quota
+// reservations (administrators do not reserve quota). Use the same run creation
+// date and verified_count as the run report, including partial/aborted runs.
 func (r Repository) DailyDouyinTargetUsage(ownerID, douyinUID string, at time.Time) (int, error) {
 	var lifecycle int
 	if err := r.DB.QueryRow(`SELECT u.account_lifecycle_no FROM platform_users u JOIN douyin_accounts a ON a.owner_user_id=u.id
@@ -56,19 +59,18 @@ func (r Repository) DailyDouyinTargetUsage(ownerID, douyinUID string, at time.Ti
 		}
 		return 0, err
 	}
-	_, modern, err := r.activeQuotaLimit(r.DB, at)
-	if err != nil {
-		return 0, err
-	}
-	var used int
-	if modern {
-		err = r.DB.QueryRow(`SELECT COALESCE(SUM(selected_count),0) FROM quota_reservations
-		  WHERE owner_user_id=? AND owner_lifecycle_no=? AND douyin_uid=? AND local_date=?`, ownerID, lifecycle, douyinUID, localDay(at)).Scan(&used)
-	} else {
-		err = r.DB.QueryRow(`SELECT COALESCE(SUM(selected_count),0) FROM daily_target_usage
-		  WHERE owner_user_id=? AND douyin_uid=? AND local_date=?`, ownerID, douyinUID, localDay(at)).Scan(&used)
-	}
-	return used, err
+	local := at.In(shanghai)
+	start := time.Date(local.Year(), local.Month(), local.Day(), 0, 0, 0, 0, shanghai)
+	var sent int
+	err := r.DB.QueryRow(`SELECT COALESCE(SUM(COALESCE(json_extract(r.payload_json,'$.verified_count'),0)),0)
+	  FROM automation_runs r JOIN douyin_bindings b ON b.id=r.binding_id
+	  WHERE b.owner_user_id=? AND b.owner_lifecycle_no=? AND r.douyin_uid=?
+	    AND r.mode='send' AND r.source<>'dry_run' AND r.created_at>=? AND r.created_at<?
+	    AND EXISTS(SELECT 1 FROM douyin_bindings current_binding
+	      WHERE current_binding.douyin_uid=r.douyin_uid AND current_binding.owner_user_id=b.owner_user_id
+	        AND current_binding.owner_lifecycle_no=b.owner_lifecycle_no AND current_binding.ended_at IS NULL)`,
+		ownerID, lifecycle, douyinUID, start.UnixMilli(), start.AddDate(0, 0, 1).UnixMilli()).Scan(&sent)
+	return sent, err
 }
 
 func (r Repository) ReserveDailyTargets(ownerID, douyinUID, runID string, requested int, at time.Time) (domain.Allowance, error) {
@@ -121,7 +123,7 @@ func (r Repository) ReserveDailyTargets(ownerID, douyinUID, runID string, reques
 				return domain.Allowance{}, err
 			}
 		}
-		_, err = tx.Exec(`INSERT INTO quota_reservations(run_id,owner_user_id,owner_lifecycle_no,douyin_uid,local_date,requested_count,selected_count,free_used,permanent_used,daily_limit,daily_used_before,daily_used_after,created_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)`, runID, ownerID, lifecycle, douyinUID, day, requested, selected, selected, 0, limit, used, used+selected, at.UTC().UnixMilli())
+		_, err = tx.Exec(`INSERT INTO quota_reservations(run_id,owner_user_id,owner_lifecycle_no,douyin_uid,local_date,requested_count,selected_count,free_used,permanent_used,daily_limit,daily_used_before,daily_used_after,created_at,settlement_version,quota_model) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,1,'legacy_douyin')`, runID, ownerID, lifecycle, douyinUID, day, requested, selected, selected, 0, limit, used, used+selected, at.UTC().UnixMilli())
 		if err != nil {
 			return domain.Allowance{}, err
 		}
@@ -174,7 +176,7 @@ func (r Repository) ReserveDailyTargets(ownerID, douyinUID, runID string, reques
 			return domain.Allowance{}, err
 		}
 	}
-	_, err = tx.Exec(`INSERT INTO quota_reservations(run_id,owner_user_id,owner_lifecycle_no,douyin_uid,local_date,requested_count,selected_count,free_used,permanent_used,daily_limit,daily_used_before,daily_used_after,created_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)`, runID, ownerID, lifecycle, douyinUID, day, requested, selected, freeUsed, permanentUsed, limit, used, used+freeUsed, at.UTC().UnixMilli())
+	_, err = tx.Exec(`INSERT INTO quota_reservations(run_id,owner_user_id,owner_lifecycle_no,douyin_uid,local_date,requested_count,selected_count,free_used,permanent_used,daily_limit,daily_used_before,daily_used_after,created_at,settlement_version,quota_model) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,1,'platform_account')`, runID, ownerID, lifecycle, douyinUID, day, requested, selected, freeUsed, permanentUsed, limit, used, used+freeUsed, at.UTC().UnixMilli())
 	if err != nil {
 		return domain.Allowance{}, err
 	}

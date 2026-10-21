@@ -65,6 +65,9 @@ func insertEntitlement(tx *sql.Tx, ownerID, source, offerID, kind string, days, 
       duration_days,starts_at,expires_at,granted_by,created_at) VALUES(?,?,?,?,?,?,?,?,?)`, ownerID, source,
 		nullableString(offerID), kind, nullableNullInt(days), start.UnixMilli(), end.UnixMilli(), nullableString(grantedBy), now.UTC().UnixMilli())
 	if err != nil {
+		if contains(err.Error(), "hub_redemption_pending") {
+			return domain.Entitlement{}, application.ErrHubPending
+		}
 		return domain.Entitlement{}, err
 	}
 	id, err := result.LastInsertId()

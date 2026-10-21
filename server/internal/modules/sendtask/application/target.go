@@ -115,6 +115,16 @@ func (s *Service) processTarget(ctx context.Context, run *domain.Run, target *do
 			return true
 		}
 	}
+	if s.allowances == nil {
+		target.Status = domain.TargetSendFailed
+		s.addTargetError(run, target, browser, "send_intent_failed", domain.PhaseSend, "发送额度服务不可用，未执行发送", false, nil)
+		return true
+	}
+	if err := s.allowances.BeginTargetSend(run.ID, target.ConversationID, time.Now()); err != nil {
+		target.Status = domain.TargetSendFailed
+		s.addTargetError(run, target, browser, "send_intent_failed", domain.PhaseSend, "无法保存发送记录，未执行发送", false, map[string]any{"reason": err.Error()})
+		return true
+	}
 	target.Status = domain.TargetSending
 	target.SendAttempts++
 	attemptedAt := time.Now().UTC()
@@ -125,7 +135,15 @@ func (s *Service) processTarget(ctx context.Context, run *domain.Run, target *do
 	sendStarted := time.Now()
 	if err := browser.SendText(ctx, target.ConversationID, message); err != nil {
 		target.Timing.SendElapsedMS += time.Since(sendStarted).Milliseconds()
-		if errors.Is(err, automationapp.ErrConversationChanged) {
+		outcome := "not_sent"
+		if errors.Is(err, automationapp.ErrSendUnknown) {
+			outcome = "unknown"
+		}
+		outcomeErr := s.allowances.FinishTargetSend(run.ID, target.ConversationID, outcome, time.Now())
+		if outcomeErr != nil {
+			target.Status = domain.TargetSendUnknown
+			s.addTargetError(run, target, browser, "send_outcome_save_failed", domain.PhaseConfirm, "发送结果未能保存，暂按结果未知保留额度", false, nil)
+		} else if errors.Is(err, automationapp.ErrConversationChanged) {
 			target.Status = domain.TargetConversationMismatch
 			s.addTargetError(run, target, browser, "conversation_mismatch_before_send", domain.PhaseVerify, "输入消息后当前会话发生变化，已清空输入并禁止发送", false, nil)
 		} else if errors.Is(err, automationapp.ErrTargetUnpinned) {
@@ -143,6 +161,12 @@ func (s *Service) processTarget(ctx context.Context, run *domain.Run, target *do
 		return true
 	}
 	target.Timing.SendElapsedMS += time.Since(sendStarted).Milliseconds()
+	if err := s.allowances.FinishTargetSend(run.ID, target.ConversationID, "sent", time.Now()); err != nil {
+		target.Status = domain.TargetSendUnknown
+		finishTargetTiming(target)
+		s.addTargetError(run, target, browser, "send_outcome_save_failed", domain.PhaseConfirm, "发送结果未能保存，暂按结果未知保留额度", false, nil)
+		return true
+	}
 	target.Status = domain.TargetSent
 	sentAt := time.Now().UTC()
 	target.SentAt = &sentAt

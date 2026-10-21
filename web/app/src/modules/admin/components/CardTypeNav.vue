@@ -15,6 +15,7 @@ const router = useRouter()
   <nav class="pills card-type-tabs" aria-label="卡密类型">
     <button :class="{ active: route.path === '/admin/codes' }" @click="router.push('/admin/codes')">套餐卡密</button>
     <button :class="{ active: route.path === '/admin/quota-codes' }" @click="router.push('/admin/quota-codes')">额度卡密</button>
+    <button :class="{ active: route.path === '/admin/hub-redemptions' }" @click="router.push('/admin/hub-redemptions')">中枢兑换记录</button>
   </nav>
 </template>
 

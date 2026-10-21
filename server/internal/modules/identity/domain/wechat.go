@@ -22,18 +22,22 @@ type VerificationAttempt struct {
 }
 
 type HubCode struct {
-	Code          string
-	PollToken     string
-	Project       string
-	ProjectName   string
-	ExpireSeconds int
+	ExpiresAt         int64
+	RecoveryExpiresAt int64
+	Code              string
+	PollToken         string
+	Project           string
+	ProjectName       string
+	ExpireSeconds     int
 }
 
 type HubCheck struct {
-	Verified    bool
-	Subject     string
-	Project     string
-	ProjectName string
-	Status      string
-	ErrorType   string
+	ResultExpiresAt int64
+	VerifiedAt      int64
+	Verified        bool
+	Subject         string
+	Project         string
+	ProjectName     string
+	Status          string
+	ErrorType       string
 }

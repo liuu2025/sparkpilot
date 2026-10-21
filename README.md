@@ -84,6 +84,8 @@ npm run dev
 | `SPARKPILOT_VERIFICATION_HUB_PROJECT` | 中枢项目英文标识，当前为 `sparkpilot` |
 | `SPARKPILOT_VERIFICATION_HUB_KEY` | 中枢通信密钥，必须仅保存在本机或服务器环境变量中 |
 
+可选中枢卡密使用独立的 `SPARKPILOT_CARD_HUB_URL`、`SPARKPILOT_CARD_HUB_APP_ID`、`SPARKPILOT_CARD_HUB_KEY`、`SPARKPILOT_CARD_HUB_QUOTA_ENTITLEMENT`、`SPARKPILOT_CARD_HUB_QUOTA_UNIT`。默认留空，本项目管理员仍可生成本地卡密；配置和恢复规则见 [套餐与卡密](docs/后端/套餐与卡密.md)。公众号中枢需支持v2，短期恢复密钥 `/data/identity/hub-recovery.key` 必须随数据库备份。
+
 不要提交真实 `.env`、通信密钥、SQLite 数据库、抖音登录凭据或浏览器 storage state。
 
 ## 验证

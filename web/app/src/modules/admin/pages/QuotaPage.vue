@@ -193,8 +193,8 @@ async function addQuota() {
   }
 }
 
-function changeTypeText(value: string) {
-  if (value === 'run_reservation') return '发送任务扣减'
+function changeTypeText(value: string, delta = 0) {
+  if (value === 'run_reservation') return delta > 0 ? '发送任务返还' : '发送任务预扣'
   if (value === 'code_redemption') return '额度卡密兑换'
   return '管理员发放'
 }
@@ -261,8 +261,8 @@ function changeTypeText(value: string) {
         </div>
         <StatePanel :loading="ledgerLoading" :error="ledgerError" :empty="!ledger.length" text="暂时没有额度记录" @retry="loadLedger" />
         <template v-if="!ledgerLoading && !ledgerError && ledger.length">
-          <div class="desktop-table table-scroll"><table class="data-table"><thead><tr><th>时间</th><th>平台账号</th><th>来源</th><th>变化</th><th>余额</th><th>关联运行 / 备注</th></tr></thead><tbody><tr v-for="item in ledger" :key="item.id"><td>{{ dateTime(item.created_at, true) }}</td><td>{{ item.platform_account }}</td><td>{{ changeTypeText(item.change_type) }}<small v-if="item.grant_batch_id" :title="item.grant_batch_id">批次 {{ item.grant_batch_id.slice(0, 8) }}</small></td><td>{{ item.delta > 0 ? '+' : '' }}{{ item.delta }}</td><td>{{ item.balance_before }} → {{ item.balance_after }}</td><td><RouterLink v-if="item.run_id" class="text-button" :to="`/admin/runs/${item.run_id}`">查看运行</RouterLink><small v-if="item.note">{{ item.note }}</small></td></tr></tbody></table></div>
-          <div class="mobile-records"><article v-for="item in ledger" :key="item.id" class="record-card"><div class="row between"><strong>{{ item.platform_account }}</strong><span>{{ item.delta > 0 ? '+' : '' }}{{ item.delta }}条</span></div><p class="small muted">{{ changeTypeText(item.change_type) }}<template v-if="item.grant_batch_id"><br>批次 {{ item.grant_batch_id.slice(0, 8) }}</template><br>余额 {{ item.balance_before }} → {{ item.balance_after }}<br>{{ dateTime(item.created_at) }}<template v-if="item.note"><br>{{ item.note }}</template></p><RouterLink v-if="item.run_id" class="text-button" :to="`/admin/runs/${item.run_id}`">查看关联运行</RouterLink></article></div>
+          <div class="desktop-table table-scroll"><table class="data-table"><thead><tr><th>时间</th><th>平台账号</th><th>来源</th><th>变化</th><th>余额</th><th>关联运行 / 备注</th></tr></thead><tbody><tr v-for="item in ledger" :key="item.id"><td>{{ dateTime(item.created_at, true) }}</td><td>{{ item.platform_account }}</td><td>{{ changeTypeText(item.change_type, item.delta) }}<small v-if="item.grant_batch_id" :title="item.grant_batch_id">批次 {{ item.grant_batch_id.slice(0, 8) }}</small></td><td>{{ item.delta > 0 ? '+' : '' }}{{ item.delta }}</td><td>{{ item.balance_before }} → {{ item.balance_after }}</td><td><RouterLink v-if="item.run_id" class="text-button" :to="`/admin/runs/${item.run_id}`">查看运行</RouterLink><small v-if="item.note">{{ item.note }}</small></td></tr></tbody></table></div>
+          <div class="mobile-records"><article v-for="item in ledger" :key="item.id" class="record-card"><div class="row between"><strong>{{ item.platform_account }}</strong><span>{{ item.delta > 0 ? '+' : '' }}{{ item.delta }}条</span></div><p class="small muted">{{ changeTypeText(item.change_type, item.delta) }}<template v-if="item.grant_batch_id"><br>批次 {{ item.grant_batch_id.slice(0, 8) }}</template><br>余额 {{ item.balance_before }} → {{ item.balance_after }}<br>{{ dateTime(item.created_at) }}<template v-if="item.note"><br>{{ item.note }}</template></p><RouterLink v-if="item.run_id" class="text-button" :to="`/admin/runs/${item.run_id}`">查看关联运行</RouterLink></article></div>
           <p class="small muted">共 {{ ledgerTotal }} 条，当前显示最近 {{ ledger.length }} 条。</p>
         </template>
       </section>

@@ -8,6 +8,7 @@ import (
 	identityhub "sparkpilot/server/internal/modules/identity/adapters/hub"
 	identitysqlite "sparkpilot/server/internal/modules/identity/adapters/sqlite"
 	"sparkpilot/server/internal/modules/identity/application"
+	"sparkpilot/server/internal/platform/hubsecret"
 	"strings"
 )
 
@@ -27,14 +28,18 @@ func Register(mux *http.ServeMux, db *sql.DB, dataDir string, recoveryRedirect s
 	if err != nil {
 		return httpapi.Handler{}, err
 	}
-	var wechat *application.WechatService
+	var wechat httpapi.WechatVerification
 	config := HubConfig{}
 	if len(hubConfig) > 0 {
 		config = hubConfig[0]
 	}
 	if config.BaseURL != "" && config.Project != "" && config.Key != "" {
 		client := identityhub.Client{BaseURL: config.BaseURL, Project: config.Project, Key: config.Key}
-		wechat = application.NewWechatService(client, service)
+		box, err := hubsecret.Open(filepath.Join(dataDir, "identity", "hub-recovery.key"))
+		if err != nil {
+			return httpapi.Handler{}, err
+		}
+		wechat = &application.DurableWechatService{Hub: client, Store: identitysqlite.LoginStore{DB: db, Box: box}, Identity: service, Project: config.Project}
 	}
 	localAccounts := map[string]bool{}
 	for _, account := range strings.Split(config.LocalTestAccounts, ",") {

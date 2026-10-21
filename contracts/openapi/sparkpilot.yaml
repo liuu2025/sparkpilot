@@ -8,6 +8,59 @@ servers:
 security:
   - platformSession: []
 paths:
+  /api/v1/auth/wechat/context:
+    get:
+      security: []
+      summary: 在申请或核销验证码前建立浏览器验证上下文
+      description: 单独取得HttpOnly验证Cookie后再提交验证码请求，避免首次响应完全丢失时无法恢复。此接口不调用中枢，不创建登录会话。
+      responses:
+        '204': { description: 已建立或复用浏览器验证Cookie }
+        '500': { $ref: '#/components/responses/Error' }
+  /api/v1/subscription/hub-redemptions:
+    get:
+      summary: 查询当前注册周期的中枢卡密兑换记录
+      responses:
+        '200':
+          description: 接入是否启用及最近30条兑换记录
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/HubRedemptionPage' }
+        '401': { $ref: '#/components/responses/Error' }
+    post:
+      summary: 兑换一张中枢卡密，重复提交恢复原请求
+      description: 后端持久保存请求后预览并核销；只有state=credited代表本地权益已到账。用户身份由会话和注册周期确定。
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [ code ]
+              properties:
+                code: { type: string, minLength: 1, maxLength: 100 }
+      responses:
+        '200':
+          description: 原兑换的当前处理状态
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/HubRedemption' }
+        '400': { $ref: '#/components/responses/Error' }
+        '401': { $ref: '#/components/responses/Error' }
+        '409': { $ref: '#/components/responses/Error' }
+        '429': { $ref: '#/components/responses/Error' }
+        '503': { $ref: '#/components/responses/Error' }
+  /api/v1/admin/subscription/hub-redemptions:
+    get:
+      summary: 管理员查询中枢兑换记录，优先展示待处理记录
+      responses:
+        '200':
+          description: 最近100条兑换记录，含平台账号，待处理优先
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/HubRedemptionPage' }
+        '401': { $ref: '#/components/responses/Error' }
+        '403': { $ref: '#/components/responses/Error' }
   /api/v1/auth/me:
     get:
       summary: 当前平台账号
@@ -81,6 +134,23 @@ paths:
                       - { $ref: '#/components/schemas/LoginSession' }
                       - { type: 'null' }
   /api/v1/auth/wechat/code-login:
+    get:
+      security: []
+      summary: 恢复原浏览器的公众号通行码登录尝试
+      responses:
+        '200':
+          description: 原尝试或null；完成时重新返回原有效会话Cookie，不创建新会话
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [ attempt ]
+                properties:
+                  attempt:
+                    oneOf:
+                      - { $ref: '#/components/schemas/WechatVerificationAttempt' }
+                      - { type: 'null' }
+        '502': { $ref: '#/components/responses/Error' }
     post:
       security: []
       summary: 核销公众号提供的通行码并完成登录或注册
@@ -1855,6 +1925,27 @@ components:
               code: { type: string }
               error: { type: string }
   schemas:
+    HubRedemption:
+      type: object
+      required: [ id, state ]
+      properties:
+        id: { type: string, description: 本地持久兑换请求编号 }
+        state: { type: string, enum: [ prepared, submitting, confirmed, credited, rejected, review ] }
+        name: { type: string }
+        days: { type: integer }
+        amount: { type: integer }
+        error_code: { type: string }
+        entitlement_id: { type: integer }
+        ledger_id: { type: integer }
+        platform_account: { type: string, description: 仅管理员查询返回 }
+    HubRedemptionPage:
+      type: object
+      required: [ enabled, records ]
+      properties:
+        enabled: { type: boolean }
+        records:
+          type: array
+          items: { $ref: '#/components/schemas/HubRedemption' }
     User:
       type: object
       required: [ id, role, status, lifecycle_no ]
@@ -1940,10 +2031,10 @@ components:
       properties:
         id: { type: string }
         purpose: { type: string, enum: [ login, cancel_account ] }
-        code: { type: string, pattern: '^\d{6}$', description: pending 时返回；完成后清空 }
+        code: { type: string, pattern: '^(|[0-9]{6})$', description: 等待用户验证时返回；创建待恢复或等待截止后为空 }
         status: { type: string, enum: [ pending, verified, expired, cancelled ] }
         expires_at: { type: string, format: date-time }
-        poll_after_ms: { type: integer, const: 1500 }
+        poll_after_ms: { type: integer, minimum: 1500, description: 正常1500毫秒，限流或故障时增加 }
         user: { $ref: '#/components/schemas/User' }
         registered: { type: boolean, description: 新账号或注销后重新注册时为 true }
         message: { type: string }
@@ -2091,7 +2182,7 @@ components:
         skipped_daily_limit_count: { type: integer, description: 因平台账号共享免费额度和永久额度均不足而未选中的数量 }
         daily_target_limit: { type: integer, description: 本次运行采用的平台账号每日免费额度；管理员省略 }
         daily_targets_used_before: { type: integer }
-        daily_targets_used_after: { type: integer }
+        daily_targets_used_after: { type: integer, description: 本轮预留完成时的免费额度用量快照；不是结算后净用量，当前用量以额度接口为准 }
         limit_message: { type: string }
         verified_count: { type: integer }
         failed_count: { type: integer }
@@ -2198,11 +2289,11 @@ components:
         douyin_targets_used:
           type: integer
           minimum: 0
-          description: 当前抖音号今天实际占用的发送额度；不作为抖音号独立上限
+          description: 当前平台注册周期内本抖音号今日发送成功数；按运行创建时间的北京时间日期统计，与运行记录一致，包含管理员，不代表额度消耗
         daily_targets:
           allOf:
             - { $ref: '#/components/schemas/DailyUsageMetric' }
-          description: 定时发送与测试发送共同消耗；按本轮选中目标数计数，失败不返还
+          description: 定时发送与测试发送共享免费额度；执行前预留，结束后返还明确未发送及未执行的部分，成功及结果未知保留扣款
         scheduled_runs:
           allOf:
             - { $ref: '#/components/schemas/DailyUsageMetric' }
@@ -2363,7 +2454,7 @@ components:
       required: [ id, change_type, delta, balance_before, balance_after, created_at ]
       properties:
         id: { type: integer, format: int64 }
-        change_type: { type: string, enum: [ admin_grant, code_redemption, run_reservation ] }
+        change_type: { type: string, enum: [ admin_grant, code_redemption, run_reservation ], description: run_reservation 的负数 delta 表示预扣，正数 delta 表示结算返还 }
         delta: { type: integer }
         balance_before: { type: integer, minimum: 0 }
         balance_after: { type: integer, minimum: 0 }

@@ -136,6 +136,11 @@ export const router = createRouter({
           meta: { admin: true, title: '联系方式管理' },
         },
         {
+          path: 'admin/hub-redemptions',
+          component: () => import('@/modules/admin/pages/HubRedemptionsPage.vue'),
+          meta: { admin: true, adminSection: 'benefits', title: '中枢兑换记录' },
+        },
+        {
           path: 'admin/quota',
           component: () => import('@/modules/admin/pages/QuotaPage.vue'),
           meta: { admin: true, adminSection: 'benefits', title: '额度管理' },

@@ -19,6 +19,7 @@ const paths = [
   '/admin/packages',
   '/admin/codes',
   '/admin/quota-codes',
+  '/admin/hub-redemptions',
   '/admin/quota',
   '/admin/authorization',
 ]

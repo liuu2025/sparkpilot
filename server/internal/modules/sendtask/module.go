@@ -9,6 +9,7 @@ import (
 	processadapter "sparkpilot/server/internal/modules/sendtask/adapters/process"
 	sendtasksqlite "sparkpilot/server/internal/modules/sendtask/adapters/sqlite"
 	"sparkpilot/server/internal/modules/sendtask/application"
+	"time"
 )
 
 func Register(
@@ -28,8 +29,11 @@ func Register(
 	if err := runs.ImportLegacy(); err != nil {
 		return nil, err
 	}
+	if err := runs.RecoverInterrupted(time.Now().UTC()); err != nil {
+		return nil, err
+	}
 	service := application.New(factory, coordinator, credentials, runs, screenshots, credentialStatus, allowances)
-	service.SetWorker(processadapter.Executor{TempDir: filepath.Join(dataDir, "automation-worker-private")})
+	service.SetWorker(processadapter.Executor{TempDir: filepath.Join(dataDir, "automation-worker-private"), CanRestart: runs.CanRestart})
 	httpapi.Handler{Service: service, Owner: owner, Admin: admin}.Register(mux)
 	return service, nil
 }

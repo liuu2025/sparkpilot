@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onMounted, ref } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import { useRouter, useRoute } from 'vue-router'
 import { AudioLines, ArrowRight, Copy, KeyRound, ShieldCheck } from 'lucide-vue-next'
 import { useSession } from '../application/session'
@@ -18,6 +18,36 @@ const universalCode = ref(''),
 const localAccounts = ref<LocalTestAccount[]>([]),
   localBusy = ref(''),
   localError = ref('')
+let codeTimer: ReturnType<typeof setTimeout> | undefined
+let disposed = false
+async function restoreCodeLogin() {
+  try {
+    const { attempt: current } = await identityApi.currentCodeLogin()
+    if (disposed || !current) return
+    if (current.status === 'verified') {
+      discard()
+      await done()
+      return
+    }
+    if (current.status === 'expired') {
+      codeBusy.value = false
+      codeError.value = '本次验证已结束，请重新获取验证码'
+      return
+    }
+    codeBusy.value = true
+    codeError.value = '正在恢复原登录验证，请稍候'
+    codeTimer = setTimeout(restoreCodeLogin, Math.max(1500, current.poll_after_ms))
+  } catch (e) {
+    if (!disposed) {
+      codeError.value = errorText(e)
+      codeTimer = setTimeout(restoreCodeLogin, 5000)
+    }
+  }
+}
+onBeforeUnmount(() => {
+  disposed = true
+  clearTimeout(codeTimer)
+})
 async function done() {
   await session.refresh()
   const target = String(route.query.redirect || '/accounts')
@@ -54,6 +84,7 @@ async function loginWithCode() {
     await done()
   } catch (e) {
     codeError.value = errorText(e)
+    void restoreCodeLogin()
   } finally {
     codeBusy.value = false
   }
@@ -72,6 +103,7 @@ async function loginLocal(account: string) {
   }
 }
 onMounted(async () => {
+  void restoreCodeLogin()
   try {
     localAccounts.value = (await identityApi.localTestAccounts()).accounts
   } catch {
@@ -96,7 +128,9 @@ onMounted(async () => {
         <p class="muted small">通过微信公众号验证，登录或自动创建账号。</p>
         <section v-if="localAccounts.length" class="notice" style="margin: 20px 0">
           <strong>本地测试登录</strong>
-          <p class="small muted" style="margin: 8px 0 12px">仅用于本机开发环境，不使用公众号验证码。</p>
+          <p class="small muted" style="margin: 8px 0 12px">
+            仅用于本机开发环境，不使用公众号验证码。
+          </p>
           <div class="pills">
             <button
               v-for="item in localAccounts"
@@ -104,10 +138,16 @@ onMounted(async () => {
               :disabled="!!localBusy"
               @click="loginLocal(item.account)"
             >
-              {{ localBusy === item.account ? '正在登录…' : `${item.account}（${item.role === 'admin' ? '管理员' : '普通账号'}）` }}
+              {{
+                localBusy === item.account
+                  ? '正在登录…'
+                  : `${item.account}（${item.role === 'admin' ? '管理员' : '普通账号'}）`
+              }}
             </button>
           </div>
-          <p v-if="localError" class="notice error" role="alert" style="margin-top: 12px">{{ localError }}</p>
+          <p v-if="localError" class="notice error" role="alert" style="margin-top: 12px">
+            {{ localError }}
+          </p>
         </section>
         <section class="official-account-guide" aria-labelledby="official-account-title">
           <a
@@ -142,7 +182,7 @@ onMounted(async () => {
                 <p>3. 返回网页，验证通过后自动进入</p>
               </div>
               <div
-                v-if="attempt && remaining > 0 && attempt.status === 'pending'"
+                v-if="attempt?.code && remaining > 0 && attempt.status === 'pending'"
                 class="verification-box"
               >
                 <span class="small muted">请在公众号回复</span>
@@ -154,6 +194,9 @@ onMounted(async () => {
                   ><span class="motion-status-dot" />等待验证 · {{ remaining }} 秒后过期</span
                 >
               </div>
+              <p v-else-if="attempt?.status === 'pending'" class="notice" role="status">
+                {{ attempt.message || '正在确认原验证请求，请稍候…' }}
+              </p>
               <button
                 v-else
                 class="btn full"

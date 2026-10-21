@@ -57,9 +57,15 @@ func Run(ctx context.Context) error {
 	}
 	adminops.Register(mux, db, accounts.Admin)
 	support.Register(mux, db, accounts.Owner, accounts.Admin)
-	subscriptions, err := subscription.Register(mux, db, accounts.Owner, os.Getenv("SPARKPILOT_CARD_CODE_ENCRYPTION_KEY"))
+	subscriptions, err := subscription.Register(mux, db, accounts.Owner, os.Getenv("SPARKPILOT_CARD_CODE_ENCRYPTION_KEY"), subscription.HubConfig{
+		BaseURL: os.Getenv("SPARKPILOT_CARD_HUB_URL"), AppID: os.Getenv("SPARKPILOT_CARD_HUB_APP_ID"), Key: os.Getenv("SPARKPILOT_CARD_HUB_KEY"),
+		QuotaEntitlement: os.Getenv("SPARKPILOT_CARD_HUB_QUOTA_ENTITLEMENT"), QuotaUnit: os.Getenv("SPARKPILOT_CARD_HUB_QUOTA_UNIT"),
+	})
 	if err != nil {
 		return err
+	}
+	if subscriptions.Center != nil {
+		go subscriptions.Center.Run(ctx)
 	}
 	screenshots := screenshot.Store{DB: db, Root: filepath.Join(dataDir, "error-screenshots"), Retention: 30 * 24 * time.Hour}
 	if err = screenshots.ImportLegacy(); err != nil {

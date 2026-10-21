@@ -38,6 +38,8 @@ type Repository interface {
 	ListAdminEntitlements(adminID string, filter domain.AdminEntitlementFilter, now time.Time) (domain.AdminEntitlementPage, error)
 	HasActive(ownerID string, at time.Time) (bool, error)
 	ReserveDailyTargets(ownerID, douyinUID, runID string, requested int, at time.Time) (domain.Allowance, error)
+	BeginTargetSend(runID, conversationID string, at time.Time) error
+	FinishTargetSend(runID, conversationID, outcome string, at time.Time) error
 	DailyTargetUsage(ownerID, douyinUID string, at time.Time) (used, limit int, unlimited bool, err error)
 	DailyDouyinTargetUsage(ownerID, douyinUID string, at time.Time) (int, error)
 	ListQuotaLedger(ownerID string, limit, offset int) (domain.QuotaLedgerPage, error)

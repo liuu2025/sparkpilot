@@ -52,7 +52,7 @@ func NewWechatService(hub VerificationHub, identity *Service) *WechatService {
 // the WeChat official account. The hub is the only component that sees the
 // code-to-openid mapping; Sparkpilot reuses the same verified identity flow as
 // the polling login method.
-func (s *WechatService) LoginWithUniversalCode(code string) (string, domain.User, bool, error) {
+func (s *WechatService) LoginWithUniversalCode(code string, browsers ...string) (string, domain.User, bool, error) {
 	if s == nil || s.hub == nil || s.identity == nil {
 		return "", domain.User{}, false, ErrVerificationUnavailable
 	}

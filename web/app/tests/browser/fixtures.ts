@@ -76,6 +76,9 @@ export async function fixtures(page: Page, admin = true) {
       offset = Number(url.searchParams.get('offset') || 0)
     let data: unknown = {}
     if (path === '/api/v1/auth/me') data = { ...user, role: admin ? 'admin' : 'user' }
+    else if (path === '/api/v1/auth/wechat/context') { await route.fulfill({ status: 204 }); return }
+    else if (path.endsWith('/subscription/hub-redemptions')) data = { enabled: false, records: [] }
+    else if (path === '/api/v1/auth/wechat/code-login') data = { attempt: null }
     else if (path.endsWith('/automation/runs/summary'))
       data = {
         total: 153,

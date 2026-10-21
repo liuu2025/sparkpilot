@@ -4,6 +4,153 @@
  */
 
 export interface paths {
+    "/api/v1/auth/wechat/context": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * 在申请或核销验证码前建立浏览器验证上下文
+         * @description 单独取得HttpOnly验证Cookie后再提交验证码请求，避免首次响应完全丢失时无法恢复。此接口不调用中枢，不创建登录会话。
+         */
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description 已建立或复用浏览器验证Cookie */
+                204: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+                500: components["responses"]["Error"];
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/subscription/hub-redemptions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 查询当前注册周期的中枢卡密兑换记录 */
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description 接入是否启用及最近30条兑换记录 */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["HubRedemptionPage"];
+                    };
+                };
+                401: components["responses"]["Error"];
+            };
+        };
+        put?: never;
+        /**
+         * 兑换一张中枢卡密，重复提交恢复原请求
+         * @description 后端持久保存请求后预览并核销；只有state=credited代表本地权益已到账。用户身份由会话和注册周期确定。
+         */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": {
+                        code: string;
+                    };
+                };
+            };
+            responses: {
+                /** @description 原兑换的当前处理状态 */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["HubRedemption"];
+                    };
+                };
+                400: components["responses"]["Error"];
+                401: components["responses"]["Error"];
+                409: components["responses"]["Error"];
+                429: components["responses"]["Error"];
+                503: components["responses"]["Error"];
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/subscription/hub-redemptions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 管理员查询中枢兑换记录，优先展示待处理记录 */
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description 最近100条兑换记录，含平台账号，待处理优先 */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["HubRedemptionPage"];
+                    };
+                };
+                401: components["responses"]["Error"];
+                403: components["responses"]["Error"];
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/auth/me": {
         parameters: {
             query?: never;
@@ -217,7 +364,30 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        get?: never;
+        /** 恢复原浏览器的公众号通行码登录尝试 */
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description 原尝试或null；完成时重新返回原有效会话Cookie，不创建新会话 */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            attempt: components["schemas"]["WechatVerificationAttempt"] | null;
+                        };
+                    };
+                };
+                502: components["responses"]["Error"];
+            };
+        };
         put?: never;
         /**
          * 核销公众号提供的通行码并完成登录或注册
@@ -3915,6 +4085,24 @@ export interface paths {
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
+        HubRedemption: {
+            /** @description 本地持久兑换请求编号 */
+            id: string;
+            /** @enum {string} */
+            state: "prepared" | "submitting" | "confirmed" | "credited" | "rejected" | "review";
+            name?: string;
+            days?: number;
+            amount?: number;
+            error_code?: string;
+            entitlement_id?: number;
+            ledger_id?: number;
+            /** @description 仅管理员查询返回 */
+            platform_account?: string;
+        };
+        HubRedemptionPage: {
+            enabled: boolean;
+            records: components["schemas"]["HubRedemption"][];
+        };
         User: {
             id: string;
             /** @enum {string} */
@@ -4002,14 +4190,14 @@ export interface components {
             id: string;
             /** @enum {string} */
             purpose: "login" | "cancel_account";
-            /** @description pending 时返回；完成后清空 */
+            /** @description 等待用户验证时返回；创建待恢复或等待截止后为空 */
             code?: string;
             /** @enum {string} */
             status: "pending" | "verified" | "expired" | "cancelled";
             /** Format: date-time */
             expires_at: string;
-            /** @constant */
-            poll_after_ms: 1500;
+            /** @description 正常1500毫秒，限流或故障时增加 */
+            poll_after_ms: number;
             user?: components["schemas"]["User"];
             /** @description 新账号或注销后重新注册时为 true */
             registered?: boolean;
@@ -4183,6 +4371,7 @@ export interface components {
             /** @description 本次运行采用的平台账号每日免费额度；管理员省略 */
             daily_target_limit?: number;
             daily_targets_used_before: number;
+            /** @description 本轮预留完成时的免费额度用量快照；不是结算后净用量，当前用量以额度接口为准 */
             daily_targets_used_after: number;
             limit_message?: string;
             verified_count: number;
@@ -4285,9 +4474,9 @@ export interface components {
         DailyAutomationUsage: {
             /** Format: date */
             local_date: string;
-            /** @description 当前抖音号今天实际占用的发送额度；不作为抖音号独立上限 */
+            /** @description 当前平台注册周期内本抖音号今日发送成功数；按运行创建时间的北京时间日期统计，与运行记录一致，包含管理员，不代表额度消耗 */
             douyin_targets_used: number;
-            /** @description 定时发送与测试发送共同消耗；按本轮选中目标数计数，失败不返还 */
+            /** @description 定时发送与测试发送共享免费额度；执行前预留，结束后返还明确未发送及未执行的部分，成功及结果未知保留扣款 */
             daily_targets: components["schemas"]["DailyUsageMetric"];
             /** @description 每个抖音号每天最多两轮；修改发送时间不会增加次数 */
             scheduled_runs: components["schemas"]["DailyUsageMetric"];
@@ -4452,7 +4641,10 @@ export interface components {
         QuotaLedgerEntry: {
             /** Format: int64 */
             id: number;
-            /** @enum {string} */
+            /**
+             * @description run_reservation 的负数 delta 表示预扣，正数 delta 表示结算返还
+             * @enum {string}
+             */
             change_type: "admin_grant" | "code_redemption" | "run_reservation";
             delta: number;
             balance_before: number;

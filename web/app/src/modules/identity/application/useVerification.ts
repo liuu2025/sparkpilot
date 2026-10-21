@@ -49,7 +49,7 @@ export function useVerification(purpose: string, completed: () => Promise<void>)
       await completed()
       return false
     }
-    if (result.status === 'expired' || new Date(result.expires_at).getTime() <= Date.now()) {
+    if (result.status === 'expired') {
       forget()
       return false
     }
@@ -58,7 +58,7 @@ export function useVerification(purpose: string, completed: () => Promise<void>)
   }
   function schedulePoll() {
     clearTimeout(timer)
-    if (!stopped && attempt.value && remaining.value > 0) {
+    if (!stopped && attempt.value?.status === 'pending') {
       timer = setTimeout(poll, attempt.value.poll_after_ms || 1500)
     }
   }
@@ -70,7 +70,14 @@ export function useVerification(purpose: string, completed: () => Promise<void>)
       if (stopped) return
       shouldContinue = await accept(result)
     } catch (e) {
-      if (!stopped) error.value = errorText(e)
+      if (!stopped) {
+        error.value = errorText(e)
+        if (error.value.includes('不存在或已过期') || error.value.includes('不属于当前浏览器')) {
+          forget()
+        } else {
+          timer = setTimeout(poll, Math.max(3000, attempt.value?.poll_after_ms || 0))
+        }
+      }
     }
     if (shouldContinue) schedulePoll()
   }
@@ -104,6 +111,8 @@ export function useVerification(purpose: string, completed: () => Promise<void>)
         error.value = message
         if (message.includes('不存在或已过期') || message.includes('不属于当前浏览器')) {
           forget()
+        } else {
+          timer = setTimeout(restore, 3000)
         }
       }
     } finally {

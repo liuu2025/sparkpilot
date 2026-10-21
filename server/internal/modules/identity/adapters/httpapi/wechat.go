@@ -13,6 +13,54 @@ import (
 
 const verificationFlowCookie = "sparkpilot_verification_flow"
 
+type WechatVerification interface {
+	Start(domain.VerificationPurpose, string, string) (domain.VerificationAttempt, error)
+	Check(string, string, string) (domain.VerificationAttempt, string, error)
+	LoginWithUniversalCode(string, ...string) (string, domain.User, bool, error)
+}
+
+// Establish the browser binding in a separate round trip before a remote
+// mutation. Losing that first mutation's entire response must not lose the
+// only copy of the browser's recovery credential.
+func (h Handler) wechatContext(w http.ResponseWriter, r *http.Request) {
+	flow := verificationFlowToken(r)
+	if flow == "" {
+		var err error
+		flow, err = newVerificationFlowToken()
+		if err != nil {
+			reply(w, 500, map[string]string{"error": "暂时无法创建浏览器验证会话"})
+			return
+		}
+	}
+	setVerificationFlowCookie(w, r, flow)
+	w.WriteHeader(http.StatusNoContent)
+}
+
+func (h Handler) currentWechatCodeLogin(w http.ResponseWriter, r *http.Request) {
+	service, ok := h.Wechat.(interface {
+		CurrentUniversal(string) (domain.VerificationAttempt, string, error)
+	})
+	if !ok {
+		reply(w, 200, map[string]any{"attempt": nil})
+		return
+	}
+	attempt, session, err := service.CurrentUniversal(verificationFlowToken(r))
+	if errors.Is(err, application.ErrAttemptNotFound) {
+		reply(w, 200, map[string]any{"attempt": nil})
+		return
+	}
+	// A known attempt is returned even on a transient hub error, so the browser
+	// can retain its opaque ID and continue through the normal local poll route.
+	if attempt.ID == "" {
+		reply(w, 502, map[string]string{"error": "暂时无法恢复登录验证"})
+		return
+	}
+	if err == nil && attempt.Status == "verified" && session != "" {
+		setSessionCookie(w, r, session)
+	}
+	reply(w, 200, map[string]any{"attempt": attempt})
+}
+
 func verificationFlowToken(r *http.Request) string {
 	if cookie, err := r.Cookie(verificationFlowCookie); err == nil {
 		return cookie.Value
@@ -30,7 +78,7 @@ func newVerificationFlowToken() (string, error) {
 
 func setVerificationFlowCookie(w http.ResponseWriter, r *http.Request, value string) {
 	http.SetCookie(w, &http.Cookie{Name: verificationFlowCookie, Value: value, Path: "/api/v1/auth/wechat",
-		HttpOnly: true, Secure: requestIsSecure(r), SameSite: http.SameSiteStrictMode, MaxAge: 600})
+		HttpOnly: true, Secure: requestIsSecure(r), SameSite: http.SameSiteStrictMode, MaxAge: 1200})
 }
 
 func (h Handler) startWechatAttempt(w http.ResponseWriter, r *http.Request) {
@@ -68,6 +116,7 @@ func (h Handler) startWechatAttempt(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
+	setVerificationFlowCookie(w, r, flowToken)
 	attempt, err := h.Wechat.Start(input.Purpose, ownerID, flowToken)
 	if err != nil {
 		if errors.Is(err, application.ErrRegistrationInvalid) {
@@ -77,7 +126,6 @@ func (h Handler) startWechatAttempt(w http.ResponseWriter, r *http.Request) {
 		reply(w, http.StatusBadGateway, map[string]string{"error": "暂时无法申请微信公众号验证码"})
 		return
 	}
-	setVerificationFlowCookie(w, r, flowToken)
 	reply(w, http.StatusCreated, attempt)
 }
 
@@ -130,7 +178,17 @@ func (h Handler) loginWithWechatCode(w http.ResponseWriter, r *http.Request) {
 		reply(w, http.StatusBadRequest, map[string]string{"error": "请求内容不正确"})
 		return
 	}
-	sessionToken, user, registered, err := h.Wechat.LoginWithUniversalCode(input.Code)
+	flowToken := verificationFlowToken(r)
+	if flowToken == "" {
+		var err error
+		flowToken, err = newVerificationFlowToken()
+		if err != nil {
+			reply(w, 500, map[string]string{"error": "暂时无法创建验证会话"})
+			return
+		}
+	}
+	setVerificationFlowCookie(w, r, flowToken)
+	sessionToken, user, registered, err := h.Wechat.LoginWithUniversalCode(input.Code, flowToken)
 	if err != nil {
 		switch {
 		case errors.Is(err, application.ErrUniversalCodeFormat):
@@ -140,7 +198,7 @@ func (h Handler) loginWithWechatCode(w http.ResponseWriter, r *http.Request) {
 		case errors.Is(err, application.ErrAccountDisabled):
 			reply(w, http.StatusForbidden, map[string]string{"error": "平台账号已被管理员禁用"})
 		default:
-			log.Printf("wechat universal code verification failed: %v", err)
+			log.Printf("wechat universal code verification failed")
 			reply(w, http.StatusBadGateway, map[string]string{"error": "微信公众号验证码暂时无法核销，请稍后重试"})
 		}
 		return

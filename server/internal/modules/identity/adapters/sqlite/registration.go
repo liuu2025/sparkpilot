@@ -16,9 +16,19 @@ func (r Repository) RegisterVerified(input domain.VerifiedRegistration, userID s
 		return domain.User{}, false, err
 	}
 	defer tx.Rollback()
+	user, registered, err := registerVerifiedTx(tx, input, userID, now)
+	if err != nil {
+		return domain.User{}, false, err
+	}
+	if err = tx.Commit(); err != nil {
+		return domain.User{}, false, err
+	}
+	return user, registered, nil
+}
+func registerVerifiedTx(tx *sql.Tx, input domain.VerifiedRegistration, userID string, now time.Time) (domain.User, bool, error) {
 	var existing domain.User
 	var cancelledAt sql.NullInt64
-	err = tx.QueryRow(`SELECT u.id,u.account,u.role,u.status,u.account_lifecycle_no,u.cancelled_at FROM platform_external_identities e
+	err := tx.QueryRow(`SELECT u.id,u.account,u.role,u.status,u.account_lifecycle_no,u.cancelled_at FROM platform_external_identities e
 	  JOIN platform_users u ON u.id=e.user_id WHERE e.provider=? AND e.subject=?`, input.Provider, input.Subject).
 		Scan(&existing.ID, &existing.Account, &existing.Role, &existing.Status, &existing.LifecycleNo, &cancelledAt)
 	if err == nil {
@@ -32,9 +42,6 @@ func (r Repository) RegisterVerified(input domain.VerifiedRegistration, userID s
 		}
 		if _, err = tx.Exec(`INSERT INTO platform_account_lifecycles(user_id,lifecycle_no,started_at) VALUES(?,?,?)`,
 			existing.ID, nextLifecycle, now.UTC().UnixMilli()); err != nil {
-			return domain.User{}, false, err
-		}
-		if err = tx.Commit(); err != nil {
 			return domain.User{}, false, err
 		}
 		existing.Status, existing.LifecycleNo = "active", nextLifecycle
@@ -82,9 +89,6 @@ func (r Repository) RegisterVerified(input domain.VerifiedRegistration, userID s
 			user.ID, user.ID, input.Provider, user.Account, now.UTC().UnixMilli()); err != nil {
 			return domain.User{}, false, err
 		}
-	}
-	if err = tx.Commit(); err != nil {
-		return domain.User{}, false, err
 	}
 	return user, true, nil
 }
