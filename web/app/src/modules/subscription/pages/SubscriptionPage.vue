@@ -288,8 +288,8 @@ const stateNames: Record<string, string> = {
                 <option value="hub">中枢卡密</option>
               </select>
             </label>
-            <p v-if="redemptionSource === 'hub'" class="small muted">请粘贴中枢提供的完整卡密。套餐增加使用天数，额度卡增加永久发送额度。</p>
-            <textarea v-model="redemptionText" :maxlength="redemptionSource === 'hub' ? 100 : 4096" :placeholder="redemptionSource === 'hub' ? '粘贴中枢完整卡密' : '粘贴卡密或包含卡密的完整说明'" aria-label="兑换卡密" />
+            <p v-if="redemptionSource === 'hub'" class="small muted">支持粘贴完整卡密，或包含卡密的祝福语、说明。无法识别时，请只粘贴卡密。套餐增加使用天数，额度卡增加永久发送额度。</p>
+            <textarea v-model="redemptionText" maxlength="4096" :placeholder="redemptionSource === 'hub' ? '粘贴完整卡密，或包含卡密的祝福语、说明' : '粘贴卡密或包含卡密的完整说明'" aria-label="兑换卡密" />
             <button class="btn full" :disabled="redeeming" @click="redeem">{{ redeeming ? '正在兑换…' : '立即兑换' }}</button>
             <p v-if="hubError" class="notice error">{{ hubError }}</p>
             <template v-if="hubRecords.length">

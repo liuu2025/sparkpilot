@@ -734,7 +734,11 @@ func optionalTime(value string) (*time.Time, bool) {
 }
 
 func decode(w http.ResponseWriter, r *http.Request, target any) bool {
-	decoder := json.NewDecoder(http.MaxBytesReader(w, r.Body, 16*1024))
+	return decodeWithLimit(w, r, target, 16*1024)
+}
+
+func decodeWithLimit(w http.ResponseWriter, r *http.Request, target any, limit int64) bool {
+	decoder := json.NewDecoder(http.MaxBytesReader(w, r.Body, limit))
 	decoder.DisallowUnknownFields()
 	if decoder.Decode(target) != nil || decoder.Decode(&struct{}{}) != io.EOF {
 		write(w, 400, map[string]string{"error": "invalid request"})

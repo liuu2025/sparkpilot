@@ -8,10 +8,7 @@ import (
 	"errors"
 	"reflect"
 	"sparkpilot/server/internal/modules/subscription/domain"
-	"strings"
 	"time"
-	"unicode"
-	"unicode/utf8"
 )
 
 var ErrHubPending = errors.New("有中枢卡密正在处理或待恢复，请先完成原兑换")
@@ -38,21 +35,6 @@ type CardCenter struct {
 	AppID, QuotaEntitlement, QuotaUnit string
 }
 
-func NormalizeHubCode(code string) (string, error) {
-	if !utf8.ValidString(code) || len(code) < 1 || len(code) > 100 {
-		return "", ErrCodeRequired
-	}
-	code = strings.Map(func(r rune) rune {
-		if r == '-' || unicode.IsSpace(r) {
-			return -1
-		}
-		return unicode.ToUpper(r)
-	}, code)
-	if code == "" || len(code) > 100 || strings.IndexFunc(code, unicode.IsControl) >= 0 {
-		return "", ErrCodeRequired
-	}
-	return code, nil
-}
 func (c *CardCenter) validSnapshot(s domain.HubSnapshot) bool {
 	if s.SchemaVersion != 1 || s.PlanID == "" || s.PlanVersion < 1 || s.Name == "" || len(s.Name) > 120 || s.Rule.RuleVersion != 1 {
 		return false

@@ -74,7 +74,7 @@ export interface paths {
         put?: never;
         /**
          * 兑换一张中枢卡密，重复提交恢复原请求
-         * @description 后端持久保存请求后预览并核销；只有state=credited代表本地权益已到账。用户身份由会话和注册周期确定。
+         * @description 后端从原始文本提取并规范化一张卡密后，持久保存请求、预览并核销；只有state=credited代表本地权益已到账。用户身份由会话和注册周期确定。支持整段说明及未知格式的独立纯卡密，多张不同卡密或无法确定的混合文字返回400；不自动切换本地兑换。
          */
         post: {
             parameters: {
@@ -86,6 +86,7 @@ export interface paths {
             requestBody: {
                 content: {
                     "application/json": {
+                        /** @description 原始卡密或包含卡密的说明；提取并规范化后的中枢卡密另限100字节。 */
                         code: string;
                     };
                 };

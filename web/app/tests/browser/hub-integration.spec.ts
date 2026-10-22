@@ -1,6 +1,54 @@
 import { test, expect } from '@playwright/test'
 import { fixtures, user } from './fixtures'
 
+test('hub paste keeps full messages and unknown standalone formats without switching sources', async ({ page }) => {
+  await fixtures(page, false)
+  await page.setViewportSize({ width: 390, height: 844 })
+  const card = 'SH-ABCDEF-GHIJKL-MNOPQR-STUV27'
+  const other = 'SH-ZYXWVU-TSRQPO-NMLKJI-HGFED2'
+  const message = '祝你生活愉快，万事顺遂。'.repeat(20) + '\n卡密：' + card
+  const submitted: string[] = []
+  let localRequests = 0
+  page.on('request', (request) => {
+    if (/\/subscription\/(?:quota-)?redemptions$/.test(new URL(request.url()).pathname)) localRequests++
+  })
+  await page.route('**/api/v1/subscription/hub-redemptions', async (route) => {
+    if (route.request().method() !== 'POST') return route.fulfill({ json: { enabled: true, records: [] } })
+    const { code } = route.request().postDataJSON() as { code: string }
+    submitted.push(code)
+    if (code.includes(other)) return route.fulfill({ status: 400, json: { error: '识别到多张不同卡密，请仅保留一张后重试' } })
+    if (code === '祝你生活愉快！') return route.fulfill({ status: 400, json: { error: '未能从内容中确定卡密，请只粘贴完整卡密' } })
+    return route.fulfill({ json: { id: 'paste-request', state: 'credited', name: '模拟额度', amount: 100 } })
+  })
+  await page.goto('/subscription')
+  await page.getByRole('button', { name: '兑换卡密', exact: false }).click()
+  await page.getByLabel('卡密来源').selectOption('hub')
+  const input = page.getByLabel('兑换卡密', { exact: true })
+  const redeem = page.getByRole('button', { name: '立即兑换', exact: true })
+  await expect(input).toHaveAttribute('maxlength', '4096')
+  await expect(page.getByText(/支持粘贴完整卡密，或包含卡密的祝福语、说明/)).toBeVisible()
+  await input.fill(message)
+  await expect(input).toHaveValue(message)
+  await redeem.click()
+  await expect(input).toHaveValue('')
+  await input.fill('future_1234.ABCD')
+  await redeem.click()
+  await expect(input).toHaveValue('')
+  await input.fill('祝你生活愉快！')
+  await redeem.click()
+  await expect(page.getByText('未能从内容中确定卡密，请只粘贴完整卡密', { exact: true })).toBeVisible()
+  await expect(input).toHaveValue('祝你生活愉快！')
+  const multiple = card + '\n' + other
+  await input.fill(multiple)
+  await redeem.click()
+  await expect(page.getByText('识别到多张不同卡密，请仅保留一张后重试', { exact: true })).toBeVisible()
+  await expect(input).toHaveValue(multiple)
+  await expect(page.getByLabel('卡密来源')).toHaveValue('hub')
+  expect(submitted).toEqual([message, 'future_1234.ABCD', '祝你生活愉快！', multiple])
+  expect(localRequests).toBe(0)
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(391)
+})
+
 test('local issuance remains available and hub redemption waits for local credit', async ({
   page,
 }) => {

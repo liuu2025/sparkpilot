@@ -56,13 +56,16 @@ func (h Handler) redeemHub(w http.ResponseWriter, r *http.Request) {
 	var in struct {
 		Code string `json:"code"`
 	}
-	if !decode(w, r, &in) {
+	// 4096 Unicode characters can exceed 16 KiB when JSON-escaped.
+	if !decodeWithLimit(w, r, &in, 64*1024) {
 		return
 	}
 	v, err := h.Service.Center.Start(owner, in.Code)
 	if err != nil {
 		h.Limiter.fail(keys, time.Now())
-		if errors.Is(err, application.ErrHubPending) || errors.Is(err, application.ErrCodeRequired) || errors.Is(err, application.ErrCodeUsed) {
+		if errors.Is(err, application.ErrMultipleCodes) {
+			write(w, 400, map[string]string{"error": "识别到多张不同卡密，请仅保留一张后重试"})
+		} else if errors.Is(err, application.ErrHubPending) || errors.Is(err, application.ErrCodeRequired) || errors.Is(err, application.ErrCodeUsed) || errors.Is(err, application.ErrHubCodeRequired) || errors.Is(err, application.ErrHubCodeTooLong) || errors.Is(err, application.ErrRedemptionTooLong) {
 			writeServiceError(w, err)
 		} else {
 			write(w, 503, map[string]string{"error": "兑换记录暂时无法保存，请稍后重试"})

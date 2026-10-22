@@ -6,6 +6,7 @@ import (
 	"sparkpilot/server/internal/modules/subscription/application"
 	"sparkpilot/server/internal/modules/subscription/domain"
 	"sparkpilot/server/internal/platform/database"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -18,6 +19,8 @@ type centerStub struct {
 	snapshot      domain.HubSnapshot
 	results       map[string]domain.HubResult
 	redeemCalls   int
+	previewCodes  []string
+	redeemCodes   []string
 	loseResponse  bool
 	mismatch      bool
 	expiring      bool
@@ -31,7 +34,10 @@ func newCenterStub(kind string) *centerStub {
 	}
 	return &centerStub{snapshot: domain.HubSnapshot{SchemaVersion: 1, PlanID: "plan", PlanVersion: 1, Name: "套餐", Rule: rule}, results: map[string]domain.HubResult{}, at: time.Now().Add(-time.Hour).Unix()}
 }
-func (f *centerStub) Preview(string) (domain.HubPreview, error) {
+func (f *centerStub) Preview(code string) (domain.HubPreview, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.previewCodes = append(f.previewCodes, code)
 	p := domain.HubPreview{SchemaVersion: 1, CardID: "card", Status: "unused", Snapshot: f.snapshot, Supported: true}
 	p.ParameterCheck.Version = 2
 	p.ParameterCheck.Reasons = []string{}
@@ -45,6 +51,7 @@ func (f *centerStub) Redeem(r domain.HubRedemption) (domain.HubResult, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.redeemCalls++
+	f.redeemCodes = append(f.redeemCodes, r.Code)
 	if f.redeemEntered != nil {
 		close(f.redeemEntered)
 		<-f.allowRedeem
@@ -95,7 +102,7 @@ func TestHubLostResponseRestartsAndCreditsOnce(t *testing.T) {
 	retryHub(t, r, first.RequestID)
 	restarted := centerFor(r, f)
 	restarted.Process(first)
-	got, err := restarted.Start("user", "hub abcd 1234")
+	got, err := restarted.Start("user", " hub-abcd-1234 ")
 	if err != nil || got.State != "credited" {
 		t.Fatalf("recovery=%+v err=%v", got, err)
 	}
@@ -107,6 +114,74 @@ func TestHubLostResponseRestartsAndCreditsOnce(t *testing.T) {
 	}
 	if _, err = restarted.Start("admin", "HUBabcd1234"); !errors.Is(err, application.ErrCodeUsed) {
 		t.Fatalf("other user err=%v", err)
+	}
+}
+
+func TestHubPasteAndPureCardShareRequestAndRecoverCreditOnce(t *testing.T) {
+	const card = "SH-ABCDEF-GHIJKL-MNOPQR-STUV27"
+	const normalized = "SHABCDEFGHIJKLMNOPQRSTUV27"
+	for _, kind := range []string{"quota", "duration"} {
+		t.Run(kind, func(t *testing.T) {
+			r := testRepository(t)
+			r.CodeKey = make([]byte, 32)
+			f := newCenterStub(kind)
+			f.loseResponse = true
+			text := strings.Repeat("祝你生活愉快！", 30) + "\n卡密：" + card + "\n请妥善保存。"
+			first, err := centerFor(r, f).Start("user", text)
+			if err != nil || first.State != "submitting" {
+				t.Fatalf("first state=%s err=%v", first.State, err)
+			}
+			retryHub(t, r, first.RequestID)
+			for _, input := range []string{card, strings.ToLower(card), normalized, text + "\n" + card} {
+				got, err := centerFor(r, f).Start("user", input)
+				if err != nil || got.State != "credited" || got.RequestID != first.RequestID || got.Code != normalized {
+					t.Fatalf("state=%s same_request=%t err=%v", got.State, got.RequestID == first.RequestID, err)
+				}
+			}
+			if len(f.previewCodes) != 1 || f.previewCodes[0] != normalized || len(f.redeemCodes) != 1 || f.redeemCodes[0] != normalized {
+				t.Fatal("raw message reached the hub or card was submitted more than once")
+			}
+			var requests, credits int
+			_ = r.DB.QueryRow(`SELECT COUNT(*) FROM hub_card_redemptions`).Scan(&requests)
+			if kind == "quota" {
+				_ = r.DB.QueryRow(`SELECT COUNT(*) FROM permanent_quota_ledger WHERE change_type='code_redemption'`).Scan(&credits)
+				var balance int
+				_ = r.DB.QueryRow(`SELECT balance FROM permanent_quota_wallets WHERE owner_user_id='user'`).Scan(&balance)
+				if balance != 100 {
+					t.Fatalf("balance=%d", balance)
+				}
+			} else {
+				_ = r.DB.QueryRow(`SELECT COUNT(*) FROM package_entitlements WHERE owner_user_id='user'`).Scan(&credits)
+			}
+			if requests != 1 || credits != 1 {
+				t.Fatalf("requests=%d credits=%d", requests, credits)
+			}
+		})
+	}
+}
+
+func TestHubPasteRejectsAmbiguityBeforePreparingOrCallingHub(t *testing.T) {
+	r := testRepository(t)
+	r.CodeKey = make([]byte, 32)
+	f := newCenterStub("quota")
+	c := centerFor(r, f)
+	for _, input := range []string{
+		"SH-ABCDEF-GHIJKL-MNOPQR-STUV27\nSH-ZYXWVU-TSRQPO-NMLKJI-HGFED2",
+		"祝你生活愉快！", strings.Repeat("祝", 4097), strings.Repeat("A", 101),
+		"说明：SH-ABCDEF-GHIJKL-MNOPQR-STUV27X",
+	} {
+		if _, err := c.Start("user", input); err == nil {
+			t.Fatal("invalid or ambiguous message accepted")
+		}
+	}
+	var count int
+	_ = r.DB.QueryRow(`SELECT COUNT(*) FROM hub_card_redemptions`).Scan(&count)
+	if count != 0 || len(f.previewCodes) != 0 || f.redeemCalls != 0 {
+		t.Fatal("rejected input created durable work or contacted the hub")
+	}
+	got, err := c.Start("user", "future_1234.ABCD")
+	if err != nil || got.State != "credited" || len(f.previewCodes) != 1 || f.previewCodes[0] != "FUTURE_1234.ABCD" {
+		t.Fatalf("unknown pure format did not reach preview: state=%s err=%v", got.State, err)
 	}
 }
 func TestHubCreditFailureRollsBackAndRecovers(t *testing.T) {
