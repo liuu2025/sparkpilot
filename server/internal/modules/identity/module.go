@@ -2,6 +2,7 @@ package identity
 
 import (
 	"database/sql"
+	"fmt"
 	"net/http"
 	"path/filepath"
 	"sparkpilot/server/internal/modules/identity/adapters/httpapi"
@@ -20,6 +21,14 @@ type HubConfig struct {
 }
 
 func Register(mux *http.ServeMux, db *sql.DB, dataDir string, recoveryRedirect string, hubConfig ...HubConfig) (httpapi.Handler, error) {
+	config := HubConfig{}
+	if len(hubConfig) > 0 {
+		config = hubConfig[0]
+	}
+	enabled, err := config.enabled()
+	if err != nil {
+		return httpapi.Handler{}, err
+	}
 	repository := identitysqlite.Repository{DB: db}
 	if err := repository.ImportLegacy(filepath.Join(dataDir, "identity", "users.json")); err != nil {
 		return httpapi.Handler{}, err
@@ -29,11 +38,7 @@ func Register(mux *http.ServeMux, db *sql.DB, dataDir string, recoveryRedirect s
 		return httpapi.Handler{}, err
 	}
 	var wechat httpapi.WechatVerification
-	config := HubConfig{}
-	if len(hubConfig) > 0 {
-		config = hubConfig[0]
-	}
-	if config.BaseURL != "" && config.Project != "" && config.Key != "" {
+	if enabled {
 		client := identityhub.Client{BaseURL: config.BaseURL, Project: config.Project, Key: config.Key}
 		box, err := hubsecret.Open(filepath.Join(dataDir, "identity", "hub-recovery.key"))
 		if err != nil {
@@ -50,4 +55,25 @@ func Register(mux *http.ServeMux, db *sql.DB, dataDir string, recoveryRedirect s
 	handler := httpapi.Handler{Service: service, Wechat: wechat, RecoveryRedirect: recoveryRedirect, LocalTestAccounts: localAccounts}
 	handler.Register(mux)
 	return handler, nil
+}
+
+func (config HubConfig) enabled() (bool, error) {
+	fields := []struct{ name, value string }{
+		{"SPARKPILOT_VERIFICATION_HUB_URL", config.BaseURL},
+		{"SPARKPILOT_VERIFICATION_HUB_PROJECT", config.Project},
+		{"SPARKPILOT_VERIFICATION_HUB_KEY", config.Key},
+	}
+	missing := []string{}
+	for _, field := range fields {
+		if strings.TrimSpace(field.value) == "" {
+			missing = append(missing, field.name)
+		}
+	}
+	if len(missing) == len(fields) {
+		return false, nil
+	}
+	if len(missing) != 0 {
+		return false, fmt.Errorf("微信公众号中枢配置不完整，缺少：%s", strings.Join(missing, ", "))
+	}
+	return true, nil
 }

@@ -4,7 +4,9 @@
 
 - 实际环境配置、数据库、登录凭证、密钥、日志、截图和备份不得提交或打包。
 - 真实运维与交接资料放在本地 `_private/ops/`，审计与验证材料放在 `_private/audit/`；程序要求原位的 `.env`、数据库和凭证保持原位并分别排除。
-- 用户未明确授权时，禁止向 GitHub 推送提交或标签。历史重写、强推、标签更新和远端清理需单独授权。
+- 没有用户明确指令，禁止向GitHub推送提交或标签、发布Release，以及部署到服务器；默认仅进行本地修改、测试和整理。
+- “开始修改”“继续”或测试通过不构成推送、发布或部署授权。每次执行上述操作须有当前会话中明确且适用的授权；一次例外不延续为以后任务的授权。
+- 历史重写、强推、标签更新和远端清理需单独明确授权；推送授权不等于服务器部署授权。
 - 不更改全局 Git 身份；保留合理署名，可使用 GitHub noreply 邮箱。
 
 ## 修改与验证
@@ -12,7 +14,9 @@
 - 保留核心源码、依赖、模块路径、接口契约、功能限制和第三方署名。
 - 接口修改同步 `contracts/openapi/sparkpilot.yaml`；测试使用临时数据库和合成资料，不使用实际账号、卡密或运行数据。
 - 按变更运行后端 `go test ./...`，前端 `npm ci`、`npm run lint`、`npm run build`、`npm test`。
-- 提交前运行 `python scripts/check-public-source.py`；发布源码使用 `scripts/export-source.py`，不打包整个工作目录。
+- 协作检查需要Python 3.10+。首次克隆执行 `python scripts/install-git-hooks.py`，只配置本仓库，不覆盖已有自定义钩子。
+- 提交前运行 `python scripts/check-public-source.py --staged`，检查暂存的实际内容；推送前检查本次发布引用的完整历史。钩子只执行检查，不创建提交或自动推送。
+- 修改发布检查时运行 `python -m unittest discover -s scripts/tests -v`。发布源码使用 `scripts/export-source.py`，不打包整个工作目录。
 - 已通过的同一项检查不无故重复；只有新改动、失败或未解决疑点才扩大验证。
 
 ## 生产部署

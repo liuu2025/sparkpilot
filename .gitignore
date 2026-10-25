@@ -49,3 +49,27 @@ Thumbs.db
 **/artifacts/
 **/__pycache__/
 *.pyc
+
+# Private exports and browser/SSH runtime files (review public fixtures separately)
+*.sql
+*.7z
+*.rar
+*.tgz
+*.gz
+*.bz2
+*.xz
+*.backup
+*.sqlite3
+*.sqlite3-*
+*.db3
+*.db3-*
+**/.ssh/
+id_rsa
+id_dsa
+id_ecdsa
+id_ed25519
+session.json
+sessions.json
+cookie.json
+cookies.json
+storageState*.json

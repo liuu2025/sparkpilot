@@ -4,6 +4,7 @@
 *.go text eol=lf
 *.yaml text eol=lf
 *.yml text eol=lf
+/scripts/git-hooks/* text eol=lf
 
 /_private export-ignore
 /backups export-ignore

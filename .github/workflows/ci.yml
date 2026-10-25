@@ -20,6 +20,7 @@ jobs:
           fetch-depth: 0
       - name: 检查公开文件并验证源码导出
         run: |
+          python3 -m unittest discover -s scripts/tests -v
           python3 scripts/check-public-source.py
           python3 scripts/check-public-source.py --history
           python3 scripts/export-source.py --output "$RUNNER_TEMP/sparkpilot-source.zip"
