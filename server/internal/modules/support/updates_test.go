@@ -63,6 +63,9 @@ func TestSupportUnreadFollowsPublishedContentAndAccountLifecycle(t *testing.T) {
 		}
 		return result
 	}
+	if meta("u").Unread {
+		t.Fatal("empty installation should not contain published author contacts")
+	}
 	if w := request("admin", "POST", "/api/v1/admin/support/contacts", input{Kind: "other", Title: "Synthetic help", Visible: true}); w.Code != 201 {
 		t.Fatal(w.Body.String())
 	}

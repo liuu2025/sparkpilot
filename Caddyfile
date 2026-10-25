@@ -4,31 +4,22 @@
 	}
 }
 
-app.example.test {
+{$SPARKPILOT_DOMAIN} {
 	encode zstd gzip
-	reverse_proxy sparkpilot:6010
+	reverse_proxy app:6010
 }
 
-www.app.example.test {
-	redir https://app.example.test{uri} permanent
-}
-
-login.example.test {
+{$SPARKPILOT_REMOTE_DOMAIN} {
 	encode zstd gzip
 	handle_path /novnc/6080/* {
-		reverse_proxy sparkpilot:6082 {
+		reverse_proxy app:6082 {
 			flush_interval -1
 		}
 	}
 	handle_path /novnc/6081/* {
-		reverse_proxy sparkpilot:6083 {
+		reverse_proxy app:6083 {
 			flush_interval -1
 		}
 	}
 	respond "not found" 404
-}
-
-hub.example.test {
-	encode zstd gzip
-	reverse_proxy wechat-mp-app:5000
 }

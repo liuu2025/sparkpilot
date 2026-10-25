@@ -2,8 +2,13 @@ name: sparkpilot
 
 services:
   app:
-    image: sparkpilot:0.8.1
-    container_name: sparkpilot
+    image: ${SPARKPILOT_IMAGE:-sparkpilot:0.8.1}
+    build:
+      context: .
+      dockerfile: Dockerfile.production
+      args:
+        VITE_WECHAT_ACCOUNT_NAME: ${VITE_WECHAT_ACCOUNT_NAME:-}
+        VITE_WECHAT_ACCOUNT_QR_URL: ${VITE_WECHAT_ACCOUNT_QR_URL:-}
     restart: unless-stopped
     shm_size: 1gb
     environment:
@@ -13,28 +18,27 @@ services:
       SPARKPILOT_DATA_DIR: /data
       SPARKPILOT_DB_PATH: /data/app.sqlite
       SPARKPILOT_ADDR: 0.0.0.0:6010
-      SPARKPILOT_BACKEND_PUBLIC_URL: https://app.example.test
-      SPARKPILOT_PUBLIC_APP_URL: https://app.example.test
+      SPARKPILOT_BACKEND_PUBLIC_URL: ${SPARKPILOT_PUBLIC_APP_URL:?Configure PUBLIC_APP_URL}
+      SPARKPILOT_PUBLIC_APP_URL: ${SPARKPILOT_PUBLIC_APP_URL:?Configure PUBLIC_APP_URL}
       SPARKPILOT_WEB_DIR: /app/web
-      SPARKPILOT_VERIFICATION_HUB_URL: https://hub.example.test
-      SPARKPILOT_VERIFICATION_HUB_PROJECT: sparkpilot
-      SPARKPILOT_VERIFICATION_HUB_KEY: ${SPARKPILOT_VERIFICATION_HUB_KEY}
-      # Optional independent card center; use the actual existing project ID.
+      SPARKPILOT_VERIFICATION_HUB_URL: ${SPARKPILOT_VERIFICATION_HUB_URL:-}
+      SPARKPILOT_VERIFICATION_HUB_PROJECT: ${SPARKPILOT_VERIFICATION_HUB_PROJECT:-}
+      SPARKPILOT_VERIFICATION_HUB_KEY: ${SPARKPILOT_VERIFICATION_HUB_KEY:-}
       SPARKPILOT_CARD_HUB_URL: ${SPARKPILOT_CARD_HUB_URL:-}
       SPARKPILOT_CARD_HUB_APP_ID: ${SPARKPILOT_CARD_HUB_APP_ID:-}
       SPARKPILOT_CARD_HUB_KEY: ${SPARKPILOT_CARD_HUB_KEY:-}
       SPARKPILOT_CARD_HUB_QUOTA_ENTITLEMENT: ${SPARKPILOT_CARD_HUB_QUOTA_ENTITLEMENT:-}
       SPARKPILOT_CARD_HUB_QUOTA_UNIT: ${SPARKPILOT_CARD_HUB_QUOTA_UNIT:-}
-      SPARKPILOT_CARD_CODE_ENCRYPTION_KEY: ${SPARKPILOT_CARD_CODE_ENCRYPTION_KEY}
+      SPARKPILOT_CARD_CODE_ENCRYPTION_KEY: ${SPARKPILOT_CARD_CODE_ENCRYPTION_KEY:?Configure card encryption key}
       SPARKPILOT_LOGIN_STATE_DIR: /login-state
-      SPARKPILOT_LOGIN_REMOTE_BASE_URL: https://login.example.test/novnc/{port}
+      SPARKPILOT_LOGIN_REMOTE_BASE_URL: ${SPARKPILOT_LOGIN_REMOTE_BASE_URL:?Configure remote login URL}
       SPARKPILOT_LOGIN_MAX_CONCURRENT: "1"
       SPARKPILOT_LOGIN_TIMEOUT_SECONDS: "300"
       SPARKPILOT_PAGE_READY_TIMEOUT_SECONDS: "35"
       SPARKPILOT_ENABLE_REAL_SENDING: "true"
     volumes:
-      - /srv/sparkpilot/data:/data
-      - /srv/sparkpilot/login-state:/login-state
+      - app-data:/data
+      - login-state:/login-state
     expose:
       - "6010"
       - "6082"
@@ -45,13 +49,13 @@ services:
       timeout: 5s
       start_period: 20s
       retries: 4
-    networks:
-      - edge
 
   caddy:
     image: caddy:2.11.4-alpine
-    container_name: sparkpilot-caddy
     restart: unless-stopped
+    environment:
+      SPARKPILOT_DOMAIN: ${SPARKPILOT_DOMAIN:?Configure application domain}
+      SPARKPILOT_REMOTE_DOMAIN: ${SPARKPILOT_REMOTE_DOMAIN:?Configure remote login domain}
     ports:
       - "80:80"
       - "443:443"
@@ -60,24 +64,12 @@ services:
       - ./Caddyfile:/etc/caddy/Caddyfile:ro
       - caddy-data:/data
       - caddy-config:/config
-    networks:
-      - edge
-      - wechat
     depends_on:
       app:
         condition: service_healthy
 
-networks:
-  edge:
-    name: sparkpilot-edge
-  wechat:
-    external: true
-    name: verification-hub_default
-
 volumes:
+  app-data:
+  login-state:
   caddy-data:
-    external: true
-    name: sparkpilot_caddy-data
   caddy-config:
-    external: true
-    name: sparkpilot_caddy-config

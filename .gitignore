@@ -8,6 +8,7 @@
 
 # 本机运行数据与内部开发资料
 backups/
+_private/
 web/testweb/
 视频图片/
 
@@ -32,3 +33,19 @@ Thumbs.db
 
 # 本机编译产物
 *.exe
+
+# Credentials, certificates and local export bundles (public templates stay tracked)
+*.pem
+*.key
+*.p12
+*.pfx
+*.jks
+*.dump
+*.bak
+*.tar
+*.tar.gz
+*.zip
+**/error-screenshots/
+**/artifacts/
+**/__pycache__/
+*.pyc

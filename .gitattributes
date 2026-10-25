@@ -4,3 +4,11 @@
 *.go text eol=lf
 *.yaml text eol=lf
 *.yml text eol=lf
+
+/_private export-ignore
+/backups export-ignore
+/web/testweb export-ignore
+/视频图片 export-ignore
+/.env export-ignore
+/.env.local export-ignore
+/.env.production export-ignore

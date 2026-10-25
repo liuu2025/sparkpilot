@@ -7,7 +7,10 @@ import { useVerification } from '../application/useVerification'
 import { identityApi, type LocalTestAccount } from '../adapters/api'
 import { errorText } from '@/shared/lib/format'
 import { useIdleAttention } from '@/shared/composables/useIdleAttention'
-import officialAccountQr from '../assets/wechat-official-account.jpg'
+import defaultOfficialAccountQr from '../assets/wechat-official-account.jpg'
+const officialAccountName = import.meta.env.VITE_WECHAT_ACCOUNT_NAME?.trim() || '云钥助手'
+const officialAccountQr = import.meta.env.VITE_WECHAT_ACCOUNT_QR_URL?.trim()
+  || (officialAccountName === '云钥助手' ? defaultOfficialAccountQr : '')
 const session = useSession(),
   router = useRouter(),
   route = useRoute()
@@ -151,17 +154,18 @@ onMounted(async () => {
         </section>
         <section class="official-account-guide" aria-labelledby="official-account-title">
           <a
+            v-if="officialAccountQr"
             :href="officialAccountQr"
             target="_blank"
             rel="noopener"
-            aria-label="查看公众号云钥助手二维码大图"
+            :aria-label="`查看公众号${officialAccountName}二维码大图`"
           >
-            <img :src="officialAccountQr" alt="微信公众号云钥助手二维码">
+            <img :src="officialAccountQr" :alt="`微信公众号${officialAccountName}二维码`">
           </a>
           <div>
-            <strong id="official-account-title">请先关注公众号「云钥助手」</strong>
+            <strong id="official-account-title">请先关注公众号「{{ officialAccountName }}」</strong>
             <p>
-              使用微信扫描二维码（点按可查看大图）并关注，或在微信中搜索「云钥助手」并关注公众号。关注后，再按下方所选方式完成验证。
+              <template v-if="officialAccountQr">使用微信扫描二维码（点按可查看大图）并关注，或</template>在微信中搜索「{{ officialAccountName }}」并关注公众号。关注后，再按下方所选方式完成验证。
             </p>
           </div>
         </section>

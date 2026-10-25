@@ -2,12 +2,28 @@ name: 持续集成
 
 on:
   push:
+    branches: [main]
   pull_request:
+  workflow_dispatch:
 
 permissions:
   contents: read
 
 jobs:
+  public-source:
+    name: 公开源码检查
+    runs-on: ubuntu-latest
+    steps:
+      - name: 检出代码
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: 检查公开文件并验证源码导出
+        run: |
+          python3 scripts/check-public-source.py
+          python3 scripts/check-public-source.py --history
+          python3 scripts/export-source.py --output "$RUNNER_TEMP/sparkpilot-source.zip"
+
   backend:
     name: 后端测试
     runs-on: ubuntu-latest

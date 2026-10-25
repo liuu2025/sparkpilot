@@ -1,18 +1,23 @@
-FROM sparkpilot-server:environment AS backend-build
+ARG SPARKPILOT_ENVIRONMENT_IMAGE=sparkpilot-server:environment
+FROM ${SPARKPILOT_ENVIRONMENT_IMAGE} AS backend-build
 WORKDIR /src/server
 COPY server/go.mod server/go.sum ./
 RUN go mod download
 COPY server/ ./
 RUN CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -trimpath -ldflags="-s -w" -o /out/sparkpilot ./cmd/sparkpilot
 
-FROM sparkpilot-server:environment AS frontend-build
+FROM ${SPARKPILOT_ENVIRONMENT_IMAGE} AS frontend-build
+ARG VITE_WECHAT_ACCOUNT_NAME
+ARG VITE_WECHAT_ACCOUNT_QR_URL
+ENV VITE_WECHAT_ACCOUNT_NAME=${VITE_WECHAT_ACCOUNT_NAME} \
+    VITE_WECHAT_ACCOUNT_QR_URL=${VITE_WECHAT_ACCOUNT_QR_URL}
 WORKDIR /src/web
 COPY web/app/package.json web/app/package-lock.json ./
 RUN npm ci --no-audit --no-fund
 COPY web/app/ ./
 RUN npm run build
 
-FROM sparkpilot-server:environment
+FROM ${SPARKPILOT_ENVIRONMENT_IMAGE}
 WORKDIR /app
 COPY --from=backend-build /out/sparkpilot /app/sparkpilot
 COPY --from=frontend-build /src/web/dist /app/web

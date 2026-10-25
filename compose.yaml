@@ -5,7 +5,6 @@ services:
     build:
       context: ./server
     image: sparkpilot-server:environment
-    container_name: sparkpilot-server
     entrypoint: ["/usr/bin/tini", "--", "/bin/bash", "/workspace/docker/start-environment.sh"]
     restart: unless-stopped
     shm_size: 1gb
@@ -25,7 +24,7 @@ services:
       SPARKPILOT_PUBLIC_APP_URL: ${SPARKPILOT_PUBLIC_APP_URL:-http://127.0.0.1:6020}
       SPARKPILOT_WEB_DIR: /frontend
       SPARKPILOT_VERIFICATION_HUB_URL: ${SPARKPILOT_VERIFICATION_HUB_URL:-}
-      SPARKPILOT_VERIFICATION_HUB_PROJECT: ${SPARKPILOT_VERIFICATION_HUB_PROJECT:-sparkpilot}
+      SPARKPILOT_VERIFICATION_HUB_PROJECT: ${SPARKPILOT_VERIFICATION_HUB_PROJECT:-}
       SPARKPILOT_VERIFICATION_HUB_KEY: ${SPARKPILOT_VERIFICATION_HUB_KEY:-}
       # Optional independent card center; use the actual existing project ID.
       SPARKPILOT_CARD_HUB_URL: ${SPARKPILOT_CARD_HUB_URL:-}
@@ -40,7 +39,7 @@ services:
       SPARKPILOT_LOCAL_TEST_ACCOUNTS: ""
       SPARKPILOT_LOGIN_DIAGNOSTICS: "true"
       SPARKPILOT_SERVER_BINARY: /data/bin/sparkpilot
-      # Configurable page initialization budget.
+      # Total budget for page navigation and chat initialization.
       SPARKPILOT_PAGE_READY_TIMEOUT_SECONDS: "35"
       # Allows the administrator to control the runtime switch in the frontend.
       # The persisted runtime switch still defaults to off.
@@ -61,7 +60,7 @@ services:
 
   browser-test:
     image: sparkpilot-server:environment
-    container_name: sparkpilot-browser-test
+    profiles: ["manual-browser"]
     restart: unless-stopped
     shm_size: 1gb
     entrypoint: ["/usr/bin/tini", "--", "/bin/bash", "/workspace/docker/start-environment.sh"]
