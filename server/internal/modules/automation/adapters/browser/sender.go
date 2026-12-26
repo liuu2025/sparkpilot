@@ -26,6 +26,14 @@ type messageMarker struct {
 }
 
 func (c *Client) SendText(ctx context.Context, targetID, text string) error {
+	return c.sendText(ctx, targetID, text, true)
+}
+
+func (c *Client) SendTextUnpinned(ctx context.Context, targetID, text string) error {
+	return c.sendText(ctx, targetID, text, false)
+}
+
+func (c *Client) sendText(ctx context.Context, targetID, text string, requirePinned bool) error {
 	if err := ctx.Err(); err != nil {
 		return err
 	}
@@ -62,40 +70,83 @@ func (c *Client) SendText(ctx context.Context, targetID, text string) error {
 		_ = clearMessageEditor(editor)
 		return application.ErrConversationChanged
 	}
-	pinned := false
-	for _, conversation := range state.Conversations {
-		if conversation.ID == targetID {
-			pinned = conversation.Pinned
-			break
+	if requirePinned {
+		pinned := false
+		for _, conversation := range state.Conversations {
+			if conversation.ID == targetID {
+				pinned = conversation.Pinned
+				break
+			}
 		}
-	}
-	if !pinned {
-		_ = clearMessageEditor(editor)
-		return application.ErrTargetUnpinned
+		if !pinned {
+			_ = clearMessageEditor(editor)
+			return application.ErrTargetUnpinned
+		}
 	}
 	if err = editor.Press("Enter"); err != nil {
 		_ = clearMessageEditor(editor)
-		return fmt.Errorf("%w: submit message: %v", application.ErrSendUnknown, err)
+		return &application.SendUnknownError{
+			Reason: "submit message failed",
+			Details: map[string]any{
+				"before_server_id": before.ServerID,
+				"submit_error":     err.Error(),
+			},
+		}
 	}
+	confirmStarted := time.Now()
 	deadline := time.NewTimer(15 * time.Second)
 	defer deadline.Stop()
 	ticker := time.NewTicker(200 * time.Millisecond)
 	defer ticker.Stop()
+	var lastAfter messageMarker
+	var lastMarkerErr string
 	for {
 		select {
 		case <-ctx.Done():
 			_ = clearMessageEditor(editor)
-			return application.ErrSendUnknown
+			return &application.SendUnknownError{
+				Reason: "context cancelled while confirming",
+				Details: map[string]any{
+					"before_server_id": before.ServerID,
+					"after_server_id":  lastAfter.ServerID,
+					"after_status":     lastAfter.Status,
+					"content_matched":  messageTextContains(lastAfter.Content, text),
+					"marker_error":     lastMarkerErr,
+					"waited_ms":        time.Since(confirmStarted).Milliseconds(),
+				},
+			}
 		case <-deadline.C:
 			remaining, readErr := readMessageEditor(editor)
-			if readErr == nil && messageTextContains(remaining, text) {
+			editorHasText := readErr == nil && messageTextContains(remaining, text)
+			if editorHasText {
 				_ = clearMessageEditor(editor)
-				return fmt.Errorf("%w: message remained in editor after submit", application.ErrSendUnknown)
 			}
-			return application.ErrSendUnknown
+			reason := "confirmation timed out"
+			if editorHasText {
+				reason = "message remained in editor after submit"
+			}
+			return &application.SendUnknownError{
+				Reason: reason,
+				Details: map[string]any{
+					"before_server_id": before.ServerID,
+					"after_server_id":  lastAfter.ServerID,
+					"after_status":     lastAfter.Status,
+					"server_id_diff":   lastAfter.ServerID != "" && lastAfter.ServerID != before.ServerID,
+					"content_matched":  messageTextContains(lastAfter.Content, text),
+					"editor_has_text":  editorHasText,
+					"marker_error":     lastMarkerErr,
+					"waited_ms":        time.Since(confirmStarted).Milliseconds(),
+				},
+			}
 		case <-ticker.C:
 			after, markerErr := c.lastMessageMarker()
-			if markerErr == nil && after.ServerID != "" && after.ServerID != before.ServerID &&
+			if markerErr != nil {
+				lastMarkerErr = markerErr.Error()
+				continue
+			}
+			lastMarkerErr = ""
+			lastAfter = after
+			if after.ServerID != "" && after.ServerID != before.ServerID &&
 				after.Status == "0" && messageTextContains(after.Content, text) {
 				return nil
 			}

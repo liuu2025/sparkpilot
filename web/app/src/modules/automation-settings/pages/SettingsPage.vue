@@ -14,6 +14,7 @@ import LoginMaintenanceHint from '@/modules/douyin-account/components/LoginMaint
 import DailyUsageCard from '../components/DailyUsageCard.vue'
 import MessageComposer from '../components/MessageComposer.vue'
 import TimeWheelPicker from '../components/TimeWheelPicker.vue'
+import SnapshotTargetCard from '../components/SnapshotTargetCard.vue'
 import { dateTime, errorText } from '@/shared/lib/format'
 import { useIdleAttention } from '@/shared/composables/useIdleAttention'
 import { invalidateResourceCache } from '@/shared/lib/resourceCache'
@@ -48,8 +49,9 @@ const {
   usage,
 } = useSettings(uid, admin)
 const working = ref(false)
-type MobileSection = 'usage' | 'message' | 'times' | 'automatic' | 'test' | 'credential'
+type MobileSection = 'usage' | 'targets' | 'message' | 'times' | 'automatic' | 'test' | 'credential'
 const activeMobileSection = ref<MobileSection | null>('message')
+const snapshotSummary = ref('查看或更新发送目标')
 const messageSaveAttention = useIdleAttention(
   computed(() => messageDirty.value && !saving.value && !working.value),
 )
@@ -113,7 +115,7 @@ async function test() {
   }
   try {
     await ElMessageBox.confirm(
-      '这会立即加入发送队列，向当前置顶会话真实发送已保存的消息，并预留平台账号共享发送额度；任务结束后，明确未发送和未执行的额度会返还，结果未知暂不返还。',
+      '这会立即加入发送队列，向当前已保存的发送目标真实发送消息，并预留平台账号共享发送额度；任务结束后，明确未发送和未执行的额度会返还，结果未知暂不返还。',
       '确认测试发送',
       { confirmButtonText: '确认发送', cancelButtonText: '取消' },
     )
@@ -205,6 +207,28 @@ async function unbind() {
       <p v-if="admin" class="notice">
         正在协助平台账号 {{ ownerAccount }} 管理此抖音号，归属不变，修改会记入审计。
       </p>
+      <div class="mobile-accordion-section" :class="{ active: activeMobileSection === 'targets' }">
+        <button
+          type="button"
+          class="mobile-accordion-trigger"
+          :aria-expanded="activeMobileSection === 'targets'"
+          aria-controls="settings-targets"
+          @click="toggleMobileSection('targets')"
+        >
+          <span
+            ><strong>发送目标</strong><small>{{ snapshotSummary }}</small></span
+          >
+          <ChevronDown :size="19" />
+        </button>
+        <div id="settings-targets" class="mobile-accordion-content">
+          <SnapshotTargetCard
+            :uid="uid"
+            :admin="admin"
+            :credential-blocked="credentialBlocked"
+            @summary-change="(value) => (snapshotSummary = value)"
+          />
+        </div>
+      </div>
       <div class="mobile-accordion-section" :class="{ active: activeMobileSection === 'message' }">
         <button
           type="button"
@@ -514,7 +538,7 @@ async function unbind() {
     width: 100%;
     min-height: 66px;
     padding: 13px 15px;
-    border: 1px solid var(--border);
+    border: 1px solid var(--line);
     border-radius: 14px;
     display: flex;
     align-items: center;

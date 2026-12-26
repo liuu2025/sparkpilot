@@ -3209,7 +3209,7 @@ export interface paths {
                     /** @description 创建时间终点（不包含）。 */
                     created_to?: string;
                     /** @description 包含至少一个采用该最终路径的目标。 */
-                    method?: "fast_scan" | "precise_fallback";
+                    method?: "fast_scan" | "precise_fallback" | "direct_open" | "scroll_click_fallback";
                     /** @description 包括明确失败、结果未知或中止的运行。 */
                     has_failures?: boolean;
                 };
@@ -3591,7 +3591,7 @@ export interface paths {
                     /** @description 创建时间终点（不包含）。 */
                     created_to?: string;
                     /** @description 包含至少一个采用该最终路径的目标。 */
-                    method?: "fast_scan" | "precise_fallback";
+                    method?: "fast_scan" | "precise_fallback" | "direct_open" | "scroll_click_fallback";
                     /** @description 包括明确失败、结果未知或中止的运行。 */
                     has_failures?: boolean;
                 };
@@ -3777,7 +3777,7 @@ export interface paths {
                     /** @description 创建时间终点（不包含）。 */
                     created_to?: string;
                     /** @description 包含至少一个采用该最终路径的目标。 */
-                    method?: "fast_scan" | "precise_fallback";
+                    method?: "fast_scan" | "precise_fallback" | "direct_open" | "scroll_click_fallback";
                     /** @description 包括明确失败、结果未知或中止的运行。 */
                     has_failures?: boolean;
                 };
@@ -3882,7 +3882,7 @@ export interface paths {
                     /** @description 创建时间终点（不包含）。 */
                     created_to?: string;
                     /** @description 包含至少一个采用该最终路径的目标。 */
-                    method?: "fast_scan" | "precise_fallback";
+                    method?: "fast_scan" | "precise_fallback" | "direct_open" | "scroll_click_fallback";
                     /** @description 包括明确失败、结果未知或中止的运行。 */
                     has_failures?: boolean;
                 };
@@ -4169,6 +4169,219 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/douyin-accounts/{uid}/snapshot": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * 查询当前抖音号的会话快照与已选目标
+         * @description 仅返回不透明的 item_key 与展示字段，不暴露抖音内部 conversation_id 或 short_id。
+         */
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    uid: components["parameters"]["UID"];
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description 当前快照元数据与主列表会话 */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ConversationSnapshot"];
+                    };
+                };
+                401: components["responses"]["Error"];
+                404: components["responses"]["Error"];
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/douyin-accounts/{uid}/snapshot/sync": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * 发起一次全量只读会话快照同步
+         * @description 纯等待分批同步完成并补齐非置顶好友昵称/备注，不发送消息、不滚动列表。
+         */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    uid: components["parameters"]["UID"];
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description 已受理，后台正在同步 */
+                202: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ConversationSnapshot"];
+                    };
+                };
+                401: components["responses"]["Error"];
+                404: components["responses"]["Error"];
+                409: components["responses"]["Error"];
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/douyin-accounts/{uid}/snapshot/selection": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** 更新发送目标模式与已选好友/群聊 */
+        put: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    uid: components["parameters"]["UID"];
+                };
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": components["schemas"]["SnapshotSelectionUpdate"];
+                };
+            };
+            responses: {
+                /** @description 更新后的快照 */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ConversationSnapshot"];
+                    };
+                };
+                400: components["responses"]["Error"];
+                401: components["responses"]["Error"];
+                404: components["responses"]["Error"];
+            };
+        };
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/douyin-accounts/{uid}/snapshot": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 管理员只读查看指定抖音号的会话快照 */
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    uid: components["parameters"]["UID"];
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description 当前快照元数据与主列表会话 */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ConversationSnapshot"];
+                    };
+                };
+                403: components["responses"]["Error"];
+                404: components["responses"]["Error"];
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/douyin-accounts/{uid}/snapshot/sync": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** 管理员协助刷新指定抖音号的会话快照 */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    uid: components["parameters"]["UID"];
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description 已受理，后台正在同步 */
+                202: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ConversationSnapshot"];
+                    };
+                };
+                403: components["responses"]["Error"];
+                404: components["responses"]["Error"];
+                409: components["responses"]["Error"];
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -4418,6 +4631,12 @@ export interface components {
             processing_timeout_ms?: number;
             /** Format: int64 */
             total_elapsed_ms?: number;
+            /** @description 快照时刻 IM 内存中的总会话数 */
+            snapshot_conv_count?: number;
+            /** @description 快照时刻主列表排序中的会话数 */
+            snapshot_sorted_count?: number;
+            /** @description 快照时刻识别到的置顶会话数 */
+            snapshot_pinned_count?: number;
         };
         /** @description 面向前端的会话执行结果；内部会话标识不会通过 API 返回。 */
         AutomationTarget: {
@@ -4425,7 +4644,7 @@ export interface components {
             /** @description 抖音官方聊天列表当前显示的好友备注、昵称或群聊名称 */
             display_name?: string;
             /** @enum {string} */
-            locate_method?: "fast_scan" | "precise_fallback";
+            locate_method?: "fast_scan" | "precise_fallback" | "direct_open" | "scroll_click_fallback";
             snapshot_index?: number;
             status: string;
             fast_scan_seen: boolean;
@@ -4874,6 +5093,8 @@ export interface components {
         RunMethodCounts: {
             fast_scan: number;
             precise_fallback: number;
+            direct_open?: number;
+            scroll_click_fallback?: number;
             not_started: number;
         };
         /** @description 对全部匹配记录聚合，不受limit/offset影响；recovered为最终无失败或未知结果、但浏览器或工作器发生过恢复的完成记录；with_errors不含recovered；success只含真实发送，dry_verified只含只读检查；failed不含unknown。 */
@@ -4891,6 +5112,56 @@ export interface components {
             dry_failed: number;
             fast_scan: number;
             precise_fallback: number;
+            direct_open?: number;
+            scroll_click_fallback?: number;
+        };
+        SnapshotItem: {
+            /** @description 绑定周期内稳定的不透明会话标识，不包含内部会话 ID */
+            item_key: string;
+            /**
+             * @description 1 为好友私聊，2 为群聊
+             * @enum {integer}
+             */
+            conversation_type: 1 | 2;
+            display_name: string;
+            /** @description 群聊人数，私聊省略 */
+            member_count?: number;
+            pinned: boolean;
+            /** @description 仅用于列表展示排序，发送时不使用旧索引 */
+            last_sorted_index: number;
+            present_in_last_sync: boolean;
+            selected: boolean;
+            /** Format: date-time */
+            updated_at: string;
+        };
+        ConversationSnapshot: {
+            douyin_uid?: string;
+            /** @enum {string} */
+            target_mode: "pinned" | "selected";
+            /** @enum {string} */
+            sync_status: "idle" | "syncing" | "succeeded" | "failed";
+            sync_error?: string;
+            total_conv_count: number;
+            sorted_count: number;
+            direct_count: number;
+            group_count: number;
+            pinned_count: number;
+            selected_count: number;
+            sync_complete: boolean;
+            /** Format: int64 */
+            sync_elapsed_ms: number;
+            /** Format: date-time */
+            sync_started_at?: string;
+            /** Format: date-time */
+            synced_at?: string;
+            /** Format: date-time */
+            updated_at?: string;
+            items: components["schemas"]["SnapshotItem"][];
+        };
+        SnapshotSelectionUpdate: {
+            /** @enum {string} */
+            target_mode: "pinned" | "selected";
+            selected_keys: string[];
         };
     };
     responses: {

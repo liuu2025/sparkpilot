@@ -1209,6 +1209,8 @@ paths:
             enum:
               - fast_scan
               - precise_fallback
+              - direct_open
+              - scroll_click_fallback
           description: 包含至少一个采用该最终路径的目标。
         - in: query
           name: has_failures
@@ -1457,6 +1459,8 @@ paths:
             enum:
               - fast_scan
               - precise_fallback
+              - direct_open
+              - scroll_click_fallback
           description: 包含至少一个采用该最终路径的目标。
         - in: query
           name: has_failures
@@ -1595,6 +1599,8 @@ paths:
             enum:
               - fast_scan
               - precise_fallback
+              - direct_open
+              - scroll_click_fallback
           description: 包含至少一个采用该最终路径的目标。
         - in: query
           name: has_failures
@@ -1738,6 +1744,8 @@ paths:
             enum:
               - fast_scan
               - precise_fallback
+              - direct_open
+              - scroll_click_fallback
           description: 包含至少一个采用该最终路径的目标。
         - in: query
           name: has_failures
@@ -1922,6 +1930,100 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/DouyinAccount"
+        "404":
+          $ref: "#/components/responses/Error"
+        "409":
+          $ref: "#/components/responses/Error"
+  /api/v1/douyin-accounts/{uid}/snapshot:
+    get:
+      summary: 查询当前抖音号的会话快照与已选目标
+      description: 仅返回不透明的 item_key 与展示字段，不暴露抖音内部 conversation_id 或 short_id。
+      parameters:
+        - $ref: "#/components/parameters/UID"
+      responses:
+        "200":
+          description: 当前快照元数据与主列表会话
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ConversationSnapshot"
+        "401":
+          $ref: "#/components/responses/Error"
+        "404":
+          $ref: "#/components/responses/Error"
+  /api/v1/douyin-accounts/{uid}/snapshot/sync:
+    post:
+      summary: 发起一次全量只读会话快照同步
+      description: 纯等待分批同步完成并补齐非置顶好友昵称/备注，不发送消息、不滚动列表。
+      parameters:
+        - $ref: "#/components/parameters/UID"
+      responses:
+        "202":
+          description: 已受理，后台正在同步
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ConversationSnapshot"
+        "401":
+          $ref: "#/components/responses/Error"
+        "404":
+          $ref: "#/components/responses/Error"
+        "409":
+          $ref: "#/components/responses/Error"
+  /api/v1/douyin-accounts/{uid}/snapshot/selection:
+    put:
+      summary: 更新发送目标模式与已选好友/群聊
+      parameters:
+        - $ref: "#/components/parameters/UID"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/SnapshotSelectionUpdate"
+      responses:
+        "200":
+          description: 更新后的快照
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ConversationSnapshot"
+        "400":
+          $ref: "#/components/responses/Error"
+        "401":
+          $ref: "#/components/responses/Error"
+        "404":
+          $ref: "#/components/responses/Error"
+  /api/v1/admin/douyin-accounts/{uid}/snapshot:
+    get:
+      summary: 管理员只读查看指定抖音号的会话快照
+      parameters:
+        - $ref: "#/components/parameters/UID"
+      responses:
+        "200":
+          description: 当前快照元数据与主列表会话
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ConversationSnapshot"
+        "403":
+          $ref: "#/components/responses/Error"
+        "404":
+          $ref: "#/components/responses/Error"
+  /api/v1/admin/douyin-accounts/{uid}/snapshot/sync:
+    post:
+      summary: 管理员协助刷新指定抖音号的会话快照
+      parameters:
+        - $ref: "#/components/parameters/UID"
+      responses:
+        "202":
+          description: 已受理，后台正在同步
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ConversationSnapshot"
+        "403":
+          $ref: "#/components/responses/Error"
         "404":
           $ref: "#/components/responses/Error"
         "409":
@@ -2164,6 +2266,9 @@ components:
         processing_elapsed_ms: { type: integer, format: int64, minimum: 0, description: 待发列表冻结后到目标处理结束 }
         processing_timeout_ms: { type: integer, format: int64, minimum: 0, description: 普通套餐发送任务才返回；无限额度任务省略 }
         total_elapsed_ms: { type: integer, format: int64, minimum: 0 }
+        snapshot_conv_count: { type: integer, minimum: 0, description: 快照时刻 IM 内存中的总会话数 }
+        snapshot_sorted_count: { type: integer, minimum: 0, description: 快照时刻主列表排序中的会话数 }
+        snapshot_pinned_count: { type: integer, minimum: 0, description: 快照时刻识别到的置顶会话数 }
     AutomationTarget:
       type: object
       description: 面向前端的会话执行结果；内部会话标识不会通过 API 返回。
@@ -2171,7 +2276,7 @@ components:
       properties:
         conversation_type: { type: integer }
         display_name: { type: string, description: 抖音官方聊天列表当前显示的好友备注、昵称或群聊名称 }
-        locate_method: { type: string, enum: [ fast_scan, precise_fallback ] }
+        locate_method: { type: string, enum: [ fast_scan, precise_fallback, direct_open, scroll_click_fallback ] }
         snapshot_index: { type: integer }
         status: { type: string }
         fast_scan_seen: { type: boolean }
@@ -2629,6 +2734,8 @@ components:
           type: integer
           minimum: 0
         precise_fallback: *a1
+        direct_open: *a1
+        scroll_click_fallback: *a1
         not_started: *a1
       description: 按目标最终定位路径互斥计数，不包含额度未选；失败和结果未知也计入实际使用的路径。
     RunSummary:
@@ -2663,4 +2770,49 @@ components:
         dry_failed: *a1
         fast_scan: *a1
         precise_fallback: *a1
+        direct_open: *a1
+        scroll_click_fallback: *a1
       description: 对全部匹配记录聚合，不受limit/offset影响；recovered为最终无失败或未知结果、但浏览器或工作器发生过恢复的完成记录；with_errors不含recovered；success只含真实发送，dry_verified只含只读检查；failed不含unknown。
+    SnapshotItem:
+      type: object
+      required: [ item_key, conversation_type, display_name, pinned, last_sorted_index, present_in_last_sync, selected, updated_at ]
+      properties:
+        item_key: { type: string, description: 绑定周期内稳定的不透明会话标识，不包含内部会话 ID }
+        conversation_type: { type: integer, enum: [ 1, 2 ], description: 1 为好友私聊，2 为群聊 }
+        display_name: { type: string }
+        member_count: { type: integer, minimum: 0, description: 群聊人数，私聊省略 }
+        pinned: { type: boolean }
+        last_sorted_index: { type: integer, description: 仅用于列表展示排序，发送时不使用旧索引 }
+        present_in_last_sync: { type: boolean }
+        selected: { type: boolean }
+        updated_at: { type: string, format: date-time }
+    ConversationSnapshot:
+      type: object
+      required: [ target_mode, sync_status, total_conv_count, sorted_count, direct_count, group_count, pinned_count, selected_count, sync_complete, sync_elapsed_ms, items ]
+      properties:
+        douyin_uid: { type: string }
+        target_mode: { type: string, enum: [ pinned, selected ] }
+        sync_status: { type: string, enum: [ idle, syncing, succeeded, failed ] }
+        sync_error: { type: string }
+        total_conv_count: { type: integer, minimum: 0 }
+        sorted_count: { type: integer, minimum: 0 }
+        direct_count: { type: integer, minimum: 0 }
+        group_count: { type: integer, minimum: 0 }
+        pinned_count: { type: integer, minimum: 0 }
+        selected_count: { type: integer, minimum: 0 }
+        sync_complete: { type: boolean }
+        sync_elapsed_ms: { type: integer, format: int64, minimum: 0 }
+        sync_started_at: { type: string, format: date-time }
+        synced_at: { type: string, format: date-time }
+        updated_at: { type: string, format: date-time }
+        items:
+          type: array
+          items: { $ref: "#/components/schemas/SnapshotItem" }
+    SnapshotSelectionUpdate:
+      type: object
+      required: [ target_mode, selected_keys ]
+      properties:
+        target_mode: { type: string, enum: [ pinned, selected ] }
+        selected_keys:
+          type: array
+          items: { type: string }

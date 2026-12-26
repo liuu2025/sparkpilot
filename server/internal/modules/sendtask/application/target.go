@@ -8,7 +8,24 @@ import (
 	"time"
 )
 
-func (s *Service) processTarget(ctx context.Context, run *domain.Run, target *domain.Target, browser Browser, latestIndex int, finalAttempt bool, request domain.ExecutionRequest) bool {
+func openTargetConversation(ctx context.Context, browser Browser, target *domain.Target, latestIndex int) error {
+	if opener, ok := browser.(automationapp.DirectOpener); ok {
+		if err := opener.DirectOpen(ctx, target.ConversationID); err == nil {
+			target.LocateMethod = "direct_open"
+			return nil
+		}
+	}
+	if latestIndex < 0 {
+		return errors.New("target conversation is not in sorted list")
+	}
+	err := browser.LocateAndOpen(ctx, target.ConversationID, latestIndex)
+	if err == nil && (target.LocateMethod == "" || target.LocateMethod == "direct_open") {
+		target.LocateMethod = "scroll_click_fallback"
+	}
+	return err
+}
+
+func (s *Service) processTarget(ctx context.Context, run *domain.Run, target *domain.Target, browser Browser, latestIndex int, finalAttempt bool, request domain.ExecutionRequest, requirePinned bool) bool {
 	if target.Status.Terminal() {
 		return false
 	}
@@ -26,7 +43,7 @@ func (s *Service) processTarget(ctx context.Context, run *domain.Run, target *do
 	target.UpdatedAt = time.Now().UTC()
 	s.publishWithCounts(run)
 	locateStarted := time.Now()
-	if err := browser.LocateAndOpen(ctx, target.ConversationID, latestIndex); err != nil {
+	if err := openTargetConversation(ctx, browser, target, latestIndex); err != nil {
 		target.Timing.LocateElapsedMS += time.Since(locateStarted).Milliseconds()
 		code, message := "locate_failed", "无法安全定位当前渲染会话行"
 		if errors.Is(err, context.DeadlineExceeded) {
@@ -67,7 +84,14 @@ func (s *Service) processTarget(ctx context.Context, run *domain.Run, target *do
 		return false
 	}
 	conversation, exists := findConversation(current.Conversations, target.ConversationID)
-	if !exists || !conversation.Pinned {
+	if !exists {
+		target.Timing.VerifyElapsedMS += time.Since(verifyStarted).Milliseconds()
+		target.Status = domain.TargetConversationMissing
+		finishTargetTiming(target)
+		s.addTargetError(run, target, browser, "conversation_missing", domain.PhaseVerify, "目标会话已不在当前会话集合中", false, nil)
+		return false
+	}
+	if requirePinned && !conversation.Pinned {
 		target.Timing.VerifyElapsedMS += time.Since(verifyStarted).Milliseconds()
 		target.Status = domain.TargetUnpinned
 		finishTargetTiming(target)
@@ -133,28 +157,43 @@ func (s *Service) processTarget(ctx context.Context, run *domain.Run, target *do
 	markProgress(run, domain.PhaseSend, &currentTargetIndex)
 	s.publishWithCounts(run)
 	sendStarted := time.Now()
-	if err := browser.SendText(ctx, target.ConversationID, message); err != nil {
+	var sendErr error
+	if !requirePinned {
+		if sender, ok := browser.(automationapp.TargetSender); ok {
+			sendErr = sender.SendTextUnpinned(ctx, target.ConversationID, message)
+		} else {
+			sendErr = browser.SendText(ctx, target.ConversationID, message)
+		}
+	} else {
+		sendErr = browser.SendText(ctx, target.ConversationID, message)
+	}
+	if sendErr != nil {
 		target.Timing.SendElapsedMS += time.Since(sendStarted).Milliseconds()
 		outcome := "not_sent"
-		if errors.Is(err, automationapp.ErrSendUnknown) {
+		if errors.Is(sendErr, automationapp.ErrSendUnknown) {
 			outcome = "unknown"
 		}
 		outcomeErr := s.allowances.FinishTargetSend(run.ID, target.ConversationID, outcome, time.Now())
 		if outcomeErr != nil {
 			target.Status = domain.TargetSendUnknown
 			s.addTargetError(run, target, browser, "send_outcome_save_failed", domain.PhaseConfirm, "发送结果未能保存，暂按结果未知保留额度", false, nil)
-		} else if errors.Is(err, automationapp.ErrConversationChanged) {
+		} else if errors.Is(sendErr, automationapp.ErrConversationChanged) {
 			target.Status = domain.TargetConversationMismatch
 			s.addTargetError(run, target, browser, "conversation_mismatch_before_send", domain.PhaseVerify, "输入消息后当前会话发生变化，已清空输入并禁止发送", false, nil)
-		} else if errors.Is(err, automationapp.ErrTargetUnpinned) {
+		} else if errors.Is(sendErr, automationapp.ErrTargetUnpinned) {
 			target.Status = domain.TargetUnpinned
 			s.addTargetError(run, target, browser, "target_unpinned_before_send", domain.PhaseVerify, "输入消息后目标已取消置顶，已清空输入并禁止发送", false, nil)
-		} else if errors.Is(err, automationapp.ErrSendUnknown) {
+		} else if errors.Is(sendErr, automationapp.ErrSendUnknown) {
 			target.Status = domain.TargetSendUnknown
-			s.addTargetError(run, target, browser, "send_unknown", domain.PhaseConfirm, "消息已提交，但无法确认服务端是否接收；为避免重复发送，本轮不重试", false, nil)
+			var details map[string]any
+			var unknownErr *automationapp.SendUnknownError
+			if errors.As(sendErr, &unknownErr) && len(unknownErr.Details) > 0 {
+				details = unknownErr.Details
+			}
+			s.addTargetError(run, target, browser, "send_unknown", domain.PhaseConfirm, "消息已提交，但无法确认服务端是否接收；为避免重复发送，本轮不重试", false, details)
 		} else {
 			target.Status = domain.TargetSendFailed
-			s.addTargetError(run, target, browser, "send_failed", domain.PhaseSend, "消息发送失败", false, map[string]any{"reason": err.Error()})
+			s.addTargetError(run, target, browser, "send_failed", domain.PhaseSend, "消息发送失败", false, map[string]any{"reason": sendErr.Error()})
 		}
 		finishTargetTiming(target)
 		s.publishWithCounts(run)

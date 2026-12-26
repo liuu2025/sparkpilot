@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import type { Run } from '../domain/types'
 import { dateTime, duration } from '@/shared/lib/format'
-import { displayRunStatus, sourceName } from '../domain/types'
+import { displayRunStatus, hasModernMethods, sourceName } from '../domain/types'
 import StatusBadge from '@/shared/components/StatusBadge.vue'
 import ErrorEvidence from '@/shared/components/ErrorEvidence.vue'
 defineProps<{ run: Run; admin: boolean }>()
@@ -19,14 +19,23 @@ defineProps<{ run: Run; admin: boolean }>()
           {{ run.snapshot_target_count }} / {{ run.selected_target_count }} /
           {{ run.skipped_daily_limit_count }}
         </div>
-        <p class="stat-label">快照目标 / 本轮选中 / 额度未选</p>
+        <p class="stat-label">本轮目标 / 本轮选中 / 额度未选</p>
       </div>
       <div class="detail-stat">
-        <div class="stat-value">
-          {{ run.selected_target_count }} / {{ run.method_counts.precise_fallback }} /
-          {{ run.method_counts.fast_scan }}
-        </div>
-        <p class="stat-label">本轮选中 / 精确兜底 / 快速扫描</p>
+        <template v-if="hasModernMethods(run.method_counts)">
+          <div class="stat-value">
+            {{ run.selected_target_count }} / {{ run.method_counts.direct_open || 0 }} /
+            {{ run.method_counts.scroll_click_fallback || 0 }}
+          </div>
+          <p class="stat-label">本轮选中 / 直开切换 / 滚动兜底</p>
+        </template>
+        <template v-else>
+          <div class="stat-value">
+            {{ run.selected_target_count }} / {{ run.method_counts.precise_fallback }} /
+            {{ run.method_counts.fast_scan }}
+          </div>
+          <p class="stat-label">本轮选中 / 精确兜底 / 快速扫描</p>
+        </template>
       </div>
       <div class="detail-stat">
         <div class="stat-value">
@@ -48,7 +57,7 @@ defineProps<{ run: Run; admin: boolean }>()
     </div>
     <div class="time-strip">
       <span>页面就绪 {{ duration(run.timing.page_ready_elapsed_ms) }}</span
-      ><span>快照 {{ duration(run.timing.snapshot_elapsed_ms) }}</span
+      ><span>读取列表 {{ duration(run.timing.snapshot_elapsed_ms) }}</span
       ><span>目标处理 {{ duration(run.timing.processing_elapsed_ms) }}</span
       ><span>总耗时 {{ duration(run.timing.total_elapsed_ms) }}</span>
     </div>

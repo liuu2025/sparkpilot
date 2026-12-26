@@ -325,13 +325,21 @@ func (h handler) image(w http.ResponseWriter, r *http.Request) {
 	}
 	var data []byte
 	var mime string
-	err = h.db.QueryRow(`SELECT image_data,image_mime FROM support_contacts WHERE id=? AND visible=1 AND image_data IS NOT NULL`, id).Scan(&data, &mime)
+	var updatedAt int64
+	err = h.db.QueryRow(`SELECT image_data,image_mime,updated_at FROM support_contacts WHERE id=? AND visible=1 AND image_data IS NOT NULL`, id).Scan(&data, &mime, &updatedAt)
 	if err != nil {
 		http.NotFound(w, r)
 		return
 	}
+	etag := `"` + strconv.FormatInt(id, 10) + `-` + strconv.FormatInt(updatedAt, 10) + `"`
+	w.Header().Set("ETag", etag)
+	w.Header().Set("Cache-Control", "private, max-age=86400")
+	if r.Header.Get("If-None-Match") == etag {
+		w.WriteHeader(http.StatusNotModified)
+		return
+	}
 	w.Header().Set("Content-Type", mime)
-	w.Header().Set("Cache-Control", "private, max-age=300")
+	w.Header().Set("Content-Length", strconv.Itoa(len(data)))
 	_, _ = w.Write(data)
 }
 func (h handler) putImage(w http.ResponseWriter, r *http.Request) {

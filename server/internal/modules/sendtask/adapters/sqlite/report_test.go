@@ -150,3 +150,92 @@ func TestReportSeparatesRecoveredCompletionFromPartialErrors(t *testing.T) {
 		t.Fatalf("summary=%+v err=%v", summary, err)
 	}
 }
+
+func TestReportLegacyAndModernRunsCoexist(t *testing.T) {
+	db, err := database.Open(t.TempDir() + "/app.sqlite")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	_, err = db.Exec(`INSERT INTO platform_users(id,account,role,password_salt,password_hash) VALUES
+ ('owner','100001','user','s','h'),('admin','100000','admin','s','h');
+ INSERT INTO douyin_accounts(uid,owner_user_id,douyin_id,nickname,management_order,storage_state)
+ VALUES('dy','owner','12345','兼容账号',1,'{}')`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	now := time.Now().UTC()
+	var bindingID int64
+	if err = db.QueryRow(`SELECT id FROM douyin_bindings WHERE douyin_uid='dy' AND ended_at IS NULL`).Scan(&bindingID); err != nil {
+		t.Fatal(err)
+	}
+	// Legacy v21 run: no method_counts_saved, targets embedded in payload_json, plus rows in automation_targets.
+	legacyPayload := `{"id":"legacy-1","owner_id":"owner","douyin_uid":"dy","mode":"send","source":"scheduled","status":"completed","selected_target_count":2,"verified_count":2,"targets":[{"conversation_id":"c1","status":"sent","fast_scan_seen":true,"locate_attempts":1},{"conversation_id":"c2","status":"sent","locate_method":"precise_fallback","locate_attempts":2}]}`
+	if _, err = db.Exec(`INSERT INTO automation_runs(id,owner_user_id,douyin_uid,mode,source,status,payload_json,created_at,binding_id)
+		VALUES('legacy-1','owner','dy','send','scheduled','completed',?,?,?)`, legacyPayload, now.UnixMilli(), bindingID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err = db.Exec(`INSERT INTO automation_targets(run_id,conversation_id,status,conversation_type,snapshot_index,locate_attempts,send_attempts,updated_at,payload_json) VALUES
+		('legacy-1','c1','sent',1,0,1,1,?,'{"conversation_id":"c1","status":"sent","fast_scan_seen":true,"locate_attempts":1}'),
+		('legacy-1','c2','sent',1,1,2,1,?,'{"conversation_id":"c2","status":"sent","locate_method":"precise_fallback","locate_attempts":2}')`,
+		now.UnixMilli(), now.UnixMilli()); err != nil {
+		t.Fatal(err)
+	}
+	// Modern v22 run with direct_open and scroll_click_fallback saved via repo.Save (method_counts_saved=true, targets stripped from payload_json).
+	repo := RunRepository{DB: db}
+	modern := domain.Run{
+		ID: "modern-1", OwnerID: "owner", DouyinUID: "dy", Mode: "send", Source: "scheduled",
+		Status: domain.RunCompleted, CreatedAt: now.Add(time.Second), SelectedTargetCount: 3, VerifiedCount: 3,
+		Targets: []domain.Target{
+			{ConversationID: "m1", Status: domain.TargetSent, LocateMethod: "direct_open", LocateAttempts: 1},
+			{ConversationID: "m2", Status: domain.TargetSent, LocateMethod: "direct_open", LocateAttempts: 1},
+			{ConversationID: "m3", Status: domain.TargetSent, LocateMethod: "scroll_click_fallback", LocateAttempts: 2},
+		},
+	}
+	if err = repo.Save(modern); err != nil {
+		t.Fatal(err)
+	}
+	// Mixed QueryRuns returns exact legacy and modern method counts.
+	page, err := repo.QueryRuns("owner", false, domain.RunFilter{Limit: 10})
+	if err != nil || page.Total != 2 || len(page.Runs) != 2 {
+		t.Fatalf("QueryRuns page=%+v err=%v", page, err)
+	}
+	if page.Runs[0].ID != "modern-1" || page.Runs[0].MethodCounts.DirectOpen != 2 || page.Runs[0].MethodCounts.ScrollFallback != 1 {
+		t.Fatalf("modern method counts mismatch: %+v", page.Runs[0].MethodCounts)
+	}
+	if page.Runs[1].ID != "legacy-1" || page.Runs[1].MethodCounts.Fast != 1 || page.Runs[1].MethodCounts.Fallback != 1 {
+		t.Fatalf("legacy method counts mismatch: %+v", page.Runs[1].MethodCounts)
+	}
+	// Mixed SummarizeRuns combines both paths accurately.
+	summary, err := repo.SummarizeRuns("owner", false, domain.RunFilter{Limit: 10})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if summary.Total != 2 || summary.Success != 5 || summary.Fast != 1 || summary.Fallback != 1 || summary.DirectOpen != 2 || summary.ScrollFallback != 1 {
+		t.Fatalf("mixed summary mismatch: %+v", summary)
+	}
+	// GetMetadata strips targets but keeps method counts; Get loads targets from automation_targets when stripped.
+	meta, err := repo.GetMetadata("owner", false, "modern-1")
+	if err != nil || len(meta.Targets) != 0 || meta.MethodCounts.DirectOpen != 2 || meta.MethodCounts.ScrollFallback != 1 {
+		t.Fatalf("GetMetadata modern=%+v err=%v", meta, err)
+	}
+	full, err := repo.Get("owner", "modern-1")
+	if err != nil || len(full.Targets) != 3 {
+		t.Fatalf("Get modern targets=%d err=%v", len(full.Targets), err)
+	}
+	// QueryTargets paginates SQL-side against automation_targets.
+	tPage, err := repo.QueryTargets("owner", false, "modern-1", "success", 2, 1)
+	if err != nil || tPage.Total != 3 || len(tPage.Targets) != 2 || tPage.Targets[0].ConversationID != "m2" {
+		t.Fatalf("QueryTargets page=%+v err=%v", tPage, err)
+	}
+	// Legacy run with embedded targets and empty automation_targets row still loads cleanly via Get/GetAll.
+	legacyEmbeddedOnly := `{"id":"legacy-embedded","owner_id":"owner","douyin_uid":"dy","mode":"send","source":"scheduled","status":"completed","selected_target_count":1,"verified_count":1,"targets":[{"conversation_id":"e1","status":"sent"}]}`
+	if _, err = db.Exec(`INSERT INTO automation_runs(id,owner_user_id,douyin_uid,mode,source,status,payload_json,created_at,binding_id)
+		VALUES('legacy-embedded','owner','dy','send','scheduled','completed',?,?,?)`, legacyEmbeddedOnly, now.Add(-time.Second).UnixMilli(), bindingID); err != nil {
+		t.Fatal(err)
+	}
+	emb, err := repo.Get("owner", "legacy-embedded")
+	if err != nil || len(emb.Targets) != 1 || emb.Targets[0].ConversationID != "e1" {
+		t.Fatalf("legacy embedded Get=%+v err=%v", emb, err)
+	}
+}

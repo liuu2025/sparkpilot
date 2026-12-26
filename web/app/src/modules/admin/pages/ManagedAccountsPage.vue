@@ -37,7 +37,7 @@ async function checkCredential(account: ManagedAccount) {
 async function dryRun(account: ManagedAccount) {
   try {
     await ElMessageBox.confirm(
-      '只读取当前置顶会话，不输入或发送消息，也不占用发送额度。检查结果仅管理员可见。',
+      '只读取当前发送目标（已选目标模式下为勾选的好友或群聊，未切换时为置顶会话），不输入或发送消息，也不占用发送额度。检查结果仅管理员可见。',
       '管理员只读检查',
       { confirmButtonText: '开始检查', cancelButtonText: '取消' },
     )

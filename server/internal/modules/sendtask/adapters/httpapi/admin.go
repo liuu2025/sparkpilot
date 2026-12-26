@@ -39,13 +39,17 @@ func (h Handler) listAll(w http.ResponseWriter, r *http.Request) {
 
 func (h Handler) getAll(w http.ResponseWriter, r *http.Request) {
 	adminID, _ := h.Admin(r)
-	run, err := h.Service.GetAll(adminID, r.PathValue("id"))
+	id := r.PathValue("id")
+	var run domain.Run
+	var err error
+	if r.URL.Query().Get("include_targets") == "false" {
+		run, err = h.Service.GetMetadata(adminID, true, id)
+	} else {
+		run, err = h.Service.GetAll(adminID, id)
+	}
 	if err != nil {
 		write(w, http.StatusNotFound, map[string]string{"error": "automation run not found"})
 		return
-	}
-	if r.URL.Query().Get("include_targets") == "false" {
-		run.Targets = []domain.Target{}
 	}
 	write(w, http.StatusOK, run)
 }

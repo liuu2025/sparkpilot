@@ -2,6 +2,13 @@ package domain
 
 import "time"
 
+type ExecutionTarget struct {
+	ConversationID   string `json:"conversation_id"`
+	ShortID          string `json:"short_id,omitempty"`
+	ConversationType int    `json:"conversation_type"`
+	DisplayName      string `json:"display_name,omitempty"`
+}
+
 type ExecutionRequest struct {
 	OwnerID           string
 	DouyinUID         string
@@ -10,6 +17,8 @@ type ExecutionRequest struct {
 	IncludeRealTime   bool
 	MessageTimeFormat string
 	Timezone          string
+	TargetMode        string
+	SelectedTargets   []ExecutionTarget
 }
 
 type RunStatus string
@@ -91,6 +100,9 @@ type RunTiming struct {
 	ProcessingElapsedMS     int64 `json:"processing_elapsed_ms,omitempty"`
 	ProcessingTimeoutMS     int64 `json:"processing_timeout_ms,omitempty"`
 	TotalElapsedMS          int64 `json:"total_elapsed_ms,omitempty"`
+	SnapshotConvCount       int   `json:"snapshot_conv_count,omitempty"`
+	SnapshotSortedCount     int   `json:"snapshot_sorted_count,omitempty"`
+	SnapshotPinnedCount     int   `json:"snapshot_pinned_count,omitempty"`
 }
 
 type TargetTiming struct {
@@ -129,6 +141,7 @@ type Run struct {
 	OwnerState              string        `json:"owner_state,omitempty"`
 	AccountDouyinID         string        `json:"account_douyin_id,omitempty"`
 	MethodCounts            MethodCounts  `json:"method_counts"`
+	MethodCountsSaved       bool          `json:"method_counts_saved,omitempty"`
 	BindingID               int64         `json:"binding_id,omitempty"`
 	OwnerLifecycleNo        int           `json:"owner_lifecycle_no,omitempty"`
 	DouyinUID               string        `json:"douyin_uid"`

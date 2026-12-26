@@ -56,7 +56,7 @@ func (r Repository) AdminAccount(adminID, uid string) (domain.AdminAccount, erro
 			if err = r.DB.QueryRow("SELECT bool_value FROM system_settings WHERE key='real_sending_enabled'").Scan(&realSending); err != nil {
 				return domain.AdminAccount{}, err
 			}
-			if err = r.enrichAdminAccount(&item, realSending, time.Now().UTC()); err != nil {
+			if err = r.enrichAdminAccount(&item, realSending, time.Now().UTC(), nil); err != nil {
 				return domain.AdminAccount{}, err
 			}
 			return item, nil

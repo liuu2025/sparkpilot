@@ -152,8 +152,10 @@ async function reset() {
         ><label class="field"
           >包含处理方式<select v-model="draft.method">
             <option value="">不限</option>
-            <option value="fast_scan">快速扫描</option>
-            <option value="precise_fallback">精确兜底</option>
+            <option value="direct_open">直开切换</option>
+            <option value="scroll_click_fallback">滚动兜底</option>
+            <option value="fast_scan">快速扫描（历史）</option>
+            <option value="precise_fallback">精确兜底（历史）</option>
           </select></label
         ><label class="field">起始日期<input v-model="draft.from" type="date"></label
         ><label class="field"

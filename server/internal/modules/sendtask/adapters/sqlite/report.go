@@ -106,9 +106,16 @@ func (r RunRepository) QueryRuns(viewer string, admin bool, f domain.RunFilter) 
 	}
 	q := `SELECT json_remove(r.payload_json,'$.targets','$.errors'),a.nickname,a.douyin_id,u.account,
   CASE WHEN life.ended_at IS NOT NULL THEN 'cancelled' ELSE u.status END,r.binding_id,b.owner_lifecycle_no,
-  (SELECT COUNT(*) FROM automation_targets t WHERE t.run_id=r.id AND t.status<>'skipped_daily_limit' AND (` + methodSQL + `)='fast_scan'),
-  (SELECT COUNT(*) FROM automation_targets t WHERE t.run_id=r.id AND t.status<>'skipped_daily_limit' AND (` + methodSQL + `)='precise_fallback'),
-  (SELECT COUNT(*) FROM automation_targets t WHERE t.run_id=r.id AND t.status<>'skipped_daily_limit' AND (` + methodSQL + `)='')`
+  CASE WHEN COALESCE(json_extract(r.payload_json,'$.method_counts_saved'),0)=1 THEN COALESCE(json_extract(r.payload_json,'$.method_counts.fast_scan'),0)
+    ELSE (SELECT COUNT(*) FROM automation_targets t WHERE t.run_id=r.id AND t.status<>'skipped_daily_limit' AND (` + methodSQL + `)='fast_scan') END,
+  CASE WHEN COALESCE(json_extract(r.payload_json,'$.method_counts_saved'),0)=1 THEN COALESCE(json_extract(r.payload_json,'$.method_counts.precise_fallback'),0)
+    ELSE (SELECT COUNT(*) FROM automation_targets t WHERE t.run_id=r.id AND t.status<>'skipped_daily_limit' AND (` + methodSQL + `)='precise_fallback') END,
+  CASE WHEN COALESCE(json_extract(r.payload_json,'$.method_counts_saved'),0)=1 THEN COALESCE(json_extract(r.payload_json,'$.method_counts.direct_open'),0)
+    ELSE (SELECT COUNT(*) FROM automation_targets t WHERE t.run_id=r.id AND t.status<>'skipped_daily_limit' AND (` + methodSQL + `)='direct_open') END,
+  CASE WHEN COALESCE(json_extract(r.payload_json,'$.method_counts_saved'),0)=1 THEN COALESCE(json_extract(r.payload_json,'$.method_counts.scroll_click_fallback'),0)
+    ELSE (SELECT COUNT(*) FROM automation_targets t WHERE t.run_id=r.id AND t.status<>'skipped_daily_limit' AND (` + methodSQL + `)='scroll_click_fallback') END,
+  CASE WHEN COALESCE(json_extract(r.payload_json,'$.method_counts_saved'),0)=1 THEN COALESCE(json_extract(r.payload_json,'$.method_counts.not_started'),0)
+    ELSE (SELECT COUNT(*) FROM automation_targets t WHERE t.run_id=r.id AND t.status<>'skipped_daily_limit' AND (` + methodSQL + `)='') END`
 	rows, err := r.DB.Query(q+reportJoins+where+` ORDER BY r.created_at DESC,r.id DESC LIMIT ? OFFSET ?`, append(args, f.Limit, f.Offset)...)
 	if err != nil {
 		return page, err
@@ -121,7 +128,7 @@ func (r RunRepository) QueryRuns(viewer string, admin bool, f domain.RunFilter) 
 		var binding int64
 		var lifecycle int
 		var counts domain.MethodCounts
-		if err = rows.Scan(&payload, &nickname, &number, &account, &state, &binding, &lifecycle, &counts.Fast, &counts.Fallback, &counts.NotStarted); err != nil {
+		if err = rows.Scan(&payload, &nickname, &number, &account, &state, &binding, &lifecycle, &counts.Fast, &counts.Fallback, &counts.DirectOpen, &counts.ScrollFallback, &counts.NotStarted); err != nil {
 			return page, err
 		}
 		if err = json.Unmarshal(payload, &item); err != nil {
@@ -143,8 +150,14 @@ func (r RunRepository) SummarizeRuns(viewer string, admin bool, f domain.RunFilt
 	var result domain.RunSummary
 	// One SQLite statement keeps task totals and target totals on the same snapshot.
 	q := `WITH filtered AS(SELECT r.id,r.mode,r.status,r.payload_json,
-  CASE WHEN ` + completedRecoveredSQL + ` THEN 1 ELSE 0 END AS recovered` + reportJoins + where + `),
- methods AS(SELECT t.status,(` + methodSQL + `) AS method FROM automation_targets t JOIN filtered f ON f.id=t.run_id)
+  CASE WHEN ` + completedRecoveredSQL + ` THEN 1 ELSE 0 END AS recovered,
+  CASE WHEN COALESCE(json_extract(r.payload_json,'$.method_counts_saved'),0)=1 THEN 1 ELSE 0 END AS counts_saved` + reportJoins + where + `),
+ legacy_methods AS(SELECT
+  COALESCE(SUM(CASE WHEN m='fast_scan' THEN 1 ELSE 0 END),0) AS fast_scan,
+  COALESCE(SUM(CASE WHEN m='precise_fallback' THEN 1 ELSE 0 END),0) AS precise_fallback,
+  COALESCE(SUM(CASE WHEN m='direct_open' THEN 1 ELSE 0 END),0) AS direct_open,
+  COALESCE(SUM(CASE WHEN m='scroll_click_fallback' THEN 1 ELSE 0 END),0) AS scroll_click_fallback
+  FROM (SELECT (` + methodSQL + `) AS m FROM automation_targets t JOIN filtered f ON f.id=t.run_id WHERE f.counts_saved=0 AND t.status<>'skipped_daily_limit'))
  SELECT COUNT(*),COALESCE(SUM(status='completed'),0),COALESCE(SUM(recovered),0),
  COALESCE(SUM((status='completed_with_errors' AND recovered=0) OR status='aborted'),0),
  COALESCE(SUM(status NOT IN('completed','completed_with_errors','aborted')),0),
@@ -153,8 +166,118 @@ func (r RunRepository) SummarizeRuns(viewer string, admin bool, f domain.RunFilt
  COALESCE(SUM(CASE WHEN mode='send' THEN COALESCE(json_extract(payload_json,'$.failed_count'),0) ELSE 0 END),0),COALESCE(SUM(json_extract(payload_json,'$.unknown_count')),0),
  COALESCE(SUM(CASE WHEN mode='dry_run' THEN COALESCE(json_extract(payload_json,'$.verified_count'),0) ELSE 0 END),0),
  COALESCE(SUM(CASE WHEN mode='dry_run' THEN COALESCE(json_extract(payload_json,'$.failed_count'),0) ELSE 0 END),0),
- (SELECT COUNT(*) FROM methods WHERE status<>'skipped_daily_limit' AND method='fast_scan'),
- (SELECT COUNT(*) FROM methods WHERE status<>'skipped_daily_limit' AND method='precise_fallback') FROM filtered`
-	err = r.DB.QueryRow(q, args...).Scan(&result.Total, &result.Completed, &result.Recovered, &result.WithErrors, &result.Active, &result.Selected, &result.Success, &result.Failed, &result.Unknown, &result.DryVerified, &result.DryFailed, &result.Fast, &result.Fallback)
+ COALESCE(SUM(CASE WHEN counts_saved=1 THEN COALESCE(json_extract(payload_json,'$.method_counts.fast_scan'),0) ELSE 0 END),0) + COALESCE((SELECT fast_scan FROM legacy_methods),0),
+ COALESCE(SUM(CASE WHEN counts_saved=1 THEN COALESCE(json_extract(payload_json,'$.method_counts.precise_fallback'),0) ELSE 0 END),0) + COALESCE((SELECT precise_fallback FROM legacy_methods),0),
+ COALESCE(SUM(CASE WHEN counts_saved=1 THEN COALESCE(json_extract(payload_json,'$.method_counts.direct_open'),0) ELSE 0 END),0) + COALESCE((SELECT direct_open FROM legacy_methods),0),
+ COALESCE(SUM(CASE WHEN counts_saved=1 THEN COALESCE(json_extract(payload_json,'$.method_counts.scroll_click_fallback'),0) ELSE 0 END),0) + COALESCE((SELECT scroll_click_fallback FROM legacy_methods),0)
+ FROM filtered`
+	err = r.DB.QueryRow(q, args...).Scan(&result.Total, &result.Completed, &result.Recovered, &result.WithErrors, &result.Active, &result.Selected, &result.Success, &result.Failed, &result.Unknown, &result.DryVerified, &result.DryFailed, &result.Fast, &result.Fallback, &result.DirectOpen, &result.ScrollFallback)
 	return result, err
+}
+
+func (r RunRepository) authorizeRun(viewer string, admin bool, id string) (string, string, string, string, int64, int, error) {
+	var nickname, number, account, state string
+	var bindingID int64
+	var lifecycle int
+	var query string
+	var args []any
+	if admin {
+		var allowed bool
+		if err := r.DB.QueryRow(`SELECT role='admin' AND status='active' AND cancelled_at IS NULL FROM platform_users WHERE id=?`, viewer).Scan(&allowed); err != nil || !allowed {
+			return "", "", "", "", 0, 0, errors.New("administrator role required")
+		}
+		query = `SELECT a.nickname,a.douyin_id,u.account,
+		  CASE WHEN life.ended_at IS NOT NULL THEN 'cancelled' ELSE u.status END,r.binding_id,b.owner_lifecycle_no` +
+			reportJoins + ` WHERE r.id=?`
+		args = []any{id}
+	} else {
+		query = `SELECT a.nickname,a.douyin_id,u.account,
+		  CASE WHEN life.ended_at IS NOT NULL THEN 'cancelled' ELSE u.status END,r.binding_id,b.owner_lifecycle_no` +
+			reportJoins + ` WHERE r.id=? AND u.id=? AND u.cancelled_at IS NULL AND b.owner_lifecycle_no=u.account_lifecycle_no
+		  AND a.active=1 AND a.owner_user_id=u.id AND EXISTS(SELECT 1 FROM douyin_bindings current_binding
+		  WHERE current_binding.douyin_uid=r.douyin_uid AND current_binding.owner_user_id=u.id
+		  AND current_binding.owner_lifecycle_no=u.account_lifecycle_no AND current_binding.ended_at IS NULL)
+		  AND r.source<>'dry_run'`
+		args = []any{id, viewer}
+	}
+	err := r.DB.QueryRow(query, args...).Scan(&nickname, &number, &account, &state, &bindingID, &lifecycle)
+	return nickname, number, account, state, bindingID, lifecycle, err
+}
+
+// GetMetadata loads run overview and method counts without deserializing the
+// full targets array from payload_json.
+func (r RunRepository) GetMetadata(viewer string, admin bool, id string) (domain.Run, error) {
+	nickname, number, account, state, bindingID, lifecycle, err := r.authorizeRun(viewer, admin, id)
+	if err != nil {
+		return domain.Run{}, err
+	}
+	var payload []byte
+	var counts domain.MethodCounts
+	err = r.DB.QueryRow(`SELECT json_remove(r.payload_json,'$.targets'),
+	  CASE WHEN COALESCE(json_extract(r.payload_json,'$.method_counts_saved'),0)=1 THEN COALESCE(json_extract(r.payload_json,'$.method_counts.fast_scan'),0)
+	    ELSE (SELECT COUNT(*) FROM automation_targets t WHERE t.run_id=r.id AND t.status<>'skipped_daily_limit' AND (`+methodSQL+`)='fast_scan') END,
+	  CASE WHEN COALESCE(json_extract(r.payload_json,'$.method_counts_saved'),0)=1 THEN COALESCE(json_extract(r.payload_json,'$.method_counts.precise_fallback'),0)
+	    ELSE (SELECT COUNT(*) FROM automation_targets t WHERE t.run_id=r.id AND t.status<>'skipped_daily_limit' AND (`+methodSQL+`)='precise_fallback') END,
+	  CASE WHEN COALESCE(json_extract(r.payload_json,'$.method_counts_saved'),0)=1 THEN COALESCE(json_extract(r.payload_json,'$.method_counts.direct_open'),0)
+	    ELSE (SELECT COUNT(*) FROM automation_targets t WHERE t.run_id=r.id AND t.status<>'skipped_daily_limit' AND (`+methodSQL+`)='direct_open') END,
+	  CASE WHEN COALESCE(json_extract(r.payload_json,'$.method_counts_saved'),0)=1 THEN COALESCE(json_extract(r.payload_json,'$.method_counts.scroll_click_fallback'),0)
+	    ELSE (SELECT COUNT(*) FROM automation_targets t WHERE t.run_id=r.id AND t.status<>'skipped_daily_limit' AND (`+methodSQL+`)='scroll_click_fallback') END,
+	  CASE WHEN COALESCE(json_extract(r.payload_json,'$.method_counts_saved'),0)=1 THEN COALESCE(json_extract(r.payload_json,'$.method_counts.not_started'),0)
+	    ELSE (SELECT COUNT(*) FROM automation_targets t WHERE t.run_id=r.id AND t.status<>'skipped_daily_limit' AND (`+methodSQL+`)='') END
+	  FROM automation_runs r WHERE r.id=?`, id).Scan(&payload, &counts.Fast, &counts.Fallback, &counts.DirectOpen, &counts.ScrollFallback, &counts.NotStarted)
+	if err != nil {
+		return domain.Run{}, err
+	}
+	var run domain.Run
+	if err = json.Unmarshal(payload, &run); err != nil {
+		return domain.Run{}, err
+	}
+	run.AccountNickname, run.AccountDouyinID, run.OwnerAccount, run.OwnerState = nickname, number, account, state
+	run.BindingID, run.OwnerLifecycleNo, run.MethodCounts = bindingID, lifecycle, counts
+	run.Targets = []domain.Target{}
+	return run, nil
+}
+
+// QueryTargets paginates directly against the automation_targets table via SQL
+// LIMIT/OFFSET instead of loading the entire run payload into memory.
+func (r RunRepository) QueryTargets(viewer string, admin bool, id, group string, limit, offset int) (domain.TargetPage, error) {
+	if _, _, _, _, _, _, err := r.authorizeRun(viewer, admin, id); err != nil {
+		return domain.TargetPage{}, err
+	}
+	condition := " WHERE run_id=?"
+	args := []any{id}
+	switch group {
+	case "success":
+		condition += " AND status IN ('sent','dry_run_verified')"
+	case "unknown":
+		condition += " AND status='send_unknown'"
+	case "skipped":
+		condition += " AND status='skipped_daily_limit'"
+	case "pending":
+		condition += " AND status IN ('pending','locating','opened','retry_pending','sending')"
+	case "failed":
+		condition += " AND status NOT IN ('sent','dry_run_verified','send_unknown','skipped_daily_limit','pending','locating','opened','retry_pending','sending')"
+	}
+	page := domain.TargetPage{Targets: []domain.Target{}, Limit: limit, Offset: offset}
+	if err := r.DB.QueryRow(`SELECT COUNT(*) FROM automation_targets`+condition, args...).Scan(&page.Total); err != nil {
+		return page, err
+	}
+	queryArgs := append(append([]any{}, args...), limit, offset)
+	rows, err := r.DB.Query(`SELECT payload_json FROM automation_targets`+condition+` ORDER BY rowid ASC LIMIT ? OFFSET ?`, queryArgs...)
+	if err != nil {
+		return page, err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var payload []byte
+		var target domain.Target
+		if err = rows.Scan(&payload); err != nil {
+			return page, err
+		}
+		if err = json.Unmarshal(payload, &target); err != nil {
+			return page, err
+		}
+		page.Targets = append(page.Targets, target)
+	}
+	return page, rows.Err()
 }

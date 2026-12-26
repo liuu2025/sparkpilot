@@ -63,34 +63,46 @@ onBeforeUnmount(() => window.clearInterval(timer))
       <textarea
         v-model="message"
         rows="5"
-        placeholder="写下你想发送给置顶会话的内容"
+        placeholder="写下你想发送给好友或群聊的内容"
       />
     </label>
 
     <fieldset class="time-format-field">
-      <legend>消息末尾时间</legend>
-      <div class="time-format-options">
+      <legend>
+        消息末尾时间
+        <small>三选一</small>
+      </legend>
+      <div class="time-format-options" role="radiogroup" aria-label="消息末尾时间格式">
         <label :class="{ active: timeFormat === 'none' }">
           <input v-model="timeFormat" type="radio" value="none">
-          <strong>不附带时间</strong>
-          <span>只发送消息正文</span>
+          <span class="radio-dot" aria-hidden="true" />
+          <span class="option-copy">
+            <strong>不附带时间</strong>
+            <small>只发送消息正文</small>
+          </span>
         </label>
         <label :class="{ active: timeFormat === 'full' }">
           <input v-model="timeFormat" type="radio" value="full">
-          <strong>完整时间</strong>
-          <span>2026-10-02 18:30</span>
+          <span class="radio-dot" aria-hidden="true" />
+          <span class="option-copy">
+            <strong>完整时间</strong>
+            <small>2026-10-02 18:30</small>
+          </span>
         </label>
         <label :class="{ active: timeFormat === 'compact' }">
           <input v-model="timeFormat" type="radio" value="compact">
-          <strong>简洁时间</strong>
-          <span>10月2日 18:30</span>
+          <span class="radio-dot" aria-hidden="true" />
+          <span class="option-copy">
+            <strong>简洁时间</strong>
+            <small>10月2日 18:30</small>
+          </span>
         </label>
       </div>
     </fieldset>
 
     <div class="message-preview" aria-live="polite">
       <div class="message-preview-head">
-        <strong>发送消息预览</strong>
+        <strong>效果预览</strong>
         <span>以当前北京时间为例</span>
       </div>
       <div class="message-bubble" :class="{ empty: !preview.trim() }">
@@ -120,34 +132,53 @@ onBeforeUnmount(() => window.clearInterval(timer))
 }
 
 .time-format-field legend {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
   margin-bottom: 10px;
   color: var(--text);
   font-weight: 600;
 }
 
+.time-format-field legend small {
+  padding: 2px 7px;
+  border-radius: 6px;
+  font-size: 11px;
+  font-weight: 500;
+  color: var(--primary);
+  background: var(--primary-soft);
+}
+
 .time-format-options {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 10px;
+  gap: 6px;
+  padding: 6px;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  background: var(--surface-soft);
 }
 
 .time-format-options label {
   position: relative;
-  display: grid;
-  gap: 4px;
+  display: flex;
+  align-items: center;
+  gap: 10px;
   min-width: 0;
-  padding: 14px;
-  border: 1px solid var(--border);
-  border-radius: 14px;
-  background: var(--surface-soft);
+  padding: 12px 13px;
+  border: 1px solid transparent;
+  border-radius: 10px;
+  background: transparent;
   cursor: pointer;
-  transition: border-color 160ms ease, background 160ms ease, box-shadow 160ms ease;
+  transition:
+    border-color 140ms ease,
+    background-color 140ms ease;
 }
 
 .time-format-options label.active {
-  border-color: var(--primary);
-  background: var(--primary-soft);
-  box-shadow: 0 0 0 2px color-mix(in srgb, var(--primary) 12%, transparent);
+  border-color: var(--primary-border);
+  background: var(--surface);
+  box-shadow: var(--shadow-soft);
 }
 
 .time-format-options input {
@@ -157,24 +188,62 @@ onBeforeUnmount(() => window.clearInterval(timer))
   opacity: 0;
 }
 
-.time-format-options strong {
-  color: var(--text);
-  font-size: 14px;
+.radio-dot {
+  position: relative;
+  width: 18px;
+  height: 18px;
+  flex: 0 0 auto;
+  border-radius: 50%;
+  border: 2px solid var(--line-strong);
+  background: var(--input-bg);
+  transition:
+    border-color 140ms ease,
+    background-color 140ms ease;
 }
 
-.time-format-options span {
+.time-format-options label.active .radio-dot {
+  border-color: var(--primary);
+  background: var(--primary);
+}
+
+.time-format-options label.active .radio-dot::after {
+  content: '';
+  position: absolute;
+  inset: 4px;
+  border-radius: 50%;
+  background: var(--on-primary);
+}
+
+.option-copy {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+}
+
+.option-copy strong {
+  color: var(--text);
+  font-size: 14px;
+  line-height: 1.3;
+}
+
+.time-format-options label.active .option-copy strong {
+  color: var(--primary);
+}
+
+.option-copy small {
   overflow-wrap: anywhere;
   color: var(--muted);
   font-size: 12px;
+  line-height: 1.35;
 }
 
 .message-preview {
   display: grid;
   gap: 12px;
-  padding: 16px;
-  border: 1px solid var(--border);
-  border-radius: 16px;
-  background: var(--surface-soft);
+  padding: 14px 16px;
+  border: 1px dashed var(--line-strong);
+  border-radius: 14px;
+  background: var(--surface-raised);
 }
 
 .message-preview-head {
@@ -182,6 +251,11 @@ onBeforeUnmount(() => window.clearInterval(timer))
   align-items: baseline;
   justify-content: space-between;
   gap: 12px;
+}
+
+.message-preview-head strong {
+  font-size: 13px;
+  color: var(--text-secondary);
 }
 
 .message-preview-head span {
@@ -193,8 +267,8 @@ onBeforeUnmount(() => window.clearInterval(timer))
   width: fit-content;
   max-width: min(86%, 520px);
   margin-left: auto;
-  padding: 12px 15px;
-  border-radius: 16px 16px 4px 16px;
+  padding: 11px 14px;
+  border-radius: 14px 14px 4px 14px;
   color: var(--text);
   background: var(--primary-soft-strong);
   white-space: pre-wrap;
@@ -226,7 +300,7 @@ onBeforeUnmount(() => window.clearInterval(timer))
   }
 
   .time-format-options label {
-    min-height: 64px;
+    min-height: 54px;
   }
 
   .message-preview-head {

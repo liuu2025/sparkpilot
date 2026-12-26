@@ -41,7 +41,11 @@ func (r RunRepository) Save(run domain.Run) error {
 			return err
 		}
 	}
-	payload, err := json.Marshal(run)
+	run.MethodCounts = domain.CountMethods(run.Targets)
+	run.MethodCountsSaved = true
+	slim := run
+	slim.Targets = nil
+	payload, err := json.Marshal(slim)
 	if err != nil {
 		return err
 	}
@@ -53,32 +57,48 @@ func (r RunRepository) Save(run domain.Run) error {
 	if err != nil {
 		return err
 	}
-	if _, err = tx.Exec("DELETE FROM automation_errors WHERE run_id=?", run.ID); err != nil {
-		return err
-	}
-	if _, err = tx.Exec("DELETE FROM automation_targets WHERE run_id=?", run.ID); err != nil {
-		return err
-	}
+	desiredErrors := len(run.Errors)
 	for _, target := range run.Targets {
+		desiredErrors += len(target.Errors)
 		targetPayload, marshalErr := json.Marshal(target)
 		if marshalErr != nil {
 			return marshalErr
 		}
 		_, err = tx.Exec(`INSERT INTO automation_targets(run_id,conversation_id,status,conversation_type,snapshot_index,locate_attempts,send_attempts,updated_at,payload_json)
-          VALUES(?,?,?,?,?,?,?,?,?)`, run.ID, target.ConversationID, target.Status, target.ConversationType,
+          VALUES(?,?,?,?,?,?,?,?,?)
+          ON CONFLICT(run_id,conversation_id) DO UPDATE SET
+            status=excluded.status,
+            conversation_type=excluded.conversation_type,
+            snapshot_index=excluded.snapshot_index,
+            locate_attempts=excluded.locate_attempts,
+            send_attempts=excluded.send_attempts,
+            updated_at=excluded.updated_at,
+            payload_json=excluded.payload_json`,
+			run.ID, target.ConversationID, target.Status, target.ConversationType,
 			target.SnapshotIndex, target.LocateAttempts, target.SendAttempts, target.UpdatedAt.UnixMilli(), targetPayload)
 		if err != nil {
 			return err
 		}
-		for _, item := range target.Errors {
-			if err = insertError(tx, run.ID, target.ConversationID, item); err != nil {
-				return err
+	}
+	var existingErrors int
+	if err = tx.QueryRow("SELECT COUNT(*) FROM automation_errors WHERE run_id=?", run.ID).Scan(&existingErrors); err != nil {
+		return err
+	}
+	if desiredErrors != existingErrors {
+		if _, err = tx.Exec("DELETE FROM automation_errors WHERE run_id=?", run.ID); err != nil {
+			return err
+		}
+		for _, target := range run.Targets {
+			for _, item := range target.Errors {
+				if err = insertError(tx, run.ID, target.ConversationID, item); err != nil {
+					return err
+				}
 			}
 		}
-	}
-	for _, item := range run.Errors {
-		if err = insertError(tx, run.ID, "", item); err != nil {
-			return err
+		for _, item := range run.Errors {
+			if err = insertError(tx, run.ID, "", item); err != nil {
+				return err
+			}
 		}
 	}
 	if err = subscriptionsqlite.SettleRunQuotaTx(tx, run.ID, time.Now()); err != nil {
@@ -108,6 +128,9 @@ func (r RunRepository) Get(ownerID, id string) (domain.Run, error) {
 	var run domain.Run
 	err = json.Unmarshal(payload, &run)
 	run.AccountNickname, run.BindingID, run.OwnerLifecycleNo = nickname, bindingID, lifecycle
+	if err == nil && len(run.Targets) == 0 {
+		run.Targets, err = loadRunTargets(r.DB, run.ID)
+	}
 	if err == nil {
 		err = r.runDisplay(&run)
 	}
@@ -240,6 +263,13 @@ func (r RunRepository) GetAll(adminID, id string) (domain.Run, error) {
 		return domain.Run{}, err
 	}
 	run.AccountNickname, run.OwnerAccount, run.BindingID, run.OwnerLifecycleNo = nickname, account, bindingID, lifecycle
+	if len(run.Targets) == 0 {
+		if targets, err := loadRunTargets(r.DB, run.ID); err != nil {
+			return domain.Run{}, err
+		} else {
+			run.Targets = targets
+		}
+	}
 	if err := r.runDisplay(&run); err != nil {
 		return domain.Run{}, err
 	}
@@ -286,6 +316,27 @@ func (r RunRepository) ImportLegacy() error {
 		}
 		return r.Save(run)
 	})
+}
+
+func loadRunTargets(db *sql.DB, runID string) ([]domain.Target, error) {
+	rows, err := db.Query(`SELECT payload_json FROM automation_targets WHERE run_id=? ORDER BY rowid ASC`, runID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	targets := make([]domain.Target, 0)
+	for rows.Next() {
+		var payload []byte
+		var target domain.Target
+		if err = rows.Scan(&payload); err != nil {
+			return nil, err
+		}
+		if err = json.Unmarshal(payload, &target); err != nil {
+			return nil, err
+		}
+		targets = append(targets, target)
+	}
+	return targets, rows.Err()
 }
 
 func insertError(tx *sql.Tx, runID, conversationID string, item domain.ErrorRecord) error {

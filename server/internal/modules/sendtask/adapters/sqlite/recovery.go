@@ -48,6 +48,11 @@ func (r RunRepository) RecoverInterrupted(now time.Time) error {
 		return err
 	}
 	for _, run := range runs {
+		if len(run.Targets) == 0 {
+			if targets, loadErr := loadRunTargets(r.DB, run.ID); loadErr == nil {
+				run.Targets = targets
+			}
+		}
 		run.Status, run.FinishedAt = domain.RunAborted, &now
 		run.Errors = append(run.Errors, domain.ErrorRecord{Code: "service_restarted", Message: "服务重启，任务已终止且不会自动补发；额度按持久发送记录结算", Phase: domain.PhaseCleanup, OccurredAt: now})
 		if err = r.Save(run); err != nil {

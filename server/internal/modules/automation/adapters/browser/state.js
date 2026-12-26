@@ -35,17 +35,19 @@ async () => {
     }
 
     const currentUID = String(user?.uid || '');
-    const directDisplayName = item => {
+    const directInfo = item => {
       try {
         const participants = item?.getParticipantList?.() || item?.firstPageParticipant?.participants || [];
         const friend = participants.find(participant => String(participant?.userId || '') !== currentUID) || participants[0];
-        const info = friend?.secUid ? usersInfoStore?.getUserBySecUid?.(friend.secUid) : null;
-        if (!info || typeof info.then === 'function') return '';
+        const secUid = friend?.secUid ? String(friend.secUid) : '';
+        const info = secUid ? usersInfoStore?.getUserBySecUid?.(secUid) : null;
+        if (!info || typeof info.then === 'function') return { name: '', secUid };
         // Match Douyin's own rule: a user-defined remark wins; otherwise use
         // the friend's current nickname. IDs are never used as display names.
-        return String(info.remark_name || '').trim() || String(info.nickname || '').trim();
+        const name = String(info.remark_name || '').trim() || String(info.nickname || '').trim();
+        return { name, secUid };
       } catch {
-        return '';
+        return { name: '', secUid: '' };
       }
     };
 
@@ -58,16 +60,28 @@ async () => {
       const visibleName = visibleNames.get(conversationID) || '';
       const sdkName = String(item?.coreInfo?.name || '').trim();
       let displayName = visibleName || sdkName;
-      if (pinned && conversationType === 1) {
-        displayName = directDisplayName(item) || visibleName || sdkName;
+      let secUid = '';
+      if (conversationType === 1) {
+        const resolved = directInfo(item);
+        secUid = resolved.secUid;
+        if (resolved.name) {
+          displayName = resolved.name;
+        } else if (visibleName) {
+          displayName = visibleName;
+        }
       }
-      conversations.push({
+      const entry = {
         conversation_id: conversationID,
         short_id: String(item?.shortId || ''),
         conversation_type: conversationType,
         pinned,
         display_name: displayName
-      });
+      };
+      if (secUid) entry.sec_uid = secUid;
+      if (conversationType === 2 && Number.isFinite(Number(item?.participantCount))) {
+        entry.member_count = Number(item.participantCount);
+      }
+      conversations.push(entry);
     }
     return {
       account_uid: String(user?.uid || ''),

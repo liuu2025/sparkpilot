@@ -25,6 +25,8 @@ func Register(mux *http.ServeMux, dir string) {
 		if info, err := fs.Stat(root, clean); err == nil && !info.IsDir() {
 			if strings.HasPrefix(clean, "assets/") {
 				w.Header().Set("Cache-Control", "public, max-age=31536000, immutable")
+			} else if clean != "index.html" {
+				w.Header().Set("Cache-Control", "public, max-age=86400")
 			}
 			http.ServeFile(w, r, filepath.Join(dir, filepath.FromSlash(clean)))
 			return

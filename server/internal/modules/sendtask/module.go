@@ -32,7 +32,12 @@ func Register(
 	if err := runs.RecoverInterrupted(time.Now().UTC()); err != nil {
 		return nil, err
 	}
+	snapshots := sendtasksqlite.SnapshotRepository{DB: db}
+	if err := snapshots.RecoverInterruptedSyncs(time.Now().UTC()); err != nil {
+		return nil, err
+	}
 	service := application.New(factory, coordinator, credentials, runs, screenshots, credentialStatus, allowances)
+	service.SetSnapshots(snapshots)
 	service.SetWorker(processadapter.Executor{TempDir: filepath.Join(dataDir, "automation-worker-private"), CanRestart: runs.CanRestart})
 	httpapi.Handler{Service: service, Owner: owner, Admin: admin}.Register(mux)
 	return service, nil

@@ -19,11 +19,15 @@ defineProps<{ targets: Target[] }>()
       <div class="meta">
         <span>{{ target.conversation_type === 2 ? '群聊' : '私聊' }}</span
         ><span>{{
-          target.locate_method === 'precise_fallback'
-            ? '精确兜底'
-            : target.locate_method === 'fast_scan'
-              ? '快速扫描'
-              : '尚未定位'
+          target.locate_method === 'direct_open'
+            ? '直开切换'
+            : target.locate_method === 'scroll_click_fallback'
+              ? '滚动兜底'
+              : target.locate_method === 'precise_fallback'
+                ? '精确兜底'
+                : target.locate_method === 'fast_scan'
+                  ? '快速扫描'
+                  : '尚未定位'
         }}</span
         ><span>定位 {{ target.locate_attempts }} 次</span
         ><span>耗时 {{ duration(target.timing.total_elapsed_ms) }}</span>

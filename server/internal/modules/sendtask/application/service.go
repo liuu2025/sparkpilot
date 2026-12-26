@@ -17,9 +17,11 @@ type Service struct {
 	mu               sync.RWMutex
 	coordinator      *automationapp.Coordinator
 	runs             map[string]domain.Run
+	syncing          map[string]bool
 	factory          BrowserFactory
 	credentials      CredentialProvider
 	repository       RunRepository
+	snapshots        SnapshotRepository
 	screenshots      ScreenshotStore
 	credentialStatus CredentialStatusRecorder
 	allowances       AllowanceProvider
@@ -30,7 +32,7 @@ type Service struct {
 func (s *Service) SetWorker(worker WorkerExecutor) { s.worker = worker }
 
 func New(factory BrowserFactory, coordinator *automationapp.Coordinator, credentials CredentialProvider, repository RunRepository, screenshots ScreenshotStore, credentialStatus CredentialStatusRecorder, allowances AllowanceProvider) *Service {
-	return &Service{runs: make(map[string]domain.Run), factory: factory, coordinator: coordinator, credentials: credentials, repository: repository, screenshots: screenshots, credentialStatus: credentialStatus, allowances: allowances, processingLimit: ordinaryProcessingLimit}
+	return &Service{runs: make(map[string]domain.Run), syncing: make(map[string]bool), factory: factory, coordinator: coordinator, credentials: credentials, repository: repository, screenshots: screenshots, credentialStatus: credentialStatus, allowances: allowances, processingLimit: ordinaryProcessingLimit}
 }
 
 func (s *Service) StartDryRun(ownerID, douyinUID string) (domain.Run, error) {
@@ -64,7 +66,16 @@ func (s *Service) StartDryRun(ownerID, douyinUID string) (domain.Run, error) {
 	if err = s.repository.Save(run); err != nil {
 		return domain.Run{}, err
 	}
-	go s.executeManaged(run, state, domain.ExecutionRequest{})
+	execRequest := domain.ExecutionRequest{OwnerID: ownerID, DouyinUID: douyinUID}
+	if s.snapshots != nil {
+		if mode, targets, cfgErr := s.snapshots.ExecutionTargetConfig(ownerID, douyinUID); cfgErr == nil {
+			execRequest.TargetMode = mode
+			if mode == domain.TargetModeSelected {
+				execRequest.SelectedTargets = targets
+			}
+		}
+	}
+	go s.executeManaged(run, state, execRequest)
 	return publicRun(run), nil
 }
 
@@ -98,6 +109,17 @@ func (s *Service) ExecuteWithStarted(request domain.ExecutionRequest, started fu
 	state, err := s.credentials.StorageState(request.OwnerID, request.DouyinUID)
 	if err != nil {
 		return domain.Run{}, ErrAccountNotFound
+	}
+	if request.TargetMode == "" && s.snapshots != nil {
+		if mode, targets, cfgErr := s.snapshots.ExecutionTargetConfig(request.OwnerID, request.DouyinUID); cfgErr == nil {
+			request.TargetMode = mode
+			if mode == domain.TargetModeSelected {
+				request.SelectedTargets = targets
+			}
+		}
+	}
+	if request.TargetMode == domain.TargetModeSelected && len(request.SelectedTargets) == 0 {
+		return domain.Run{}, ErrNoSelectedTargets
 	}
 	raw := make([]byte, 20)
 	if _, err = rand.Read(raw); err != nil {
@@ -303,26 +325,29 @@ func publicAdminRun(run domain.Run) domain.Run {
 	}
 	copy.OwnerID = ""
 	for index := range copy.Targets {
-		target := &copy.Targets[index]
-		if target.LocateMethod == "" {
-			if (!target.FastScanSeen && target.LocateAttempts > 0) || target.LocateAttempts > 1 {
-				target.LocateMethod = "precise_fallback"
-			} else if target.FastScanSeen {
-				target.LocateMethod = "fast_scan"
-			}
-		}
-		if target.SentAt == nil && target.Status == domain.TargetSent && !target.UpdatedAt.IsZero() {
-			value := target.UpdatedAt
-			target.SentAt = &value
-		}
-		if target.FailedAt == nil && target.Status.Terminal() && target.Status != domain.TargetSent && target.Status != domain.TargetDryRunVerified && !target.UpdatedAt.IsZero() {
-			value := target.UpdatedAt
-			target.FailedAt = &value
-		}
-		copy.Targets[index].ConversationID = ""
-		copy.Targets[index].ShortID = ""
+		sanitizePublicTarget(&copy.Targets[index])
 	}
 	return copy
+}
+
+func sanitizePublicTarget(target *domain.Target) {
+	if target.LocateMethod == "" {
+		if (!target.FastScanSeen && target.LocateAttempts > 0) || target.LocateAttempts > 1 {
+			target.LocateMethod = "precise_fallback"
+		} else if target.FastScanSeen {
+			target.LocateMethod = "fast_scan"
+		}
+	}
+	if target.SentAt == nil && target.Status == domain.TargetSent && !target.UpdatedAt.IsZero() {
+		value := target.UpdatedAt
+		target.SentAt = &value
+	}
+	if target.FailedAt == nil && target.Status.Terminal() && target.Status != domain.TargetSent && target.Status != domain.TargetDryRunVerified && !target.UpdatedAt.IsZero() {
+		value := target.UpdatedAt
+		target.FailedAt = &value
+	}
+	target.ConversationID = ""
+	target.ShortID = ""
 }
 
 func runFinished(status domain.RunStatus) bool {

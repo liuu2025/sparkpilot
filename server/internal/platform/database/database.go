@@ -23,6 +23,7 @@ func Open(path string) (*sql.DB, error) {
 		"PRAGMA foreign_keys = ON",
 		"PRAGMA busy_timeout = 5000",
 		"PRAGMA synchronous = NORMAL",
+		"PRAGMA cache_size = -16384",
 	} {
 		if _, err = db.Exec(pragma); err != nil {
 			db.Close()

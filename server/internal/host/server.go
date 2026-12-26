@@ -98,7 +98,7 @@ func Run(ctx context.Context) error {
 		_, _ = w.Write([]byte(`{"status":"ok"}`))
 	})
 	webui.Register(mux, os.Getenv("SPARKPILOT_WEB_DIR"))
-	server := &http.Server{Addr: env("SPARKPILOT_ADDR", "0.0.0.0:6010"), Handler: allowedHosts(mux, env("SPARKPILOT_PUBLIC_APP_URL", "http://127.0.0.1:6020")), ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 10 * time.Second, WriteTimeout: 15 * time.Second, IdleTimeout: 60 * time.Second}
+	server := &http.Server{Addr: env("SPARKPILOT_ADDR", "0.0.0.0:6010"), Handler: allowedHosts(mux, env("SPARKPILOT_PUBLIC_APP_URL", "http://127.0.0.1:6020")), ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 10 * time.Second, WriteTimeout: 30 * time.Second, IdleTimeout: 60 * time.Second}
 	result := make(chan error, 1)
 	go func() { result <- server.ListenAndServe() }()
 	select {

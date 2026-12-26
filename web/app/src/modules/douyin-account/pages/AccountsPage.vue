@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, watch } from 'vue'
-import { Plus, ArrowUpRight, CalendarClock, ShieldCheck, Crown } from 'lucide-vue-next'
+import { Plus, ArrowUpRight, CalendarClock, Crown } from 'lucide-vue-next'
 import PageHeader from '@/shared/components/PageHeader.vue'
 import StatePanel from '@/shared/components/StatePanel.vue'
 import StatusBadge from '@/shared/components/StatusBadge.vue'
@@ -50,31 +50,49 @@ const {
   key: 'subscription:status',
   staleTime: 30_000,
 })
-const packageSummary = computed(() => {
-  if (subscriptionLoading.value) return '正在读取套餐状态'
-  if (subscriptionError.value || !subscription.value) return '套餐状态暂时无法读取'
-  if (subscription.value.unlimited) return '管理员权益 · 发送目标不限'
-  if (subscription.value.long_term_authorized) return '长期授权套餐使用中'
+const dailyPlanMeta = computed(() => {
+  if (subscriptionLoading.value) return '读取中'
+  if (subscriptionError.value || !subscription.value) return '套餐信息暂不可用'
+  if (subscription.value.unlimited) return '管理员账号'
+  if (subscription.value.long_term_authorized) return '长期授权'
   if (subscription.value.active && subscription.value.active_until)
-    return `套餐有效至 ${dateTime(subscription.value.active_until)}`
+    return `套餐 ${dateTime(subscription.value.active_until, true)} 到期`
   const now = Date.now()
   const future = subscription.value.entitlements
     .filter((item) => new Date(item.starts_at).getTime() > now)
     .sort((a, b) => new Date(a.starts_at).getTime() - new Date(b.starts_at).getTime())[0]
-  if (future) return `套餐将于 ${dateTime(future.starts_at)} 生效`
-  return '当前暂无有效套餐'
+  if (future) return `套餐 ${dateTime(future.starts_at, true)} 生效`
+  return '无有效套餐'
 })
-const dailyQuotaSummary = computed(() => {
-  if (subscriptionLoading.value) return '正在读取发送额度'
-  if (subscriptionError.value || !subscription.value) return '发送额度暂时无法读取'
-  if (subscription.value.unlimited) return '今日免费额度：不限'
-  const quota = subscription.value.quota
-  return `今日免费额度：已用 ${quota.daily_used} / ${quota.daily_limit} 条`
+const dailyPlanWarning = computed(
+  () =>
+    !subscriptionLoading.value &&
+    !subscriptionError.value &&
+    !!subscription.value &&
+    !subscription.value.unlimited &&
+    !subscription.value.long_term_authorized &&
+    !subscription.value.active,
+)
+const permanentMeta = computed(() => {
+  if (subscriptionLoading.value) return '读取中'
+  if (subscriptionError.value || !subscription.value) return '—'
+  if (subscription.value.unlimited) return '管理员账号'
+  return '长期有效 · 不过期'
 })
-const permanentQuotaSummary = computed(() => {
-  if (subscriptionLoading.value || subscriptionError.value || !subscription.value) return ''
-  if (subscription.value.unlimited) return '永久额度：不限'
-  return `永久额度：剩余 ${subscription.value.quota.permanent_remaining} 条`
+const dailyRemainingText = computed(() => {
+  if (subscriptionLoading.value) return '—'
+  if (subscriptionError.value || !subscription.value) return '—'
+  if (subscription.value.unlimited) return '不限'
+  return String(subscription.value.quota.daily_remaining)
+})
+const dailyLimitSuffix = computed(() => {
+  if (!subscription.value || subscription.value.unlimited) return ''
+  return ` / ${subscription.value.quota.daily_limit}`
+})
+const permanentRemainingText = computed(() => {
+  if (subscriptionLoading.value || subscriptionError.value || !subscription.value) return '—'
+  if (subscription.value.unlimited) return '不限'
+  return String(subscription.value.quota.permanent_remaining)
 })
 const plan = (uid: string) => plans.value.schedules?.find((item) => item.douyin_uid === uid)
 const next = (uid: string) =>
@@ -179,7 +197,7 @@ function loadUsagesFromCache() {
 }
 </script>
 <template>
-  <PageHeader title="我的抖音号" description="为重要的联系，安排好每一次问候。"
+  <PageHeader title="我的抖音号" description="管理发送对象与每日定时问候"
     >
 <RouterLink v-if="data.remaining_slots !== 0" class="btn" to="/accounts/add"
       >
@@ -188,21 +206,23 @@ function loadUsagesFromCache() {
     >
 </PageHeader
   >
-  <div class="dashboard-banner">
-    <div class="row">
-      <ShieldCheck :size="24" />
-      <div>
-        <strong>只向你在抖音置顶的会话发送</strong>
-        <p>好友备注与群名以抖音官方显示为准，发送对象由你管理。</p>
+  <RouterLink to="/subscription" class="package-summary panel stack">
+    <div class="row between">
+      <span class="row summary-title"><Crown :size="18" /><strong>共享发送额度</strong></span>
+      <span class="quota-link">套餐详情 →</span>
+    </div>
+    <div class="quota-grid">
+      <div class="quota-cell">
+        <div class="quota-value">{{ dailyRemainingText }}<small v-if="dailyLimitSuffix">{{ dailyLimitSuffix }}</small></div>
+        <span class="quota-label">今日免费剩余</span>
+        <span class="quota-meta" :class="{ warn: dailyPlanWarning }">{{ dailyPlanMeta }}</span>
+      </div>
+      <div class="quota-cell">
+        <div class="quota-value">{{ permanentRemainingText }}</div>
+        <span class="quota-label">永久额度剩余</span>
+        <span class="quota-meta">{{ permanentMeta }}</span>
       </div>
     </div>
-  </div>
-  <RouterLink to="/subscription" class="package-summary panel row between">
-    <span class="row">
-      <Crown :size="19" />
-      <span><strong>套餐与额度</strong><small>{{ packageSummary }}</small><small>{{ dailyQuotaSummary }}</small><small v-if="permanentQuotaSummary">{{ permanentQuotaSummary }}</small><small class="quota-sharing-note">说明：本平台账号下的所有抖音号共享套餐与发送额度。</small></span>
-    </span>
-    <span class="text-button small">查看 →</span>
   </RouterLink>
   <div class="section-head">
     <h2>
@@ -295,10 +315,6 @@ function loadUsagesFromCache() {
   gap: 0.25rem;
 }
 
-.quota-sharing-note {
-  color: var(--muted);
-}
-
 .account-plan-limit {
   color: var(--warning-text);
   font-weight: 600;
@@ -329,26 +345,97 @@ function loadUsagesFromCache() {
 .package-summary {
   color: inherit;
   text-decoration: none;
-  padding: 14px 18px;
+  padding: 14px 16px;
+  gap: 12px;
 }
 
-.package-summary > .row {
-  flex: 1;
-  min-width: 0;
+.summary-title {
+  gap: 7px;
+  color: var(--text-secondary);
+  font-size: 13px;
 }
 
-.package-summary > .row > span:last-child {
-  min-width: 0;
-}
-
-.package-summary > .text-button {
-  flex: 0 0 auto;
+.quota-link {
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--primary);
   white-space: nowrap;
 }
 
-.package-summary small {
-  display: block;
+.quota-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.quota-cell {
+  min-width: 0;
+  padding: 10px 12px;
+  border-radius: 10px;
+  background: var(--surface-soft);
+  border: 1px solid var(--line-soft);
+}
+
+.quota-value {
+  font-size: 20px;
+  font-weight: 600;
+  color: var(--text);
+  font-variant-numeric: tabular-nums;
+  line-height: 1.2;
+}
+
+.quota-value small {
+  font-size: 12px;
+  font-weight: 400;
   color: var(--muted);
+}
+
+.quota-label {
+  display: block;
   margin-top: 3px;
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--text-secondary);
+}
+
+.quota-meta {
+  display: block;
+  margin-top: 4px;
+  font-size: 11px;
+  line-height: 1.35;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.quota-meta.warn {
+  color: var(--warning-text);
+  font-weight: 500;
+}
+
+.account-card {
+  gap: 12px;
+}
+
+.account-status {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.account-status .text-button,
+.account-status .btn {
+  min-height: 44px;
+  justify-content: center;
+  border-radius: 10px;
+}
+
+.account-status .text-button {
+  display: inline-flex;
+  align-items: center;
+  border: 1px solid var(--line);
+  background: var(--surface-soft);
+  color: var(--text);
+  font-weight: 500;
+  text-decoration: none;
 }
 </style>

@@ -26,7 +26,7 @@ func reportFilter(r *http.Request) (domain.RunFilter, error) {
 	if f.Limit < 1 || f.Limit > 100 || f.Offset < 0 || len(f.Query) > 200 ||
 		(f.CreatedFrom != nil && f.CreatedTo != nil && !f.CreatedTo.After(*f.CreatedFrom)) ||
 		!allowedValue(f.Status, "", "created", "initializing", "running_fast_scan", "running_precise_fallback", "recovering", "completed", "completed_recovered", "completed_with_errors", "aborted") ||
-		!allowedValue(f.Source, "", "scheduled", "test", "dry_run") || !allowedValue(f.Method, "", "fast_scan", "precise_fallback") || !allowedValue(q.Get("has_failures"), "", "true", "false") {
+		!allowedValue(f.Source, "", "scheduled", "test", "dry_run") || !allowedValue(f.Method, "", "fast_scan", "precise_fallback", "direct_open", "scroll_click_fallback") || !allowedValue(q.Get("has_failures"), "", "true", "false") {
 		return f, errors.New("invalid run filter")
 	}
 	return f, nil

@@ -24,6 +24,11 @@ func (h Handler) Register(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/v1/admin/automation/runs/summary", h.adminGuard(h.reportSummary(true)))
 	mux.HandleFunc("GET /api/v1/admin/automation/runs/{id}/targets", h.adminGuard(h.reportTargets(true)))
 	mux.HandleFunc("GET /api/v1/admin/automation/runs/{id}", h.adminGuard(h.getAll))
+	mux.HandleFunc("GET /api/v1/douyin-accounts/{uid}/snapshot", h.guard(h.getSnapshot))
+	mux.HandleFunc("POST /api/v1/douyin-accounts/{uid}/snapshot/sync", h.guard(h.syncSnapshot))
+	mux.HandleFunc("PUT /api/v1/douyin-accounts/{uid}/snapshot/selection", h.guard(h.updateSnapshotSelection))
+	mux.HandleFunc("GET /api/v1/admin/douyin-accounts/{uid}/snapshot", h.adminGuard(h.getAdminSnapshot))
+	mux.HandleFunc("POST /api/v1/admin/douyin-accounts/{uid}/snapshot/sync", h.adminGuard(h.syncAdminSnapshot))
 }
 
 func (h Handler) startAdminDryRun(w http.ResponseWriter, r *http.Request) {
@@ -70,13 +75,17 @@ func (h Handler) adminGuard(next http.HandlerFunc) http.HandlerFunc {
 
 func (h Handler) getRun(w http.ResponseWriter, r *http.Request) {
 	owner, _ := h.Owner(r)
-	run, err := h.Service.Get(owner, r.PathValue("id"))
+	id := r.PathValue("id")
+	var run domain.Run
+	var err error
+	if r.URL.Query().Get("include_targets") == "false" {
+		run, err = h.Service.GetMetadata(owner, false, id)
+	} else {
+		run, err = h.Service.Get(owner, id)
+	}
 	if err != nil || run.Mode == "dry_run" {
 		write(w, http.StatusNotFound, map[string]string{"error": "automation run not found"})
 		return
-	}
-	if r.URL.Query().Get("include_targets") == "false" {
-		run.Targets = []domain.Target{}
 	}
 	write(w, http.StatusOK, run)
 }

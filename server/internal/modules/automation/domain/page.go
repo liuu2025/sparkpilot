@@ -3,11 +3,13 @@ package domain
 import "time"
 
 type Conversation struct {
-	ID      string `json:"conversation_id"`
-	ShortID string `json:"short_id,omitempty"`
-	Type    int    `json:"conversation_type"`
-	Pinned  bool   `json:"pinned"`
-	Name    string `json:"display_name,omitempty"`
+	ID          string `json:"conversation_id"`
+	ShortID     string `json:"short_id,omitempty"`
+	Type        int    `json:"conversation_type"`
+	Pinned      bool   `json:"pinned"`
+	Name        string `json:"display_name,omitempty"`
+	MemberCount *int   `json:"member_count,omitempty"`
+	SecUID      string `json:"sec_uid,omitempty"`
 }
 
 type PageState struct {

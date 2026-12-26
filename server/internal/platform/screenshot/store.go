@@ -34,7 +34,11 @@ func (s Store) Save(ownerID string, image []byte) (string, error) {
 	if err := os.MkdirAll(dir, 0700); err != nil {
 		return "", err
 	}
-	path := filepath.Join(dir, id+".png")
+	ext := ".png"
+	if len(image) >= 2 && image[0] == 0xff && image[1] == 0xd8 {
+		ext = ".jpg"
+	}
+	path := filepath.Join(dir, id+ext)
 	if err := os.WriteFile(path, image, 0600); err != nil {
 		return "", err
 	}

@@ -10,6 +10,28 @@ type ReportRepository interface {
 	SummarizeRuns(viewer string, admin bool, filter domain.RunFilter) (domain.RunSummary, error)
 }
 
+type TargetQueryRepository interface {
+	GetMetadata(viewer string, admin bool, id string) (domain.Run, error)
+	QueryTargets(viewer string, admin bool, id, group string, limit, offset int) (domain.TargetPage, error)
+}
+
+func (s *Service) GetMetadata(viewer string, admin bool, id string) (domain.Run, error) {
+	if repo, ok := s.repository.(TargetQueryRepository); ok {
+		run, err := repo.GetMetadata(viewer, admin, id)
+		if err != nil {
+			return domain.Run{}, ErrRunNotFound
+		}
+		if admin {
+			return publicAdminRun(run), nil
+		}
+		return publicRun(run), nil
+	}
+	if admin {
+		return s.GetAll(viewer, id)
+	}
+	return s.Get(viewer, id)
+}
+
 func (s *Service) QueryRuns(viewer string, admin bool, filter domain.RunFilter) (domain.RunPage, error) {
 	repo, ok := s.repository.(ReportRepository)
 	if !ok {
@@ -39,6 +61,16 @@ func (s *Service) SummarizeRuns(viewer string, admin bool, filter domain.RunFilt
 }
 
 func (s *Service) Targets(viewer string, admin bool, id, group string, limit, offset int) (domain.TargetPage, error) {
+	if repo, ok := s.repository.(TargetQueryRepository); ok {
+		page, err := repo.QueryTargets(viewer, admin, id, group, limit, offset)
+		if err != nil {
+			return domain.TargetPage{}, ErrRunNotFound
+		}
+		for i := range page.Targets {
+			sanitizePublicTarget(&page.Targets[i])
+		}
+		return page, nil
+	}
 	var run domain.Run
 	var err error
 	if admin {

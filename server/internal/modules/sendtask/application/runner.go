@@ -3,6 +3,7 @@ package application
 import (
 	"context"
 	"sort"
+	automationapp "sparkpilot/server/internal/modules/automation/application"
 	automationdomain "sparkpilot/server/internal/modules/automation/domain"
 	"sparkpilot/server/internal/modules/sendtask/domain"
 	"time"
@@ -26,6 +27,17 @@ func (s *Service) execute(run domain.Run, storageState []byte, request domain.Ex
 	markProgress(&run, domain.PhaseInitialization, nil)
 	s.publish(run)
 
+	selectedMode := request.TargetMode == domain.TargetModeSelected && len(request.SelectedTargets) > 0
+	selectedIDs := make([]string, 0, len(request.SelectedTargets))
+	if selectedMode {
+		for _, item := range request.SelectedTargets {
+			if item.ConversationID != "" {
+				selectedIDs = append(selectedIDs, item.ConversationID)
+			}
+		}
+	}
+
+	syncComplete := false
 	var browser Browser
 	attemptOpen := func(phase domain.Phase, attempt int) (automationdomain.PageState, bool, bool) {
 		if browser != nil {
@@ -34,13 +46,29 @@ func (s *Service) execute(run domain.Run, storageState []byte, request domain.Ex
 		browser = s.factory()
 		openErr := browser.Open(ctx, storageState, run.DouyinUID)
 		if openErr == nil {
-			if state, readyErr := browser.WaitReady(ctx); readyErr == nil {
+			onProgress := func(_ automationdomain.PageState) {
+				markProgress(&run, domain.PhaseInitialization, nil)
+				s.publish(run)
+			}
+			var state automationdomain.PageState
+			var readyErr error
+			if selectedMode {
+				if waiter, ok := browser.(automationapp.TargetWaiter); ok {
+					state, syncComplete, readyErr = waiter.WaitForTargets(ctx, selectedIDs, onProgress)
+				} else {
+					state, readyErr = browser.WaitReady(ctx)
+					syncComplete = readyErr == nil
+				}
+			} else {
+				state, readyErr = browser.WaitReady(ctx)
+				syncComplete = readyErr == nil
+			}
+			if readyErr == nil {
 				captureInitializationTiming(&run, browser)
 				s.saveInitializationCredential(&run, browser, nil, "")
 				return state, true, false
-			} else {
-				openErr = readyErr
 			}
+			openErr = readyErr
 		}
 		code, message, retryable, details := initializationFailure(browser, openErr)
 		captureInitializationTiming(&run, browser)
@@ -92,26 +120,67 @@ func (s *Service) execute(run domain.Run, storageState []byte, request domain.Ex
 	markProgress(&run, domain.PhaseSnapshot, nil)
 	snapshotStarted := time.Now()
 	snapshotAt := time.Now().UTC()
+	run.Timing.SnapshotConvCount = len(state.Conversations)
+	run.Timing.SnapshotSortedCount = len(state.SortedIDs)
+	pinnedCount := 0
 	for _, conversation := range state.Conversations {
-		if !conversation.Pinned || (conversation.Type != 1 && conversation.Type != 2) {
-			continue
+		if conversation.Pinned && (conversation.Type == 1 || conversation.Type == 2) {
+			pinnedCount++
 		}
-		run.Targets = append(run.Targets, domain.Target{
-			ConversationID: conversation.ID, ShortID: conversation.ShortID, ConversationType: conversation.Type,
-			DisplayName: conversation.Name, SnapshotIndex: indexOf(state.SortedIDs, conversation.ID),
-			SnapshotCreatedAt: snapshotAt, Status: domain.TargetPending, UpdatedAt: snapshotAt,
+	}
+	run.Timing.SnapshotPinnedCount = pinnedCount
+
+	if selectedMode {
+		liveByID := make(map[string]automationdomain.Conversation, len(state.Conversations))
+		for _, conv := range state.Conversations {
+			liveByID[conv.ID] = conv
+		}
+		for _, sel := range request.SelectedTargets {
+			if sel.ConversationID == "" {
+				continue
+			}
+			displayName := sel.DisplayName
+			shortID := sel.ShortID
+			convType := sel.ConversationType
+			if live, exists := liveByID[sel.ConversationID]; exists {
+				if live.Name != "" {
+					displayName = live.Name
+				}
+				if live.ShortID != "" {
+					shortID = live.ShortID
+				}
+				if live.Type == 1 || live.Type == 2 {
+					convType = live.Type
+				}
+			}
+			run.Targets = append(run.Targets, domain.Target{
+				ConversationID: sel.ConversationID, ShortID: shortID, ConversationType: convType,
+				DisplayName: displayName, SnapshotIndex: indexOf(state.SortedIDs, sel.ConversationID),
+				SnapshotCreatedAt: snapshotAt, Status: domain.TargetPending, UpdatedAt: snapshotAt,
+			})
+		}
+	} else {
+		for _, conversation := range state.Conversations {
+			if !conversation.Pinned || (conversation.Type != 1 && conversation.Type != 2) {
+				continue
+			}
+			run.Targets = append(run.Targets, domain.Target{
+				ConversationID: conversation.ID, ShortID: conversation.ShortID, ConversationType: conversation.Type,
+				DisplayName: conversation.Name, SnapshotIndex: indexOf(state.SortedIDs, conversation.ID),
+				SnapshotCreatedAt: snapshotAt, Status: domain.TargetPending, UpdatedAt: snapshotAt,
+			})
+		}
+		sort.SliceStable(run.Targets, func(i, j int) bool {
+			left, right := run.Targets[i].SnapshotIndex, run.Targets[j].SnapshotIndex
+			if left < 0 {
+				return false
+			}
+			if right < 0 {
+				return true
+			}
+			return left < right
 		})
 	}
-	sort.SliceStable(run.Targets, func(i, j int) bool {
-		left, right := run.Targets[i].SnapshotIndex, run.Targets[j].SnapshotIndex
-		if left < 0 {
-			return false
-		}
-		if right < 0 {
-			return true
-		}
-		return left < right
-	})
 	run.SnapshotTargetCount = len(run.Targets)
 	run.SelectedTargetCount = len(run.Targets)
 	limitedProcessing := false
@@ -166,55 +235,59 @@ func (s *Service) execute(run domain.Run, storageState []byte, request domain.Ex
 		return open(domain.PhaseRecovery, true)
 	}
 
-	run.Status = domain.RunFastScan
-	s.publish(run)
-	if s.stopWhenManagementEnded(&run, processingStarted) {
-		return
-	}
-	maxFastScanIndex := maximumSelectedSnapshotIndex(run.Targets)
-	for scanIndex := 0; scanIndex <= maxFastScanIndex; scanIndex++ {
+	// Selected snapshot mode skips fast_scan cursor completely and targets each
+	// selected conversation directly by conversation_id (direct_open -> scroll_click_fallback).
+	if !selectedMode {
+		run.Status = domain.RunFastScan
+		s.publish(run)
 		if s.stopWhenManagementEnded(&run, processingStarted) {
 			return
+		}
+		maxFastScanIndex := maximumSelectedSnapshotIndex(run.Targets)
+		for scanIndex := 0; scanIndex <= maxFastScanIndex; scanIndex++ {
+			if s.stopWhenManagementEnded(&run, processingStarted) {
+				return
+			}
+			if processingCtx.Err() != nil {
+				s.abortProcessingTimeout(&run, browser, processingStarted)
+				return
+			}
+			for refresh := 0; refresh < maxIndexRefreshAttempts; refresh++ {
+				current, available := readState()
+				if !available {
+					s.finishAborted(&run)
+					return
+				}
+				s.applyPinnedChanges(&run, current, snapshotIDs, ignoredAdded, browser)
+				if scanIndex >= len(current.SortedIDs) {
+					break
+				}
+				id := current.SortedIDs[scanIndex]
+				targetPosition, isTarget := targetIndex[id]
+				if !isTarget || run.Targets[targetPosition].Status.Terminal() {
+					break
+				}
+				refreshed, available := readState()
+				if !available {
+					s.finishAborted(&run)
+					return
+				}
+				if scanIndex >= len(refreshed.SortedIDs) || refreshed.SortedIDs[scanIndex] != id {
+					continue
+				}
+				target := &run.Targets[targetPosition]
+				currentTargetIndex := target.SnapshotIndex
+				markProgress(&run, domain.PhaseLocate, &currentTargetIndex)
+				target.FastScanSeen = true
+				target.LocateMethod = "fast_scan"
+				s.processTarget(processingCtx, &run, target, browser, scanIndex, false, request, true)
+				break
+			}
 		}
 		if processingCtx.Err() != nil {
 			s.abortProcessingTimeout(&run, browser, processingStarted)
 			return
 		}
-		for refresh := 0; refresh < maxIndexRefreshAttempts; refresh++ {
-			current, available := readState()
-			if !available {
-				s.finishAborted(&run)
-				return
-			}
-			s.applyPinnedChanges(&run, current, snapshotIDs, ignoredAdded, browser)
-			if scanIndex >= len(current.SortedIDs) {
-				break
-			}
-			id := current.SortedIDs[scanIndex]
-			targetPosition, isTarget := targetIndex[id]
-			if !isTarget || run.Targets[targetPosition].Status.Terminal() {
-				break
-			}
-			refreshed, available := readState()
-			if !available {
-				s.finishAborted(&run)
-				return
-			}
-			if scanIndex >= len(refreshed.SortedIDs) || refreshed.SortedIDs[scanIndex] != id {
-				continue
-			}
-			target := &run.Targets[targetPosition]
-			currentTargetIndex := target.SnapshotIndex
-			markProgress(&run, domain.PhaseLocate, &currentTargetIndex)
-			target.FastScanSeen = true
-			target.LocateMethod = "fast_scan"
-			s.processTarget(processingCtx, &run, target, browser, scanIndex, false, request)
-			break
-		}
-	}
-	if processingCtx.Err() != nil {
-		s.abortProcessingTimeout(&run, browser, processingStarted)
-		return
 	}
 
 	run.Status = domain.RunPreciseFallback
@@ -246,24 +319,42 @@ func (s *Service) execute(run domain.Run, storageState []byte, request domain.Ex
 				s.finishAborted(&run)
 				return
 			}
-			s.applyPinnedChanges(&run, current, snapshotIDs, ignoredAdded, browser)
-			if target.Status.Terminal() {
-				break
+			if !selectedMode {
+				s.applyPinnedChanges(&run, current, snapshotIDs, ignoredAdded, browser)
+				if target.Status.Terminal() {
+					break
+				}
 			}
 			latestIndex := indexOf(current.SortedIDs, target.ConversationID)
 			if latestIndex < 0 {
 				if !hasConversation(current.Conversations, target.ConversationID) {
-					target.Status = domain.TargetConversationMissing
-					s.addTargetError(&run, target, browser, "conversation_missing", domain.PhaseLocate, "会话已不在主会话集合中", false, nil)
-					break
+					if selectedMode && !syncComplete {
+						if waiter, ok := browser.(automationapp.TargetWaiter); ok {
+							waited, done, waitErr := waiter.WaitForTargets(processingCtx, []string{target.ConversationID}, nil)
+							if waitErr == nil {
+								current = waited
+								syncComplete = syncComplete || done
+								latestIndex = indexOf(current.SortedIDs, target.ConversationID)
+							}
+						}
+					}
+					if !hasConversation(current.Conversations, target.ConversationID) {
+						target.Status = domain.TargetConversationMissing
+						s.addTargetError(&run, target, browser, "conversation_missing", domain.PhaseLocate, "会话已不在主会话集合中", false, nil)
+						break
+					}
 				}
-				time.Sleep(time.Duration(attempt+1) * 250 * time.Millisecond)
-				continue
+				if latestIndex < 0 && !selectedMode {
+					time.Sleep(time.Duration(attempt+1) * 250 * time.Millisecond)
+					continue
+				}
 			}
-			target.LocateMethod = "precise_fallback"
+			if !selectedMode {
+				target.LocateMethod = "precise_fallback"
+			}
 			currentTargetIndex := target.SnapshotIndex
 			markProgress(&run, domain.PhaseLocate, &currentTargetIndex)
-			if s.processTarget(processingCtx, &run, target, browser, latestIndex, attempt == maxLocateAttempts-1, request) {
+			if s.processTarget(processingCtx, &run, target, browser, latestIndex, attempt == maxLocateAttempts-1, request, !selectedMode) {
 				located = true
 				break
 			}

@@ -6,6 +6,7 @@ import (
 	"sparkpilot/server/internal/modules/douyinaccount/domain"
 	schedulerdomain "sparkpilot/server/internal/modules/scheduler/domain"
 	subscriptionsqlite "sparkpilot/server/internal/modules/subscription/adapters/sqlite"
+	subscriptiondomain "sparkpilot/server/internal/modules/subscription/domain"
 	"strings"
 	"time"
 )
@@ -87,8 +88,9 @@ func (r Repository) ListAll(adminID string, filter domain.AccountFilter) (domain
 		return domain.AccountPage{}, err
 	}
 	now := time.Now().UTC()
+	subCache := make(map[string]subscriptiondomain.Summary)
 	for index := range page.Accounts {
-		if err = r.enrichAdminAccount(&page.Accounts[index], realSending, now); err != nil {
+		if err = r.enrichAdminAccount(&page.Accounts[index], realSending, now, subCache); err != nil {
 			return domain.AccountPage{}, err
 		}
 	}
@@ -101,13 +103,21 @@ func escapeLike(value string) string {
 	return strings.ReplaceAll(value, `_`, `\_`)
 }
 
-func (r Repository) enrichAdminAccount(item *domain.AdminAccount, realSending bool, now time.Time) error {
+func (r Repository) enrichAdminAccount(item *domain.AdminAccount, realSending bool, now time.Time, subCache map[string]subscriptiondomain.Summary) error {
 	subscriptions := subscriptionsqlite.Repository{DB: r.DB}
-	var err error
-	item.Subscription, err = subscriptions.Summary(item.OwnerID, now)
-	if err != nil {
-		return err
+	if cached, ok := subCache[item.OwnerID]; ok {
+		item.Subscription = cached
+	} else {
+		summary, err := subscriptions.Summary(item.OwnerID, now)
+		if err != nil {
+			return err
+		}
+		if subCache != nil {
+			subCache[item.OwnerID] = summary
+		}
+		item.Subscription = summary
 	}
+	var err error
 	set := func(reason, message string) {
 		item.Participation = domain.Participation{Reason: reason, Message: message}
 	}

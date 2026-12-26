@@ -53,14 +53,16 @@ watch(
 )
 watch(
   () => run.data.value?.last_progress_at,
-  () => {
-    if (!run.loading.value) void targets.load(true)
+  (value, prev) => {
+    if (prev && value && !run.loading.value && (run.data.value?.selected_target_count || 0) > 0) {
+      void targets.load(true)
+    }
   },
 )
 watch(
   () => run.data.value?.status,
-  (value) => {
-    if (value && finished(value)) void targets.load(true)
+  (value, prev) => {
+    if (prev && value && value !== prev && finished(value)) void targets.load(true)
   },
 )
 </script>
@@ -77,7 +79,7 @@ watch(
     <section v-if="run.data.value" class="panel stack">
       <div class="section-head">
         <h2>发送对象</h2>
-        <span class="small muted">按本轮快照顺序</span>
+        <span class="small muted">按本轮执行顺序</span>
       </div>
       <div class="pills">
         <button

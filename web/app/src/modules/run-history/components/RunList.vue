@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { useRoute } from 'vue-router'
 import type { Run } from '../domain/types'
-import { displayRunStatus, sourceName } from '../domain/types'
+import { displayRunStatus, methodSummaryText, sourceName } from '../domain/types'
 import { dateTime, duration } from '@/shared/lib/format'
 import StatusBadge from '@/shared/components/StatusBadge.vue'
 defineProps<{ runs: Run[]; admin: boolean }>()
@@ -43,10 +43,7 @@ const link = (id: string, admin: boolean) => ({
               >{{ run.mode === 'dry_run' ? '检查通过' : '成功' }} {{ run.verified_count }} · 失败
               {{ run.failed_count }}</small
             ><small v-if="run.unknown_count">结果未知 {{ run.unknown_count }}</small
-            ><small
-              >快速 {{ run.method_counts.fast_scan }} · 兜底
-              {{ run.method_counts.precise_fallback }}</small
-            >
+            ><small>{{ methodSummaryText(run.method_counts) }}</small>
           </td>
           <td>
             <StatusBadge :status="displayRunStatus(run)" /><small>{{
@@ -96,7 +93,7 @@ const link = (id: string, admin: boolean) => ({
       </div>
       <div class="record-foot">
         <span
-          >快速 {{ run.method_counts.fast_scan }} · 兜底 {{ run.method_counts.precise_fallback }} ·
+          >{{ methodSummaryText(run.method_counts) }} ·
           {{ duration(run.timing.total_elapsed_ms) }}</span
         ><RouterLink :to="link(run.id, admin)" :aria-label="'查看' + (run.display_id || run.id)">
           详情 →

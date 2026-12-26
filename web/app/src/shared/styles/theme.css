@@ -32,7 +32,6 @@ body,
   background: var(--surface-translucent);
   box-shadow: var(--shadow-soft);
   backdrop-filter: blur(16px);
-  animation: theme-toggle-breathe 3.6s ease-in-out infinite;
 }
 .theme-toggle:hover {
   color: var(--primary-hover);
@@ -102,23 +101,21 @@ body,
 }
 
 :root[data-theme='dark'] .el-overlay {
-  background-color: rgb(3 5 12 / 84%) !important;
+  background-color: var(--overlay) !important;
   backdrop-filter: blur(2px);
 }
 :root[data-theme='dark'] .el-message-box,
 :root[data-theme='dark'] .el-dialog,
 :root[data-theme='dark'] .el-message {
-  border-color: #56627d !important;
-  background: #252d40 !important;
-  box-shadow:
-    0 26px 72px rgb(0 0 0 / 62%),
-    0 0 0 1px rgb(143 154 255 / 8%) !important;
+  border-color: var(--line-strong) !important;
+  background: var(--surface-raised) !important;
+  box-shadow: var(--shadow-medium) !important;
 }
 
 :root[data-theme='dark'] .sidebar,
 :root[data-theme='dark'] .login-screen,
 :root[data-theme='dark'] .login-form,
-:root[data-theme='dark'] .summary-tile,
+:root[data-theme='dark'] .summary-tile:not(.accent),
 :root[data-theme='dark'] .record-card,
 :root[data-theme='dark'] .pagination,
 :root[data-theme='dark'] .btn.secondary,
@@ -231,18 +228,6 @@ body,
 img,
 .evidence-image {
   forced-color-adjust: none;
-}
-
-@keyframes theme-toggle-breathe {
-  0%,
-  100% {
-    box-shadow: var(--shadow-soft);
-    filter: brightness(0.96);
-  }
-  50% {
-    box-shadow: var(--theme-control-glow);
-    filter: brightness(1.12);
-  }
 }
 
 @media (max-width: 767px) {
