@@ -19,6 +19,52 @@ type Service struct {
 
 func New(repository Repository) *Service { return &Service{repository: repository} }
 
+type PlanTierRepository interface {
+	ListPlanTiers() ([]domain.PlanTierConfig, error)
+	ListAdminPlanTiers(adminID string) ([]domain.PlanTierConfig, error)
+	CreatePlanTier(adminID string, input domain.PlanTierCreate, now time.Time) (domain.PlanTierConfig, error)
+	UpdatePlanTier(adminID, tierCode string, input domain.PlanTierUpdate, now time.Time) (domain.PlanTierConfig, error)
+	DeletePlanTier(adminID, tierCode string, now time.Time) error
+}
+
+func (s *Service) ListPlanTiers() ([]domain.PlanTierConfig, error) {
+	if repo, ok := s.repository.(PlanTierRepository); ok {
+		return repo.ListPlanTiers()
+	}
+	return nil, ErrInvalidPackage
+}
+
+func (s *Service) ListAdminPlanTiers(adminID string) ([]domain.PlanTierConfig, error) {
+	if repo, ok := s.repository.(PlanTierRepository); ok {
+		return repo.ListAdminPlanTiers(adminID)
+	}
+	return nil, ErrInvalidPackage
+}
+
+func (s *Service) CreatePlanTier(adminID string, input domain.PlanTierCreate) (domain.PlanTierConfig, error) {
+	repo, ok := s.repository.(PlanTierRepository)
+	if !ok {
+		return domain.PlanTierConfig{}, ErrInvalidPackage
+	}
+	return repo.CreatePlanTier(adminID, input, time.Now())
+}
+
+func (s *Service) UpdatePlanTier(adminID, tierCode string, input domain.PlanTierUpdate) (domain.PlanTierConfig, error) {
+	repo, ok := s.repository.(PlanTierRepository)
+	if !ok {
+		return domain.PlanTierConfig{}, ErrInvalidPackage
+	}
+	return repo.UpdatePlanTier(adminID, tierCode, input, time.Now())
+}
+
+func (s *Service) DeletePlanTier(adminID, tierCode string) error {
+	repo, ok := s.repository.(PlanTierRepository)
+	if !ok {
+		return ErrInvalidPackage
+	}
+	return repo.DeletePlanTier(adminID, tierCode, time.Now())
+}
+
 func (s *Service) Status(ownerID string) (domain.Status, error) {
 	return s.repository.Status(ownerID, time.Now())
 }

@@ -60,6 +60,89 @@ export const adminApi = {
   revokeRedemptionCode: (id: string) => post('/admin/subscription/codes/' + key(id) + '/revoke'),
   bulkGrantEstimate: () => get<{ recipient_count: number }>('/admin/subscription/grants/bulk-estimate'),
   bulkGrant: (data: PackageInput) => post<{ batch_id: string; recipient_count: number; success_count: number }>('/admin/subscription/grants/bulk', data),
+  planTiers: () =>
+    get<{
+      tiers: Array<{
+        tier_code: string
+        display_name: string
+        daily_target_limit: number
+        daily_scheduled_runs: number
+        max_douyin_accounts: number
+        queue_priority: number
+        is_default: boolean
+        enabled: boolean
+        sort_order: number
+        usage_count?: number
+        updated_at: string
+        pending_change?: {
+          display_name: string
+          daily_target_limit: number
+          daily_scheduled_runs: number
+          max_douyin_accounts: number
+          queue_priority: number
+          enabled: boolean
+          sort_order: number
+          effective_at: string
+        }
+      }>
+    }>('/admin/subscription/plan-tiers'),
+  createPlanTier: (data: {
+    display_name: string
+    daily_target_limit: number
+    daily_scheduled_runs: number
+    max_douyin_accounts: number
+    queue_priority: number
+    sort_order?: number
+  }) =>
+    post<{
+      tier_code: string
+      display_name: string
+      daily_target_limit: number
+      daily_scheduled_runs: number
+      max_douyin_accounts: number
+      queue_priority: number
+      is_default: boolean
+      enabled: boolean
+      sort_order: number
+      updated_at: string
+    }>('/admin/subscription/plan-tiers', data),
+  updatePlanTier: (
+    tier: string,
+    data: {
+      display_name: string
+      daily_target_limit: number
+      daily_scheduled_runs: number
+      max_douyin_accounts: number
+      queue_priority: number
+      enabled?: boolean
+      sort_order?: number
+      effective_mode?: 'next_day' | 'immediate'
+    },
+  ) =>
+    put<{
+      tier_code: string
+      display_name: string
+      daily_target_limit: number
+      daily_scheduled_runs: number
+      max_douyin_accounts: number
+      queue_priority: number
+      is_default: boolean
+      enabled: boolean
+      sort_order: number
+      updated_at: string
+      pending_change?: {
+        display_name: string
+        daily_target_limit: number
+        daily_scheduled_runs: number
+        max_douyin_accounts: number
+        queue_priority: number
+        enabled: boolean
+        sort_order: number
+        effective_at: string
+      }
+    }>('/admin/subscription/plan-tiers/' + key(tier), data),
+  deletePlanTier: (tier: string) =>
+    http.delete('/admin/subscription/plan-tiers/' + key(tier)),
   quotaSettings: () => get<{ settings: Array<{ daily_limit: number; effective_at: string; created_at: string }> }>('/admin/subscription/quota-settings'),
   scheduleDailyQuota: (daily_limit: number, effective_mode: 'next_day'|'immediate') => put<{ daily_limit: number; effective_at: string }>('/admin/subscription/quota-settings', { daily_limit, effective_mode }),
   grantPermanentQuota: (target_account: string, amount: number, note: string) => post('/admin/subscription/quota-grants', { target_account, amount, note }),

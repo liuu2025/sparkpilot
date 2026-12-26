@@ -25,6 +25,19 @@ func NewScheduler(queue QueueRepository, executor Executor, permitted bool, enti
 	return &Scheduler{queue: queue, executor: executor, permitted: permitted, entitlements: entitlements, targetUsage: targetUsage}
 }
 
+type TierScheduledLimitRepository interface {
+	TierScheduledLimit(ownerID string, at time.Time) (int, error)
+}
+
+func (s *Scheduler) scheduledLimit(ownerID string, at time.Time) int {
+	if repo, ok := s.queue.(TierScheduledLimitRepository); ok {
+		if limit, err := repo.TierScheduledLimit(ownerID, at); err == nil && limit > 0 {
+			return limit
+		}
+	}
+	return domain.DailyScheduledRunLimit
+}
+
 func (s *Scheduler) DailyUsage(ownerID, douyinUID string) (domain.DailyUsage, error) {
 	now := time.Now()
 	localDate, scheduledUsed, err := s.queue.DailyOperationUsage(ownerID, douyinUID, now)
@@ -33,7 +46,7 @@ func (s *Scheduler) DailyUsage(ownerID, douyinUID string) (domain.DailyUsage, er
 	}
 	result := domain.DailyUsage{
 		LocalDate: localDate,
-		Scheduled: domain.LimitedUsage(scheduledUsed, domain.DailyScheduledRunLimit),
+		Scheduled: domain.LimitedUsage(scheduledUsed, s.scheduledLimit(ownerID, now)),
 	}
 	if s.targetUsage == nil {
 		return domain.DailyUsage{}, errors.New("daily target usage unavailable")
@@ -144,7 +157,7 @@ func (s *Scheduler) PreviewSchedules(ownerID string, now time.Time) ([]domain.Sc
 			config.ScheduleTimes,
 			2,
 			scheduledUsed,
-			domain.DailyScheduledRunLimit,
+			s.scheduledLimit(ownerID, now),
 		)
 		if calculateErr != nil {
 			return nil, calculateErr

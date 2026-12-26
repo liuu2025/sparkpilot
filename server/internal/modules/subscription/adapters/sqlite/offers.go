@@ -14,19 +14,19 @@ func (r Repository) Claim(ownerID, offerID string, now time.Time) (domain.Entitl
 		return domain.Entitlement{}, err
 	}
 	defer tx.Rollback()
-	var kind string
+	var kind, tierCode string
 	var days, fixed sql.NullInt64
-	err = tx.QueryRow(`SELECT validity_type,duration_days,fixed_expires_at FROM package_offers
+	err = tx.QueryRow(`SELECT validity_type,duration_days,fixed_expires_at,tier_code FROM package_offers
       WHERE id=? AND active=1 AND claim_start_at<=? AND claim_end_at>?
       AND (target_user_id IS NULL OR target_user_id=?)`, offerID, now.UTC().UnixMilli(), now.UTC().UnixMilli(), ownerID).
-		Scan(&kind, &days, &fixed)
+		Scan(&kind, &days, &fixed, &tierCode)
 	if errors.Is(err, sql.ErrNoRows) {
 		return domain.Entitlement{}, application.ErrOfferNotFound
 	}
 	if err != nil {
 		return domain.Entitlement{}, err
 	}
-	item, err := insertEntitlement(tx, ownerID, "offer_claim", offerID, kind, days, fixed, "", now)
+	item, err := insertEntitlementWithTier(tx, ownerID, "offer_claim", offerID, tierCode, kind, days, fixed, "", now)
 	if err != nil {
 		if isUnique(err) {
 			return domain.Entitlement{}, application.ErrAlreadyClaimed
@@ -60,14 +60,21 @@ func (r Repository) CreateOffer(adminID string, input domain.CreateOffer, now ti
 	if err != nil {
 		return domain.Offer{}, err
 	}
-	if _, err = tx.Exec(`INSERT INTO admin_audit_log(admin_user_id,action,target_user_id,details_json,created_at)
-	  VALUES(?,'create_package_offer',?,json_object('offer_id',?,'name',?,'validity_type',?,'claim_start_at',?,'claim_end_at',?),?)`,
-		adminID, targetID, id, input.Name, input.ValidityType, input.ClaimStartAt.UTC().UnixMilli(), input.ClaimEndAt.UTC().UnixMilli(), now.UTC().UnixMilli()); err != nil {
+	tier, ok := domain.NormalizePaidTier(input.TierCode)
+	if !ok {
+		return domain.Offer{}, application.ErrInvalidPackage
+	}
+	if err = tierExistsAndEnabled(tx, tier); err != nil {
 		return domain.Offer{}, err
 	}
-	_, err = tx.Exec(`INSERT INTO package_offers(id,name,validity_type,duration_days,fixed_expires_at,
-      claim_start_at,claim_end_at,target_user_id,created_by,created_at) VALUES(?,?,?,?,?,?,?,?,?,?)`,
-		id, input.Name, input.ValidityType, nullableInt(input.DurationDays), nullableTime(input.FixedExpiresAt),
+	if _, err = tx.Exec(`INSERT INTO admin_audit_log(admin_user_id,action,target_user_id,details_json,created_at)
+	  VALUES(?,'create_package_offer',?,json_object('offer_id',?,'name',?,'tier_code',?,'validity_type',?,'claim_start_at',?,'claim_end_at',?),?)`,
+		adminID, targetID, id, input.Name, tier, input.ValidityType, input.ClaimStartAt.UTC().UnixMilli(), input.ClaimEndAt.UTC().UnixMilli(), now.UTC().UnixMilli()); err != nil {
+		return domain.Offer{}, err
+	}
+	_, err = tx.Exec(`INSERT INTO package_offers(id,name,tier_code,validity_type,duration_days,fixed_expires_at,
+      claim_start_at,claim_end_at,target_user_id,created_by,created_at) VALUES(?,?,?,?,?,?,?,?,?,?,?)`,
+		id, input.Name, tier, input.ValidityType, nullableInt(input.DurationDays), nullableTime(input.FixedExpiresAt),
 		input.ClaimStartAt.UTC().UnixMilli(), input.ClaimEndAt.UTC().UnixMilli(), targetID, adminID, now.UTC().UnixMilli())
 	if err != nil {
 		return domain.Offer{}, err
@@ -75,7 +82,7 @@ func (r Repository) CreateOffer(adminID string, input domain.CreateOffer, now ti
 	if err = tx.Commit(); err != nil {
 		return domain.Offer{}, err
 	}
-	return domain.Offer{ID: id, Name: input.Name, ValidityType: input.ValidityType, DurationDays: input.DurationDays,
+	return domain.Offer{ID: id, Name: input.Name, TierCode: tier, ValidityType: input.ValidityType, DurationDays: input.DurationDays,
 		FixedExpiresAt: input.FixedExpiresAt, ClaimStartAt: input.ClaimStartAt.UTC(), ClaimEndAt: input.ClaimEndAt.UTC()}, nil
 }
 
@@ -100,7 +107,7 @@ func (r Repository) Grant(adminID string, input domain.DirectGrant, now time.Tim
 	if input.FixedExpiresAt != nil {
 		fixed = sql.NullInt64{Int64: input.FixedExpiresAt.UTC().UnixMilli(), Valid: true}
 	}
-	item, err := insertEntitlement(tx, ownerID, "admin_grant", "", input.ValidityType, days, fixed, adminID, now)
+	item, err := insertEntitlementWithTier(tx, ownerID, "admin_grant", "", input.TierCode, input.ValidityType, days, fixed, adminID, now)
 	if err != nil {
 		return domain.Entitlement{}, err
 	}

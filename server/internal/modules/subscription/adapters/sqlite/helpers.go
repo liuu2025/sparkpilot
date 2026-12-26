@@ -15,7 +15,7 @@ func scanOffer(row rowScanner) (domain.Offer, error) {
 	var item domain.Offer
 	var days, fixed sql.NullInt64
 	var start, end int64
-	err := row.Scan(&item.ID, &item.Name, &item.ValidityType, &days, &fixed, &start, &end, &item.Claimed)
+	err := row.Scan(&item.ID, &item.Name, &item.ValidityType, &days, &fixed, &start, &end, &item.Claimed, &item.TierCode)
 	if days.Valid {
 		value := int(days.Int64)
 		item.DurationDays = &value
@@ -32,7 +32,7 @@ func scanEntitlement(row rowScanner, now time.Time) (domain.Entitlement, error) 
 	var item domain.Entitlement
 	var days sql.NullInt64
 	var start, end int64
-	err := row.Scan(&item.ID, &item.Source, &item.OfferID, &item.ValidityType, &days, &start, &end)
+	err := row.Scan(&item.ID, &item.Source, &item.OfferID, &item.ValidityType, &days, &start, &end, &item.TierCode)
 	if days.Valid {
 		value := int(days.Int64)
 		item.DurationDays = &value
@@ -43,12 +43,25 @@ func scanEntitlement(row rowScanner, now time.Time) (domain.Entitlement, error) 
 }
 
 func insertEntitlement(tx *sql.Tx, ownerID, source, offerID, kind string, days, fixed sql.NullInt64, grantedBy string, now time.Time) (domain.Entitlement, error) {
+	return insertEntitlementWithTier(tx, ownerID, source, offerID, domain.TierMember, kind, days, fixed, grantedBy, now)
+}
+
+func insertEntitlementWithTier(tx *sql.Tx, ownerID, source, offerID, tierCode, kind string, days, fixed sql.NullInt64, grantedBy string, now time.Time) (domain.Entitlement, error) {
+	tier, ok := domain.NormalizePaidTier(tierCode)
+	if !ok {
+		return domain.Entitlement{}, application.ErrInvalidPackage
+	}
+	if source == "admin_grant" {
+		if err := tierExistsAndEnabled(tx, tier); err != nil {
+			return domain.Entitlement{}, err
+		}
+	}
 	start := now.UTC()
 	end := time.Time{}
 	if kind == "duration" {
 		var latest sql.NullInt64
 		if err := tx.QueryRow(`SELECT MAX(expires_at) FROM package_entitlements
-          WHERE owner_user_id=? AND validity_type='duration' AND terminated_at IS NULL`, ownerID).Scan(&latest); err != nil {
+          WHERE owner_user_id=? AND tier_code=? AND validity_type='duration' AND terminated_at IS NULL`, ownerID, tier).Scan(&latest); err != nil {
 			return domain.Entitlement{}, err
 		}
 		if latest.Valid && time.UnixMilli(latest.Int64).After(start) {
@@ -61,9 +74,9 @@ func insertEntitlement(tx *sql.Tx, ownerID, source, offerID, kind string, days, 
 			return domain.Entitlement{}, application.ErrInvalidPackage
 		}
 	}
-	result, err := tx.Exec(`INSERT INTO package_entitlements(owner_user_id,source,offer_id,validity_type,
-      duration_days,starts_at,expires_at,granted_by,created_at) VALUES(?,?,?,?,?,?,?,?,?)`, ownerID, source,
-		nullableString(offerID), kind, nullableNullInt(days), start.UnixMilli(), end.UnixMilli(), nullableString(grantedBy), now.UTC().UnixMilli())
+	result, err := tx.Exec(`INSERT INTO package_entitlements(owner_user_id,source,offer_id,tier_code,validity_type,
+      duration_days,starts_at,expires_at,granted_by,created_at) VALUES(?,?,?,?,?,?,?,?,?,?)`, ownerID, source,
+		nullableString(offerID), tier, kind, nullableNullInt(days), start.UnixMilli(), end.UnixMilli(), nullableString(grantedBy), now.UTC().UnixMilli())
 	if err != nil {
 		if contains(err.Error(), "hub_redemption_pending") {
 			return domain.Entitlement{}, application.ErrHubPending
@@ -74,7 +87,7 @@ func insertEntitlement(tx *sql.Tx, ownerID, source, offerID, kind string, days, 
 	if err != nil {
 		return domain.Entitlement{}, err
 	}
-	item := domain.Entitlement{ID: id, Source: source, OfferID: offerID, ValidityType: kind, StartsAt: start, ExpiresAt: end,
+	item := domain.Entitlement{ID: id, Source: source, TierCode: tier, OfferID: offerID, ValidityType: kind, StartsAt: start, ExpiresAt: end,
 		CurrentlyActive: !now.Before(start) && now.Before(end)}
 	if days.Valid {
 		value := int(days.Int64)

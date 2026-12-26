@@ -4,6 +4,8 @@ import { useRoute, useRouter } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import PageHeader from '@/shared/components/PageHeader.vue'
 import StatePanel from '@/shared/components/StatePanel.vue'
+import PlanTierTable from '@/modules/subscription/components/PlanTierTable.vue'
+import type { PlanTierConfig } from '@/modules/subscription/domain/types'
 import { adminApi } from '../adapters/api'
 import { dateTime, errorText } from '@/shared/lib/format'
 
@@ -34,9 +36,39 @@ const permanentView = computed<PermanentView>(() =>
 )
 const grantScope = ref<GrantScope>('account')
 const recordScope = ref<RecordScope>('all')
-const settings = ref<Array<{ daily_limit: number; effective_at: string; created_at: string }>>([])
-const dailyLimit = ref(10)
-const effectiveMode = ref<'next_day' | 'immediate'>('next_day')
+const tiers = ref<PlanTierConfig[]>([])
+const tierSnapshots = ref<Record<string, string>>({})
+const tierSnapshotKey = (tier: PlanTierConfig) =>
+  JSON.stringify([
+    tier.display_name.trim(),
+    Number(tier.daily_target_limit),
+    Number(tier.daily_scheduled_runs),
+    Number(tier.max_douyin_accounts),
+    Number(tier.queue_priority),
+    Boolean(tier.enabled),
+    Number(tier.sort_order),
+  ])
+const dirtyTierCodes = computed<Record<string, boolean>>(() => {
+  const map: Record<string, boolean> = {}
+  for (const tier of tiers.value) {
+    const snap = tierSnapshots.value[tier.tier_code]
+    map[tier.tier_code] = snap !== undefined && tierSnapshotKey(tier) !== snap
+  }
+  return map
+})
+const tierEffectiveMode = ref<'next_day' | 'immediate'>('next_day')
+const previewAsUser = ref(false)
+const previewTiers = computed(() => tiers.value.filter((t) => t.enabled))
+const savingTier = ref('')
+const showNewTier = ref(false)
+const creatingTier = ref(false)
+const newTier = reactive({
+  display_name: '',
+  daily_target_limit: 50,
+  max_douyin_accounts: 3,
+  daily_scheduled_runs: 2,
+  queue_priority: 70,
+})
 const settingsLoading = ref(false)
 const settingsError = ref('')
 const ledger = ref<LedgerEntry[]>([])
@@ -74,13 +106,94 @@ async function loadSettings() {
   settingsLoading.value = true
   settingsError.value = ''
   try {
-    const result = await adminApi.quotaSettings()
-    settings.value = result.settings
-    if (settings.value.length) dailyLimit.value = settings.value[0].daily_limit
+    const tierResult = await adminApi.planTiers()
+    tiers.value = tierResult.tiers
+    const snaps: Record<string, string> = {}
+    for (const tier of tierResult.tiers) {
+      snaps[tier.tier_code] = tierSnapshotKey(tier)
+    }
+    tierSnapshots.value = snaps
   } catch (cause) {
     settingsError.value = errorText(cause)
   } finally {
     settingsLoading.value = false
+  }
+}
+
+async function addTier() {
+  const name = newTier.display_name.trim()
+  if (!name) {
+    ElMessage.warning('请填写套餐名称')
+    return
+  }
+  creatingTier.value = true
+  try {
+    await adminApi.createPlanTier({
+      display_name: name,
+      daily_target_limit: Number(newTier.daily_target_limit),
+      max_douyin_accounts: Number(newTier.max_douyin_accounts),
+      daily_scheduled_runs: Number(newTier.daily_scheduled_runs),
+      queue_priority: Number(newTier.queue_priority),
+    })
+    newTier.display_name = ''
+    showNewTier.value = false
+    ElMessage.success(`已新增套餐「${name}」`)
+    await loadSettings()
+  } catch (cause) {
+    ElMessage.error(errorText(cause))
+  } finally {
+    creatingTier.value = false
+  }
+}
+
+async function saveTier(tier: PlanTierConfig) {
+  savingTier.value = tier.tier_code
+  try {
+    const updated = await adminApi.updatePlanTier(tier.tier_code, {
+      display_name: tier.display_name.trim(),
+      daily_target_limit: Number(tier.daily_target_limit),
+      daily_scheduled_runs: Number(tier.daily_scheduled_runs),
+      max_douyin_accounts: Number(tier.max_douyin_accounts),
+      queue_priority: Number(tier.queue_priority),
+      enabled: tier.enabled,
+      sort_order: tier.sort_order,
+      effective_mode: tierEffectiveMode.value,
+    })
+    ElMessage.success(
+      tierEffectiveMode.value === 'immediate'
+        ? `「${updated.display_name}」已立即生效`
+        : `「${updated.display_name}」已保存，将于 ${dateTime(updated.pending_change?.effective_at)} 生效`,
+    )
+    await loadSettings()
+  } catch (cause) {
+    ElMessage.error(errorText(cause))
+  } finally {
+    savingTier.value = ''
+  }
+}
+
+async function toggleTierEnabled(tier: PlanTierConfig) {
+  if (tier.is_default) return
+  tier.enabled = !tier.enabled
+  await saveTier(tier)
+}
+
+async function removeTier(tier: PlanTierConfig) {
+  if (tier.is_default || (tier.usage_count || 0) > 0) return
+  try {
+    await ElMessageBox.confirm(
+      `确认删除套餐「${tier.display_name}」？删除后无法恢复。`,
+      '确认删除套餐',
+      { confirmButtonText: '删除', cancelButtonText: '取消', type: 'warning' },
+    )
+    savingTier.value = tier.tier_code
+    await adminApi.deletePlanTier(tier.tier_code)
+    ElMessage.success(`已删除「${tier.display_name}」`)
+    await loadSettings()
+  } catch (cause) {
+    if (cause !== 'cancel' && cause !== 'close') ElMessage.error(errorText(cause))
+  } finally {
+    savingTier.value = ''
   }
 }
 
@@ -128,33 +241,12 @@ async function selectRecordScope(scope: RecordScope) {
 watch(
   [view, permanentView],
   ([selectedView, selectedPermanentView]) => {
-    if (selectedView === 'daily' && !settings.value.length) void loadSettings()
+    if (selectedView === 'daily' && !tiers.value.length) void loadSettings()
     if (selectedView === 'permanent' && selectedPermanentView === 'records' && !ledger.value.length)
       void loadLedger()
   },
   { immediate: true },
 )
-
-async function saveLimit() {
-  try {
-    await ElMessageBox.confirm(
-      `确认把所有普通平台账号的每日免费额度设为 ${dailyLimit.value} 条？${effectiveMode.value === 'immediate' ? '保存后立即生效，今天已经使用的额度不会清零。' : '将在下一个北京时间零点生效。'}`,
-      '确认额度设置',
-    )
-    busy.value = true
-    const result = await adminApi.scheduleDailyQuota(dailyLimit.value, effectiveMode.value)
-    ElMessage.success(
-      effectiveMode.value === 'immediate'
-        ? '每日免费额度已立即生效'
-        : `已安排于 ${dateTime(result.effective_at)} 生效`,
-    )
-    await loadSettings()
-  } catch (cause) {
-    if (cause !== 'cancel' && cause !== 'close') ElMessage.error(errorText(cause))
-  } finally {
-    busy.value = false
-  }
-}
 
 async function addQuota() {
   try {
@@ -202,23 +294,82 @@ function changeTypeText(value: string, delta = 0) {
 
 <template>
   <div class="content-page stack">
-    <PageHeader title="额度管理" back="/admin" description="设置每日免费额度，发放永久额度并查询额度记录。" />
+    <PageHeader title="额度管理" back="/admin" description="管理套餐档位权益，发放永久额度并查询额度记录。" />
     <div class="pills quota-tabs" role="tablist" aria-label="额度类型">
-      <button :class="{ active: view === 'daily' }" @click="showView('daily')">每日免费额度</button>
+      <button :class="{ active: view === 'daily' }" @click="showView('daily')">套餐权益</button>
       <button :class="{ active: view === 'permanent' }" @click="showView('permanent')">永久额度</button>
     </div>
 
-    <section v-if="view === 'daily'" class="panel form stack">
-      <div><h2>每日免费额度</h2><p class="small muted">每个普通平台账号独立享有，账号内所有抖音号共享。</p></div>
-      <StatePanel :loading="settingsLoading" :error="settingsError" @retry="loadSettings" />
-      <template v-if="!settingsLoading && !settingsError">
-        <label class="field">每日条数<input v-model.number="dailyLimit" type="number" min="0" max="100000"></label>
-        <label class="field">生效时间<select v-model="effectiveMode"><option value="next_day">次日生效（推荐）</option><option value="immediate">立即生效</option></select></label>
-        <p v-if="effectiveMode === 'immediate'" class="notice warn">立即生效不会清零今天已经使用的额度；降低额度后，已使用量可能暂时高于新额度。</p>
-        <button class="btn" :disabled="busy" @click="saveLimit">保存额度设置</button>
-        <p v-if="settings[0]" class="notice">当前或最近设置：{{ settings[0].daily_limit }} 条 · {{ dateTime(settings[0].effective_at) }} 生效</p>
-      </template>
-    </section>
+    <template v-if="view === 'daily'">
+      <section class="panel stack">
+        <div class="row between wrap">
+          <div>
+            <h2>套餐档位配置</h2>
+            <p class="small muted">
+              所有当前有效档位（含默认免费版）对每一项权益各自取最大值生效；调高免费版每日条数即可做节假日全员免费，设为 0 则关闭免费模式。
+            </p>
+          </div>
+          <div class="tier-toolbar">
+            <button
+              type="button"
+              class="btn secondary"
+              @click="previewAsUser = !previewAsUser"
+            >
+              {{ previewAsUser ? '返回编辑' : '用户视角预览' }}
+            </button>
+            <button
+              v-if="!previewAsUser"
+              type="button"
+              class="btn"
+              @click="showNewTier = !showNewTier"
+            >
+              {{ showNewTier ? '收起' : '+ 新增套餐' }}
+            </button>
+          </div>
+        </div>
+
+        <p v-if="previewAsUser" class="notice">
+          当前为普通用户可见效果（仅展示已启用档位；高亮行模拟用户当前所在档位）。
+        </p>
+
+        <div v-if="!previewAsUser" class="effective-mode-bar">
+          <label class="effective-mode-label">
+            <span>保存生效时间</span>
+            <select v-model="tierEffectiveMode">
+              <option value="next_day">次日零点生效（默认）</option>
+              <option value="immediate">立即生效</option>
+            </select>
+          </label>
+          <p v-if="tierEffectiveMode === 'immediate'" class="small muted">
+            立即生效不会清零今日已用额度；调低后已用量可能暂时高于新上限。
+          </p>
+        </div>
+
+        <form v-if="showNewTier && !previewAsUser" class="new-tier-bar" @submit.prevent="addTier">
+          <label class="field">套餐名称<input v-model.trim="newTier.display_name" maxlength="40" required placeholder="例如 超级会员 / 工作室版"></label>
+          <label class="field">每日条数（条）<input v-model.number="newTier.daily_target_limit" type="number" min="0" max="10000" required></label>
+          <label class="field">绑定抖音号（1–50）<input v-model.number="newTier.max_douyin_accounts" type="number" min="1" max="50" required></label>
+          <label class="field">每日定时（1–10次）<input v-model.number="newTier.daily_scheduled_runs" type="number" min="1" max="10" required></label>
+          <label class="field">队列优先级（0–100）<input v-model.number="newTier.queue_priority" type="number" min="0" max="100" required></label>
+          <button type="submit" class="btn new-tier-submit" :disabled="creatingTier">
+            {{ creatingTier ? '添加中…' : '添加' }}
+          </button>
+        </form>
+
+        <StatePanel :loading="settingsLoading" :error="settingsError" @retry="loadSettings" />
+        <PlanTierTable
+          v-if="!settingsLoading && !settingsError"
+          :tiers="previewAsUser ? previewTiers : tiers"
+          :editable="!previewAsUser"
+          :current-tier-code="previewAsUser ? 'free' : ''"
+          :saving-code="savingTier"
+          :dirty-codes="dirtyTierCodes"
+          @save="saveTier"
+          @toggle="toggleTierEnabled"
+          @remove="removeTier"
+        />
+      </section>
+    </template>
 
     <template v-else>
       <div class="pills permanent-tabs" role="tablist" aria-label="永久额度内容">
@@ -274,6 +425,60 @@ function changeTypeText(value: string, delta = 0) {
 .quota-tabs,
 .permanent-tabs,
 .record-tabs { align-self: start; }
+.new-tier-bar {
+  display: grid;
+  grid-template-columns: 1.6fr repeat(4, 1fr) auto;
+  gap: 10px;
+  align-items: end;
+  padding: 14px;
+  border: 1px dashed var(--primary-border);
+  border-radius: 12px;
+  background: var(--surface-soft);
+}
+
+.new-tier-submit {
+  min-height: 44px;
+  white-space: nowrap;
+}
+
+.tier-toolbar {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.effective-mode-bar {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px 14px;
+}
+
+.effective-mode-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 13px;
+  color: var(--text-secondary);
+}
+
+.effective-mode-label select {
+  min-height: 36px;
+  padding: 4px 10px;
+  font-size: 13px;
+}
+
+@media (max-width: 900px) {
+  .new-tier-bar {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .new-tier-bar .field:first-child,
+  .new-tier-submit {
+    grid-column: 1 / -1;
+  }
+}
+
 .permanent-tabs { margin-top: -4px; }
 .form { width: min(100%, 720px); }
 .scope-picker { display: grid; gap: 10px; margin: 0; padding: 0; border: 0; }

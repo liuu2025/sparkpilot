@@ -119,8 +119,17 @@ func TestWithdrawOfferPreservesClaimsAndBlocksNewClaims(t *testing.T) {
 	}
 }
 
+func grantMemberEntitlement(t *testing.T, repo Repository, ownerID string) {
+	t.Helper()
+	if _, err := repo.DB.Exec(`INSERT INTO package_entitlements(owner_user_id,source,tier_code,validity_type,duration_days,starts_at,expires_at,created_at)
+	  VALUES(?,'admin_grant','member','duration',30,0,4102444800000,0)`, ownerID); err != nil {
+		t.Fatal(err)
+	}
+}
+
 func TestDailyTargetQuotaIsPerDouyinAndAdminUnlimited(t *testing.T) {
 	repository := testRepository(t)
+	grantMemberEntitlement(t, repository, "user")
 	now := time.Date(2026, 9, 28, 10, 0, 0, 0, time.UTC)
 	for _, item := range []struct{ id, uid string }{{"test-run-1", "a"}, {"test-run-2", "a"}, {"test-run-3", "a"}, {"test-run-4", "b"}, {"test-run-5", "a"}} {
 		insertQuotaTestRun(t, repository, item.id, "user", item.uid, now)
@@ -158,18 +167,22 @@ func TestDailyTargetQuotaIsPerDouyinAndAdminUnlimited(t *testing.T) {
 		t.Fatalf("ordinary usage used=%d limit=%d unlimited=%v err=%v", used, limit, unlimited, err)
 	}
 	used, limit, unlimited, err = repository.DailyTargetUsage("admin", "root", now)
-	if err != nil || used != 0 || limit != domain.LegacyDailyTargetLimit || !unlimited {
+	if err != nil || used != 0 || limit != 0 || !unlimited {
 		t.Fatalf("admin usage used=%d limit=%d unlimited=%v err=%v", used, limit, unlimited, err)
 	}
 }
 
 func TestAccountWideQuotaUsesPermanentBalanceAndRunReservationIsIdempotent(t *testing.T) {
 	repository := testRepository(t)
+	grantMemberEntitlement(t, repository, "user")
 	now := time.Date(2026, 10, 12, 10, 0, 0, 0, time.UTC)
 	if _, err := repository.DB.Exec(`DELETE FROM daily_quota_settings`); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := repository.DB.Exec(`INSERT INTO daily_quota_settings(daily_limit,effective_at,created_at) VALUES(10,?,?)`, now.Add(-time.Hour).UnixMilli(), now.Add(-time.Hour).UnixMilli()); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := repository.DB.Exec(`UPDATE plan_tier_configs SET daily_target_limit=10 WHERE tier_code='member'`); err != nil {
 		t.Fatal(err)
 	}
 	for _, item := range []struct{ id, uid string }{{"modern-1", "a"}, {"modern-2", "b"}, {"modern-3", "b"}} {
@@ -258,6 +271,7 @@ func TestDailyQuotaChangeSupportsNextDayAndImmediateModes(t *testing.T) {
 	}
 
 	local := testRepository(t)
+	grantMemberEntitlement(t, local, "user")
 	setting, err = local.ScheduleDailyQuota("admin", 7, "immediate", now)
 	if err != nil {
 		t.Fatal(err)
@@ -276,6 +290,9 @@ func TestDailyQuotaChangeSupportsNextDayAndImmediateModes(t *testing.T) {
 
 func TestLongTermAuthorizationActivatesWithoutChangingTimedPackages(t *testing.T) {
 	repository := testRepository(t)
+	if _, err := repository.DB.Exec(`UPDATE plan_tier_configs SET daily_target_limit=0 WHERE tier_code='free'`); err != nil {
+		t.Fatal(err)
+	}
 	now := time.Date(2026, 10, 12, 10, 0, 0, 0, time.UTC)
 	active, err := repository.HasActive("user", now)
 	if err != nil || active {
@@ -330,6 +347,7 @@ func TestPermanentQuotaCodeRedeemsOnceAndAddsLedgerBalance(t *testing.T) {
 
 func TestDailyTargetQuotaFollowsDouyinOwnershipTransfer(t *testing.T) {
 	repository := testRepository(t)
+	grantMemberEntitlement(t, repository, "user")
 	now := time.Date(2026, 9, 28, 10, 0, 0, 0, time.UTC)
 	insertQuotaTestRun(t, repository, "test-run-7", "user", "a", now)
 	first, err := repository.ReserveDailyTargets("user", "a", "test-run-7", 22, now)
@@ -340,6 +358,7 @@ func TestDailyTargetQuotaFollowsDouyinOwnershipTransfer(t *testing.T) {
       VALUES('new-user','100002','user','s','h')`); err != nil {
 		t.Fatal(err)
 	}
+	grantMemberEntitlement(t, repository, "new-user")
 	if _, err = repository.DB.Exec("UPDATE douyin_accounts SET owner_user_id='new-user',management_order=1 WHERE uid='a'"); err != nil {
 		t.Fatal(err)
 	}

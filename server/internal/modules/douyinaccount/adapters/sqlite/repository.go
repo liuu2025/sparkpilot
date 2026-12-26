@@ -56,7 +56,11 @@ func (r Repository) Save(ctx context.Context, identity domain.Identity, state []
 		if countErr := tx.QueryRow("SELECT COUNT(*) FROM douyin_accounts WHERE owner_user_id=? AND active=1", owner).Scan(&count); countErr != nil {
 			return countErr
 		}
-		if count >= 2 {
+		limit, limitErr := ownerAccountLimit(tx, owner, role, ownerLifecycle, time.Now().UTC().UnixMilli())
+		if limitErr != nil {
+			return limitErr
+		}
+		if count >= limit {
 			return application.ErrAccountLimit
 		}
 	}
@@ -232,12 +236,38 @@ func (r Repository) List(ownerID string) ([]domain.Account, error) {
 	return accounts, nil
 }
 
+func ownerAccountLimit(q interface{ QueryRow(string, ...any) *sql.Row }, ownerID, role string, lifecycle int, nowMS int64) (int, error) {
+	if role == "admin" {
+		return 2, nil
+	}
+	var limit int
+	err := q.QueryRow(`SELECT COALESCE(MAX(CASE WHEN s.effective_at IS NOT NULL AND s.effective_at<=? THEN s.max_douyin_accounts ELSE ptc.max_douyin_accounts END),1)
+	  FROM plan_tier_configs ptc
+	  LEFT JOIN plan_tier_scheduled_changes s ON s.tier_code=ptc.tier_code
+	  WHERE ptc.tier_code='free'
+	     OR ptc.tier_code IN (
+	       SELECT DISTINCT tier_code FROM package_entitlements
+	       WHERE owner_user_id=? AND starts_at<=? AND expires_at>? AND terminated_at IS NULL
+	       UNION
+	       SELECT DISTINCT tier_code FROM long_term_authorizations
+	       WHERE owner_user_id=? AND owner_lifecycle_no=? AND revoked_at IS NULL
+	     )`, nowMS, ownerID, nowMS, nowMS, ownerID, lifecycle).Scan(&limit)
+	if errors.Is(err, sql.ErrNoRows) {
+		return 1, nil
+	}
+	return limit, err
+}
+
 func (r Repository) Capacity(ownerID string) (*int, error) {
 	var role string
-	if err := r.DB.QueryRow("SELECT role FROM platform_users WHERE id=?", ownerID).Scan(&role); err != nil {
+	var lifecycle int
+	if err := r.DB.QueryRow("SELECT role,account_lifecycle_no FROM platform_users WHERE id=?", ownerID).Scan(&role, &lifecycle); err != nil {
 		return nil, err
 	}
-	value := 2
+	value, err := ownerAccountLimit(r.DB, ownerID, role, lifecycle, time.Now().UTC().UnixMilli())
+	if err != nil {
+		return nil, err
+	}
 	return &value, nil
 }
 

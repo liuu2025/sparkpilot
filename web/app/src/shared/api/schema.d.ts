@@ -2031,6 +2031,197 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/subscription/plan-tiers": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 查询全部套餐档位配置 */
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description 档位列表 */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            tiers: components["schemas"]["PlanTierConfig"][];
+                        };
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/subscription/plan-tiers": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 管理员查询全部套餐档位配置 */
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description 档位列表 */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            tiers: components["schemas"]["PlanTierConfig"][];
+                        };
+                    };
+                };
+                403: components["responses"]["Error"];
+            };
+        };
+        put?: never;
+        /** 管理员新增自定义套餐档位 */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": {
+                        tier_code?: string;
+                        display_name: string;
+                        daily_target_limit: number;
+                        daily_scheduled_runs: number;
+                        max_douyin_accounts: number;
+                        queue_priority: number;
+                        sort_order?: number;
+                    };
+                };
+            };
+            responses: {
+                /** @description 新增后的档位配置 */
+                201: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["PlanTierConfig"];
+                    };
+                };
+                400: components["responses"]["Error"];
+                403: components["responses"]["Error"];
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/subscription/plan-tiers/{tier}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** 管理员更新指定套餐档位的名称、额度、启停与限制 */
+        put: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    tier: string;
+                };
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": {
+                        display_name?: string;
+                        daily_target_limit: number;
+                        daily_scheduled_runs: number;
+                        max_douyin_accounts: number;
+                        queue_priority: number;
+                        enabled?: boolean;
+                        sort_order?: number;
+                        /**
+                         * @description 默认 next_day（次日北京时间零点生效）
+                         * @enum {string}
+                         */
+                        effective_mode?: "next_day" | "immediate";
+                    };
+                };
+            };
+            responses: {
+                /** @description 更新后的档位配置 */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["PlanTierConfig"];
+                    };
+                };
+                400: components["responses"]["Error"];
+                403: components["responses"]["Error"];
+            };
+        };
+        post?: never;
+        /** 管理员删除未被引用的自定义套餐档位 */
+        delete: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    tier: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description 已删除 */
+                204: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+                400: components["responses"]["Error"];
+                403: components["responses"]["Error"];
+                409: components["responses"]["Error"];
+            };
+        };
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/admin/subscription/quota-settings": {
         parameters: {
             query?: never;
@@ -4808,6 +4999,8 @@ export interface components {
         PackageValidityInput: {
             /** @enum {string} */
             validity_type: "duration" | "fixed_date";
+            /** @description 套餐档位代码，默认 member */
+            tier_code?: string;
             /**
              * @description validity_type=duration时必填
              * @enum {integer}
@@ -4831,6 +5024,7 @@ export interface components {
         PackageOffer: {
             id: string;
             name: string;
+            tier_code?: string;
             /** @enum {string} */
             validity_type: "duration" | "fixed_date";
             /** @enum {integer} */
@@ -4846,6 +5040,7 @@ export interface components {
         AdminPackageOffer: {
             id: string;
             name: string;
+            tier_code?: string;
             /** @enum {string} */
             validity_type: "duration" | "fixed_date";
             /** @enum {integer} */
@@ -4879,6 +5074,7 @@ export interface components {
             id: number;
             /** @enum {string} */
             source: "offer_claim" | "admin_grant" | "redemption_code";
+            tier_code?: string;
             offer_id?: string;
             /** @enum {string} */
             validity_type: "duration" | "fixed_date";
@@ -4937,6 +5133,7 @@ export interface components {
             masked_code: string;
             /** @description 仅管理员显式显示接口返回 */
             code?: string;
+            tier_code?: string;
             duration_days: number;
             /** @enum {string} */
             status: "unused" | "redeemed" | "revoked";
@@ -5077,10 +5274,39 @@ export interface components {
             seen_revision: number;
             unread: boolean;
         };
+        PlanTierConfig: {
+            tier_code: string;
+            display_name: string;
+            daily_target_limit: number;
+            daily_scheduled_runs: number;
+            max_douyin_accounts: number;
+            queue_priority: number;
+            is_default: boolean;
+            enabled: boolean;
+            sort_order: number;
+            usage_count?: number;
+            /** Format: date-time */
+            updated_at: string;
+            pending_change?: {
+                display_name: string;
+                daily_target_limit: number;
+                daily_scheduled_runs: number;
+                max_douyin_accounts: number;
+                queue_priority: number;
+                enabled: boolean;
+                sort_order: number;
+                /** Format: date-time */
+                effective_at: string;
+            };
+        };
         SubscriptionStatus: {
             /** @description 仅管理员为true */
             unlimited: boolean;
             active: boolean;
+            tier_code?: string;
+            tier_name?: string;
+            tier_limits?: components["schemas"]["PlanTierConfig"];
+            tiers?: components["schemas"]["PlanTierConfig"][];
             /** @description 当前每日免费额度；管理员省略 */
             daily_target_limit?: number;
             long_term_authorized: boolean;

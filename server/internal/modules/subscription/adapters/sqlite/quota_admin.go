@@ -229,6 +229,11 @@ func (r Repository) ScheduleDailyQuota(adminID string, limit int, effectiveMode 
 	if err != nil {
 		return domain.DailyQuotaSetting{}, err
 	}
+	if effectiveMode == "immediate" {
+		if _, err = tx.Exec(`UPDATE plan_tier_configs SET daily_target_limit=?,updated_at=?,updated_by=? WHERE tier_code='member'`, limit, now.UTC().UnixMilli(), adminID); err != nil {
+			return domain.DailyQuotaSetting{}, err
+		}
+	}
 	_, err = tx.Exec(`INSERT INTO admin_audit_log(admin_user_id,action,details_json,created_at) VALUES(?,'schedule_daily_quota',json_object('daily_limit',?,'effective_at',?,'effective_mode',?),?)`, adminID, limit, effective.UnixMilli(), effectiveMode, now.UTC().UnixMilli())
 	if err != nil {
 		return domain.DailyQuotaSetting{}, err
@@ -304,7 +309,7 @@ func (r Repository) BulkGrant(adminID string, input domain.BulkGrant, now time.T
 		fixed = sql.NullInt64{Int64: input.FixedExpiresAt.UTC().UnixMilli(), Valid: true}
 	}
 	for _, id := range ids {
-		item, e := insertEntitlement(tx, id, "admin_grant", "", input.ValidityType, days, fixed, adminID, now)
+		item, e := insertEntitlementWithTier(tx, id, "admin_grant", "", input.TierCode, input.ValidityType, days, fixed, adminID, now)
 		if e != nil {
 			return domain.BulkGrantResult{}, e
 		}

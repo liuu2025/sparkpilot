@@ -454,3 +454,67 @@ func TestScheduledRetrySafetyAndDailyCap(t *testing.T) {
 		t.Fatalf("expected disabled retry cancelled, got %s err=%v", retryStatus, err)
 	}
 }
+
+func TestTierPriorityAndFreeDailyLimit(t *testing.T) {
+	repository := openQueueTestDB(t)
+	// Remove entitlements for u1 and u2 so we control tiers explicitly.
+	if _, err := repository.DB.Exec(`DELETE FROM package_entitlements`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := repository.DB.Exec(`INSERT INTO platform_users(id,account,role,password_salt,password_hash) VALUES('u3','300','user','s','h')`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := repository.DB.Exec(`INSERT INTO douyin_accounts(uid,owner_user_id,douyin_id,nickname,management_order,automatic_sending_enabled,storage_state) VALUES('c1','u3','c1','c1',1,1,'{}')`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := repository.DB.Exec(`INSERT INTO automation_settings(douyin_uid,message_text,schedule_first_minute) VALUES('c1','hi',671)`); err != nil {
+		t.Fatal(err)
+	}
+	// Add custom SVIP tier dynamically (priority 90).
+	if _, err := repository.DB.Exec(`INSERT INTO plan_tier_configs(tier_code,display_name,daily_target_limit,daily_scheduled_runs,max_douyin_accounts,queue_priority,is_default,enabled,sort_order)
+	  VALUES('svip','超级会员',100,2,5,90,0,1,20)`); err != nil {
+		t.Fatal(err)
+	}
+	// u1=free, u2=member, u3=svip.
+	now := time.Date(2026, 9, 27, 11, 16, 0, 0, time.FixedZone("CST", 8*60*60))
+	if _, err := repository.DB.Exec(`INSERT INTO package_entitlements(owner_user_id,source,tier_code,validity_type,duration_days,starts_at,expires_at,created_at) VALUES
+	  ('u2','admin_grant','member','duration',30,0,4102444800000,0),
+	  ('u3','admin_grant','svip','duration',30,0,4102444800000,0)`); err != nil {
+		t.Fatal(err)
+	}
+	// Free user u1 runs first in created_seq, but SVIP u3 and member u2 must jump ahead.
+	for _, row := range [][2]string{{"u1", "a1"}, {"u2", "b1"}, {"u3", "c1"}} {
+		if _, err := repository.DB.Exec(`INSERT INTO execution_queue(owner_user_id,douyin_uid,source,ready_at,message_text) VALUES(?,?,'test',?,'hello')`,
+			row[0], row[1], now.UTC().UnixMilli()); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for i, want := range []string{"c1", "b1", "a1"} {
+		job, err := repository.ClaimNext(now)
+		if err != nil || job.DouyinUID != want {
+			t.Fatalf("claim %d: got=%s want=%s err=%v", i, job.DouyinUID, want, err)
+		}
+		if err = repository.Complete(job.ID, "", "", now); err != nil {
+			t.Fatal(err)
+		}
+	}
+	// When free daily_target_limit=0, scheduler skips free user's automatic run.
+	if _, err := repository.DB.Exec(`UPDATE douyin_accounts SET automatic_sending_enabled=1 WHERE uid IN ('a1','b1')`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := repository.DB.Exec(`UPDATE plan_tier_configs SET daily_target_limit=0 WHERE tier_code='free'`); err != nil {
+		t.Fatal(err)
+	}
+	count, err := repository.EnqueueDueScheduled(now, 10*time.Minute)
+	if err != nil || count != 2 { // b1 (member) + c1 (svip); a1 (free=0) skipped
+		t.Fatalf("free=0 enqueue count=%d want=2 err=%v", count, err)
+	}
+	// Raise free daily_target_limit to 5 -> free user is automatically eligible again with 1 run/day.
+	if _, err := repository.DB.Exec(`UPDATE plan_tier_configs SET daily_target_limit=5 WHERE tier_code='free'`); err != nil {
+		t.Fatal(err)
+	}
+	count, err = repository.EnqueueDueScheduled(now, 10*time.Minute)
+	if err != nil || count != 1 {
+		t.Fatalf("free=5 enqueue count=%d want=1 err=%v", count, err)
+	}
+}

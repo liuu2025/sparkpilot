@@ -12,20 +12,33 @@ type Repository struct {
 }
 
 func (r Repository) Status(ownerID string, now time.Time) (domain.Status, error) {
-	var role string
-	if err := r.DB.QueryRow("SELECT role FROM platform_users WHERE id=?", ownerID).Scan(&role); err != nil {
-		return domain.Status{}, err
-	}
-	quota, err := r.quotaStatus(ownerID, now)
+	tier, unlimited, longTerm, err := resolveEffectiveTier(r.DB, ownerID, now)
 	if err != nil {
 		return domain.Status{}, err
 	}
+	quota, err := r.quotaStatusWithTier(ownerID, tier, now)
+	if err != nil {
+		return domain.Status{}, err
+	}
+	tiers, _ := listAllTierConfigs(r.DB, true, now)
 	limit := quota.DailyLimit
-	status := domain.Status{Unlimited: role == "admin", DailyTargetLimit: &limit, Entitlements: []domain.Entitlement{}, Quota: quota}
+	status := domain.Status{
+		Unlimited:          unlimited,
+		TierCode:           tier.TierCode,
+		TierName:           tier.DisplayName,
+		TierLimits:         tier,
+		Tiers:              tiers,
+		DailyTargetLimit:   &limit,
+		Entitlements:       []domain.Entitlement{},
+		LongTermAuthorized: longTerm,
+		Quota:              quota,
+	}
 	if status.Unlimited {
 		status.Active, status.DailyTargetLimit = true, nil
+	} else if longTerm {
+		status.Active = true
 	}
-	rows, err := r.DB.Query(`SELECT id,source,COALESCE(offer_id,''),validity_type,duration_days,starts_at,expires_at
+	rows, err := r.DB.Query(`SELECT id,source,COALESCE(offer_id,''),validity_type,duration_days,starts_at,expires_at,tier_code
 	  FROM package_entitlements WHERE owner_user_id=? AND expires_at>? AND terminated_at IS NULL ORDER BY starts_at,id`, ownerID, now.UTC().UnixMilli())
 	if err != nil {
 		return domain.Status{}, err
@@ -44,26 +57,16 @@ func (r Repository) Status(ownerID string, now time.Time) (domain.Status, error)
 	if err = rows.Err(); err != nil {
 		return domain.Status{}, err
 	}
-	if role != "admin" {
-		var lifecycle int
-		if err = r.DB.QueryRow(`SELECT account_lifecycle_no FROM platform_users WHERE id=?`, ownerID).Scan(&lifecycle); err != nil {
-			return domain.Status{}, err
-		}
-		if err = r.DB.QueryRow(`SELECT EXISTS(SELECT 1 FROM long_term_authorizations WHERE owner_user_id=? AND owner_lifecycle_no=? AND revoked_at IS NULL)`, ownerID, lifecycle).Scan(&status.LongTermAuthorized); err != nil {
-			return domain.Status{}, err
-		}
-		if status.LongTermAuthorized {
-			status.Active = true
-		}
-	}
-	if status.Active && !status.Unlimited {
+	if !status.Unlimited && !longTerm && status.Active {
 		coverageEnd := now.UTC()
 		for _, item := range status.Entitlements {
-			if !item.StartsAt.After(coverageEnd) && item.ExpiresAt.After(coverageEnd) {
+			if !item.StartsAt.After(coverageEnd) && item.ExpiresAt.After(coverageEnd) && (status.TierCode == "" || item.TierCode == status.TierCode) {
 				coverageEnd = item.ExpiresAt
 			}
 		}
-		status.ActiveUntil = &coverageEnd
+		if coverageEnd.After(now.UTC()) {
+			status.ActiveUntil = &coverageEnd
+		}
 	}
 	return status, nil
 }
@@ -74,15 +77,15 @@ func (r Repository) Summary(ownerID string, now time.Time) (domain.Summary, erro
 		return domain.Summary{}, err
 	}
 	if status.Unlimited {
-		return domain.Summary{State: "unlimited"}, nil
+		return domain.Summary{State: "unlimited", TierCode: status.TierCode, TierName: status.TierName}, nil
 	}
 	if status.Active {
-		return domain.Summary{State: "active", ActiveUntil: status.ActiveUntil}, nil
+		return domain.Summary{State: "active", TierCode: status.TierCode, TierName: status.TierName, ActiveUntil: status.ActiveUntil}, nil
 	}
 	for _, item := range status.Entitlements {
 		if item.StartsAt.After(now) {
 			value := item.StartsAt
-			return domain.Summary{State: "scheduled", NextStartsAt: &value}, nil
+			return domain.Summary{State: "scheduled", TierCode: status.TierCode, TierName: status.TierName, NextStartsAt: &value}, nil
 		}
 	}
 	var expired sql.NullInt64
@@ -92,15 +95,15 @@ func (r Repository) Summary(ownerID string, now time.Time) (domain.Summary, erro
 	}
 	if expired.Valid {
 		value := time.UnixMilli(expired.Int64).UTC()
-		return domain.Summary{State: "expired", LastExpiredAt: &value}, nil
+		return domain.Summary{State: "expired", TierCode: status.TierCode, TierName: status.TierName, LastExpiredAt: &value}, nil
 	}
-	return domain.Summary{State: "none"}, nil
+	return domain.Summary{State: "none", TierCode: status.TierCode, TierName: status.TierName}, nil
 }
 
 func (r Repository) ListOffers(ownerID string, now time.Time) ([]domain.Offer, error) {
 	rows, err := r.DB.Query(`SELECT o.id,o.name,o.validity_type,o.duration_days,o.fixed_expires_at,
       o.claim_start_at,o.claim_end_at,EXISTS(SELECT 1 FROM package_entitlements e
-      WHERE e.offer_id=o.id AND e.owner_user_id=?)
+      WHERE e.offer_id=o.id AND e.owner_user_id=?),o.tier_code
       FROM package_offers o WHERE o.active=1 AND o.claim_start_at<=? AND o.claim_end_at>?
       AND (o.target_user_id IS NULL OR o.target_user_id=?) ORDER BY o.created_at,o.id`,
 		ownerID, now.UTC().UnixMilli(), now.UTC().UnixMilli(), ownerID)
@@ -120,17 +123,13 @@ func (r Repository) ListOffers(ownerID string, now time.Time) ([]domain.Offer, e
 }
 
 func (r Repository) HasActive(ownerID string, at time.Time) (bool, error) {
-	var role string
-	var lifecycle int
-	if err := r.DB.QueryRow("SELECT role,account_lifecycle_no FROM platform_users WHERE id=?", ownerID).Scan(&role, &lifecycle); err != nil {
+	tier, unlimited, longTerm, err := resolveEffectiveTier(r.DB, ownerID, at)
+	if err != nil {
 		return false, err
 	}
-	if role == "admin" {
+	if unlimited || longTerm || tier.TierCode == domain.TierMember || tier.TierCode == domain.TierSVIP {
 		return true, nil
 	}
-	var active bool
-	err := r.DB.QueryRow(`SELECT EXISTS(SELECT 1 FROM package_entitlements
-	  WHERE owner_user_id=? AND starts_at<=? AND expires_at>? AND terminated_at IS NULL)
-	  OR EXISTS(SELECT 1 FROM long_term_authorizations WHERE owner_user_id=? AND owner_lifecycle_no=? AND revoked_at IS NULL)`, ownerID, at.UTC().UnixMilli(), at.UTC().UnixMilli(), ownerID, lifecycle).Scan(&active)
-	return active, err
+	// Free tier grants active access automatically when its daily limit > 0.
+	return tier.DailyTargetLimit > 0, nil
 }

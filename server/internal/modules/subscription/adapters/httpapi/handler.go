@@ -42,6 +42,11 @@ func (h Handler) Register(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/v1/admin/subscription/grants/bulk-estimate", h.guard(h.bulkGrantEstimate))
 	mux.HandleFunc("POST /api/v1/admin/subscription/grants/bulk", h.guard(h.bulkGrant))
 	mux.HandleFunc("GET /api/v1/admin/subscription/entitlements", h.guard(h.adminEntitlements))
+	mux.HandleFunc("GET /api/v1/subscription/plan-tiers", h.guard(h.planTiers))
+	mux.HandleFunc("GET /api/v1/admin/subscription/plan-tiers", h.guard(h.adminPlanTiers))
+	mux.HandleFunc("POST /api/v1/admin/subscription/plan-tiers", h.guard(h.createPlanTier))
+	mux.HandleFunc("PUT /api/v1/admin/subscription/plan-tiers/{tier}", h.guard(h.updatePlanTier))
+	mux.HandleFunc("DELETE /api/v1/admin/subscription/plan-tiers/{tier}", h.guard(h.deletePlanTier))
 	mux.HandleFunc("GET /api/v1/subscription/quota-ledger", h.guard(h.quotaLedger))
 	mux.HandleFunc("GET /api/v1/admin/subscription/quota-settings", h.guard(h.quotaSettings))
 	mux.HandleFunc("PUT /api/v1/admin/subscription/quota-settings", h.guard(h.scheduleQuota))
@@ -281,7 +286,7 @@ func writeServiceError(w http.ResponseWriter, err error) {
 		status = http.StatusNotFound
 	case errors.Is(err, application.ErrOfferNotFound):
 		status = http.StatusNotFound
-	case errors.Is(err, application.ErrCodeUsed), errors.Is(err, application.ErrCodeRevoked), errors.Is(err, application.ErrCodeAlreadyOwned), errors.Is(err, application.ErrOfferWithdrawn), errors.Is(err, application.ErrOfferEnded):
+	case errors.Is(err, application.ErrCodeUsed), errors.Is(err, application.ErrCodeRevoked), errors.Is(err, application.ErrCodeAlreadyOwned), errors.Is(err, application.ErrOfferWithdrawn), errors.Is(err, application.ErrOfferEnded), errors.Is(err, application.ErrTierInUse):
 		status = http.StatusConflict
 	}
 	write(w, status, map[string]string{"error": err.Error()})
@@ -418,6 +423,7 @@ func (h Handler) claim(w http.ResponseWriter, r *http.Request) {
 type packageInput struct {
 	RequestID      string `json:"request_id"`
 	Name           string `json:"name"`
+	TierCode       string `json:"tier_code"`
 	ValidityType   string `json:"validity_type"`
 	DurationDays   *int   `json:"duration_days"`
 	FixedExpiresAt string `json:"fixed_expires_at"`
@@ -439,7 +445,7 @@ func (h Handler) createOffer(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	owner, _ := h.Owner(r)
-	result, err := h.Service.CreateOffer(owner, domain.CreateOffer{Name: input.Name, ValidityType: input.ValidityType,
+	result, err := h.Service.CreateOffer(owner, domain.CreateOffer{Name: input.Name, TierCode: input.TierCode, ValidityType: input.ValidityType,
 		DurationDays: input.DurationDays, FixedExpiresAt: fixed, ClaimStartAt: claimStart, ClaimEndAt: claimEnd,
 		TargetAccount: input.TargetAccount})
 	if err != nil {
@@ -550,7 +556,7 @@ func (h Handler) grant(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	owner, _ := h.Owner(r)
-	result, err := h.Service.Grant(owner, domain.DirectGrant{TargetAccount: input.TargetAccount,
+	result, err := h.Service.Grant(owner, domain.DirectGrant{TargetAccount: input.TargetAccount, TierCode: input.TierCode,
 		ValidityType: input.ValidityType, DurationDays: input.DurationDays, FixedExpiresAt: fixed})
 	if err != nil {
 		status := http.StatusBadRequest
@@ -583,7 +589,7 @@ func (h Handler) bulkGrant(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	admin, _ := h.Owner(r)
-	result, err := h.Service.BulkGrant(admin, domain.BulkGrant{RequestID: input.RequestID, ValidityType: input.ValidityType, DurationDays: input.DurationDays, FixedExpiresAt: fixed})
+	result, err := h.Service.BulkGrant(admin, domain.BulkGrant{RequestID: input.RequestID, TierCode: input.TierCode, ValidityType: input.ValidityType, DurationDays: input.DurationDays, FixedExpiresAt: fixed})
 	if err != nil {
 		writeServiceError(w, err)
 		return

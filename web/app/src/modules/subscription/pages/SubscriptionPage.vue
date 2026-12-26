@@ -13,6 +13,7 @@ import { dateTime, errorText } from '@/shared/lib/format'
 import { invalidateResourceCache, loadFreshCachedResource } from '@/shared/lib/resourceCache'
 import type { Entitlement, QuotaLedgerEntry } from '../domain/types'
 import HubRedemptionStatus from '../components/HubRedemptionStatus.vue'
+import PlanTierTable from '../components/PlanTierTable.vue'
 import type { HubRedemption } from '../domain/types'
 
 type Section = 'quota' | 'redeem' | 'offers' | 'history' | 'help'
@@ -33,6 +34,30 @@ const { data, error, loading, load } = useResource(
   undefined,
   { key: 'subscription:overview', staleTime: 30_000 },
 )
+
+const tierExpiries = computed<Record<string, string>>(() => {
+  const status = data.value?.status
+  if (!status || status.unlimited) return {}
+  const nowMs = Date.now()
+  const byTier: Record<string, Array<{ start: number; end: number }>> = {}
+  for (const item of status.entitlements || []) {
+    const code = item.tier_code || 'member'
+    const start = Date.parse(item.starts_at)
+    const end = Date.parse(item.expires_at)
+    if (!Number.isFinite(start) || !Number.isFinite(end) || end <= nowMs) continue
+    ;(byTier[code] ||= []).push({ start, end })
+  }
+  const out: Record<string, string> = {}
+  for (const [code, ranges] of Object.entries(byTier)) {
+    ranges.sort((a, b) => a.start - b.start)
+    let coverageEnd = nowMs
+    for (const r of ranges) {
+      if (r.start <= coverageEnd && r.end > coverageEnd) coverageEnd = r.end
+    }
+    if (coverageEnd > nowMs) out[code] = new Date(coverageEnd).toISOString()
+  }
+  return out
+})
 const historyPage = ref(1)
 const historyState = ref<HistoryState>('')
 const historySize = ref(desktop ? 20 : 10)
@@ -66,6 +91,7 @@ const {
 const busy = ref('')
 const redemptionText = ref('')
 const redemptionSource = ref<'local' | 'hub'>('local')
+let hubDefaultApplied = false
 const hubEnabled = ref(false), hubRecords = ref<HubRedemption[]>([]), hubError = ref('')
 let hubTimer: ReturnType<typeof setTimeout> | undefined
 let disposed = false
@@ -76,6 +102,12 @@ async function loadHubRecords() {
     if (disposed) return
     const previous = new Set(hubRecords.value.filter((r) => r.state !== 'credited').map((r) => r.id))
     hubEnabled.value = result.enabled
+    if (result.enabled && !hubDefaultApplied) {
+      redemptionSource.value = 'hub'
+      hubDefaultApplied = true
+    } else if (!result.enabled) {
+      redemptionSource.value = 'local'
+    }
     hubRecords.value = result.records
     hubError.value = ''
     if (result.records.some((r) => r.state === 'credited' && previous.has(r.id))) {
@@ -233,6 +265,11 @@ const stateNames: Record<string, string> = {
   expired: '已结束',
   terminated: '已终止',
 }
+function tierNameOf(code?: string) {
+  if (!code) return ''
+  const matched = data.value?.status.tiers?.find((t) => t.tier_code === code)
+  return matched?.display_name || (code === 'free' ? '免费版' : code)
+}
 </script>
 
 <template>
@@ -252,24 +289,42 @@ const stateNames: Record<string, string> = {
               {{
                 data.status.unlimited
                   ? '管理员权益'
-                  : data.status.active
-                    ? '套餐使用中'
-                    : '暂无有效套餐'
+                  : data.status.tier_name ||
+                    (data.status.tier_code === 'svip'
+                      ? '超级会员'
+                      : data.status.tier_code === 'member'
+                        ? '会员'
+                        : '免费版')
               }}
             </h2>
             <p class="small muted">
-              {{ data.status.unlimited ? '发送目标数量不限' : data.status.long_term_authorized ? '长期授权套餐使用中' : '套餐控制使用时间，额度控制可发送条数' }}
+              {{
+                data.status.unlimited
+                  ? '发送目标数量不限'
+                  : data.status.long_term_authorized
+                    ? '长期授权使用中'
+                    : data.status.tier_code === 'free'
+                      ? data.status.quota.daily_limit > 0
+                        ? `无需套餐，每日免费 ${data.status.quota.daily_limit} 条`
+                        : '当前免费额度已关闭，请开通会员或兑换永久额度'
+                      : '当前已解锁更多每日条数、绑定槽位和优先调度'
+              }}
             </p>
           </div>
         </div>
-        <p v-if="data.status.active_until" class="notice">
-          有效至 {{ dateTime(data.status.active_until) }}
-        </p>
+        <PlanTierTable
+          v-if="data.status.tiers?.length"
+          :tiers="data.status.tiers"
+          :current-tier-code="data.status.tier_code || ''"
+          :tier-expiries="tierExpiries"
+          :long-term-authorized="data.status.long_term_authorized"
+          :unlimited="data.status.unlimited"
+        />
       </section>
 
       <div v-if="!data.status.unlimited" class="subscription-section" :class="{ active: activeSection === 'quota' }">
-        <button type="button" class="subscription-section-trigger" :aria-expanded="activeSection === 'quota'" @click="toggleSection('quota')"><span><strong>发送额度</strong><small>{{ data.status.quota.model === 'legacy_douyin' ? '旧额度规则过渡中' : `今日免费 ${data.status.quota.daily_used}/${data.status.quota.daily_limit}` }} · 永久剩余 {{ data.status.quota.permanent_remaining }}</small></span><ChevronDown :size="19" /></button>
-        <div class="subscription-section-content"><section class="panel stack"><div class="desktop-section-heading"><h2>发送额度</h2><p class="small muted">{{ data.status.quota.model === 'legacy_douyin' ? '当前仍按每个抖音号每日30条的旧规则计算。' : '平台账号内所有抖音号共享；每天先扣免费额度，再扣永久额度。' }}</p></div><div v-if="data.status.quota.model !== 'legacy_douyin'" class="quota-grid"><div><span>每日免费额度</span><strong>{{ data.status.quota.daily_limit }}条</strong></div><div><span>今日已使用</span><strong>{{ data.status.quota.daily_used }}条</strong></div><div><span>当前免费剩余</span><strong>{{ data.status.quota.daily_remaining }}条</strong></div><div><span>永久额度剩余</span><strong>{{ data.status.quota.permanent_remaining }}条</strong></div></div><div v-else class="quota-grid"><div><span>当前额度规则</span><strong>每个抖音号每日30条</strong></div><div><span>永久额度剩余</span><strong>{{ data.status.quota.permanent_remaining }}条</strong></div></div><p v-if="data.status.quota.next_effective_at" class="notice">{{ dateTime(data.status.quota.next_effective_at) }} 起，改为每个平台账号每日 {{ data.status.quota.next_daily_limit }} 条，账号内所有抖音号共享。</p><p class="small muted">任务结束后，明确未发送和未执行的额度会返还，结果未知暂不返还。</p><h3>永久额度记录</h3><p v-if="quotaLoading" class="muted small">正在读取…</p><p v-else-if="!quotaEntries.length" class="muted small">暂时没有永久额度增减记录。</p><article v-for="item in quotaEntries" :key="item.id" class="record-card"><div class="row between"><strong>{{ item.change_type==='run_reservation'?(item.delta>0?'发送任务返还':'发送任务预扣'):item.change_type==='code_redemption'?'额度卡密兑换':'管理员增加额度' }}</strong><span :class="item.delta>0?'good':'warn'">{{ item.delta>0?'+':'' }}{{ item.delta }}条</span></div><p class="small muted">余额 {{ item.balance_before }} → {{ item.balance_after }} · {{ dateTime(item.created_at) }}<template v-if="item.run_id"><br><router-link class="text-button" :to="`/runs/${item.run_id}`">查看关联运行</router-link></template><template v-if="item.note"><br>{{ item.note }}</template></p></article><p v-if="quotaTotal>quotaEntries.length" class="small muted">当前显示最近 {{ quotaEntries.length }} 条，共 {{ quotaTotal }} 条。</p></section></div>
+        <button type="button" class="subscription-section-trigger" :aria-expanded="activeSection === 'quota'" @click="toggleSection('quota')"><span><strong>发送额度</strong><small>今日已用 {{ data.status.quota.daily_used }}/{{ data.status.quota.daily_limit }} · 永久剩余 {{ data.status.quota.permanent_remaining }}</small></span><ChevronDown :size="19" /></button>
+        <div class="subscription-section-content"><section class="panel stack"><div class="desktop-section-heading"><h2>发送额度</h2><p class="small muted">平台账号内所有抖音号共享；每天先扣当日套餐额度，再扣永久额度。</p></div><div class="quota-grid"><div><span>今日可用额度</span><strong>{{ data.status.quota.daily_limit }}条</strong></div><div><span>今日已使用</span><strong>{{ data.status.quota.daily_used }}条</strong></div><div><span>今日剩余</span><strong>{{ data.status.quota.daily_remaining }}条</strong></div><div><span>永久额度剩余</span><strong>{{ data.status.quota.permanent_remaining }}条</strong></div></div><p class="small muted">任务结束后，明确未发送和未执行的额度会返还，结果未知暂不返还。</p><h3>永久额度记录</h3><p v-if="quotaLoading" class="muted small">正在读取…</p><p v-else-if="!quotaEntries.length" class="muted small">暂时没有永久额度增减记录。</p><article v-for="item in quotaEntries" :key="item.id" class="record-card"><div class="row between"><strong>{{ item.change_type==='run_reservation'?(item.delta>0?'发送任务返还':'发送任务预扣'):item.change_type==='code_redemption'?'额度卡密兑换':'管理员增加额度' }}</strong><span :class="item.delta>0?'good':'warn'">{{ item.delta>0?'+':'' }}{{ item.delta }}条</span></div><p class="small muted">余额 {{ item.balance_before }} → {{ item.balance_after }} · {{ dateTime(item.created_at) }}<template v-if="item.run_id"><br><router-link class="text-button" :to="`/runs/${item.run_id}`">查看关联运行</router-link></template><template v-if="item.note"><br>{{ item.note }}</template></p></article><p v-if="quotaTotal>quotaEntries.length" class="small muted">当前显示最近 {{ quotaEntries.length }} 条，共 {{ quotaTotal }} 条。</p></section></div>
       </div>
 
       <div class="subscription-section" :class="{ active: activeSection === 'redeem' }">
@@ -284,8 +339,8 @@ const stateNames: Record<string, string> = {
             </div>
             <label v-if="hubEnabled" class="field">卡密来源
               <select v-model="redemptionSource" :disabled="redeeming">
-                <option value="local">本项目卡密</option>
                 <option value="hub">中枢卡密</option>
+                <option value="local">本项目卡密</option>
               </select>
             </label>
             <p v-if="redemptionSource === 'hub'" class="small muted">支持粘贴完整卡密，或包含卡密的祝福语、说明。无法识别时，请只粘贴卡密。套餐增加使用天数，额度卡增加永久发送额度。</p>
@@ -335,7 +390,7 @@ const stateNames: Record<string, string> = {
             <div v-if="!historyLoading && !historyError" class="history-list">
               <article v-for="item in historyData.entitlements" :key="item.id" class="record-card stack">
                 <div class="row between">
-                  <strong>{{ sourceText(item) }}</strong>
+                  <strong>{{ sourceText(item) }}<span v-if="item.tier_code" class="small muted"> · {{ tierNameOf(item.tier_code) }}</span></strong>
                   <span class="badge" :class="{ good: item.state === 'active', warn: item.state === 'scheduled' }">{{ stateNames[item.state || ''] || '状态未知' }}</span>
                 </div>
                 <p class="small muted">

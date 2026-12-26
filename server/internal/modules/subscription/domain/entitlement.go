@@ -7,6 +7,7 @@ const LegacyDailyTargetLimit = 30
 type Offer struct {
 	ID             string     `json:"id"`
 	Name           string     `json:"name"`
+	TierCode       string     `json:"tier_code,omitempty"`
 	ValidityType   string     `json:"validity_type"`
 	DurationDays   *int       `json:"duration_days,omitempty"`
 	FixedExpiresAt *time.Time `json:"fixed_expires_at,omitempty"`
@@ -89,6 +90,7 @@ type AdminEntitlementFilter struct {
 type Entitlement struct {
 	ID                int64      `json:"id"`
 	Source            string     `json:"source"`
+	TierCode          string     `json:"tier_code,omitempty"`
 	OfferID           string     `json:"offer_id,omitempty"`
 	ValidityType      string     `json:"validity_type"`
 	DurationDays      *int       `json:"duration_days,omitempty"`
@@ -122,13 +124,17 @@ type EntitlementFilter struct {
 }
 
 type Status struct {
-	Unlimited          bool          `json:"unlimited"`
-	Active             bool          `json:"active"`
-	DailyTargetLimit   *int          `json:"daily_target_limit,omitempty"`
-	ActiveUntil        *time.Time    `json:"active_until,omitempty"`
-	Entitlements       []Entitlement `json:"entitlements"`
-	LongTermAuthorized bool          `json:"long_term_authorized"`
-	Quota              QuotaStatus   `json:"quota"`
+	Unlimited          bool             `json:"unlimited"`
+	Active             bool             `json:"active"`
+	TierCode           string           `json:"tier_code"`
+	TierName           string           `json:"tier_name"`
+	TierLimits         PlanTierConfig   `json:"tier_limits"`
+	Tiers              []PlanTierConfig `json:"tiers,omitempty"`
+	DailyTargetLimit   *int             `json:"daily_target_limit,omitempty"`
+	ActiveUntil        *time.Time       `json:"active_until,omitempty"`
+	Entitlements       []Entitlement    `json:"entitlements"`
+	LongTermAuthorized bool             `json:"long_term_authorized"`
+	Quota              QuotaStatus      `json:"quota"`
 }
 
 type QuotaStatus struct {
@@ -206,6 +212,8 @@ type LongTermAuthorizationPage struct {
 
 type Summary struct {
 	State         string     `json:"state"`
+	TierCode      string     `json:"tier_code,omitempty"`
+	TierName      string     `json:"tier_name,omitempty"`
 	ActiveUntil   *time.Time `json:"active_until,omitempty"`
 	NextStartsAt  *time.Time `json:"next_starts_at,omitempty"`
 	LastExpiredAt *time.Time `json:"last_expired_at,omitempty"`
@@ -213,6 +221,7 @@ type Summary struct {
 
 type CreateOffer struct {
 	Name           string
+	TierCode       string
 	ValidityType   string
 	DurationDays   *int
 	FixedExpiresAt *time.Time
@@ -223,6 +232,7 @@ type CreateOffer struct {
 
 type DirectGrant struct {
 	TargetAccount  string
+	TierCode       string
 	ValidityType   string
 	DurationDays   *int
 	FixedExpiresAt *time.Time
@@ -230,6 +240,7 @@ type DirectGrant struct {
 
 type BulkGrant struct {
 	RequestID      string
+	TierCode       string
 	ValidityType   string
 	DurationDays   *int
 	FixedExpiresAt *time.Time
@@ -245,6 +256,7 @@ type RedemptionCode struct {
 	ID                  string     `json:"id"`
 	MaskedCode          string     `json:"masked_code"`
 	Code                string     `json:"code,omitempty"`
+	TierCode            string     `json:"tier_code,omitempty"`
 	DurationDays        int        `json:"duration_days"`
 	Status              string     `json:"status"`
 	CreatedAt           time.Time  `json:"created_at"`

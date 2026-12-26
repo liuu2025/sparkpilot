@@ -43,7 +43,7 @@ onBeforeUnmount(() => window.removeEventListener('focus', refreshClaimableOffers
     <aside class="sidebar">
       <RouterLink to="/accounts" class="brand">
         <span class="brand-icon"><AudioLines :size="23" /></span
-        ><span>Sparkpilot<small>抖音助手</small></span>
+        ><span>抖音续火花<small>抖音助手</small></span>
       </RouterLink>
       <div class="nav-label">工作空间</div>
       <nav>
@@ -75,7 +75,7 @@ onBeforeUnmount(() => window.removeEventListener('focus', refreshClaimableOffers
     <div class="workspace">
       <header class="topbar">
         <RouterLink to="/accounts" class="mobile-brand">
-          <AudioLines :size="23" />Sparkpilot
+          <AudioLines :size="23" />抖音续火花
 </RouterLink
         ><span class="desktop-only"
           >工作空间 <span class="breadcrumb">/ {{ breadcrumbTitle }}</span></span

@@ -52,6 +52,7 @@ func TestSenderPersistsIntentAndSettlesActualOutcomes(t *testing.T) {
 			 INSERT INTO douyin_accounts(uid,owner_user_id,douyin_id,nickname,management_order,storage_state) VALUES('uid','owner','123','test',1,'{}');
 			 DELETE FROM daily_quota_settings;
 			 INSERT INTO daily_quota_settings(daily_limit,effective_at,created_at) VALUES(2,0,0);
+			 UPDATE plan_tier_configs SET daily_target_limit=2 WHERE tier_code='free';
 			 INSERT INTO permanent_quota_wallets(owner_user_id,owner_lifecycle_no,balance,updated_at) VALUES('owner',1,5,0)`)
 			if err != nil {
 				t.Fatal(err)

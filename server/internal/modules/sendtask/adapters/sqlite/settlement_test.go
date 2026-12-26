@@ -23,6 +23,7 @@ func quotaTestDB(t *testing.T) (*sql.DB, string) {
 	 INSERT INTO douyin_accounts(uid,owner_user_id,douyin_id,nickname,management_order,storage_state) VALUES('dy','owner','123','test',1,'{}');
 	 DELETE FROM daily_quota_settings;
 	 INSERT INTO daily_quota_settings(daily_limit,effective_at,created_at) VALUES(2,0,0);
+	 UPDATE plan_tier_configs SET daily_target_limit=2 WHERE tier_code='free';
 	 INSERT INTO permanent_quota_wallets(owner_user_id,owner_lifecycle_no,balance,updated_at) VALUES('owner',1,10,0)`)
 	if err != nil {
 		t.Fatal(err)
@@ -268,6 +269,10 @@ func TestLegacyQuotaRefundAndOldPolicyReservations(t *testing.T) {
 		t.Run(map[bool]string{false: "refundable", true: "historical"}[oldPolicy], func(t *testing.T) {
 			db, _ := quotaTestDB(t)
 			if _, err := db.Exec(`DELETE FROM daily_quota_settings`); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := db.Exec(`INSERT INTO package_entitlements(owner_user_id,source,tier_code,validity_type,duration_days,starts_at,expires_at,created_at)
+			  VALUES('owner','admin_grant','member','duration',30,0,4102444800000,0)`); err != nil {
 				t.Fatal(err)
 			}
 			now := time.Now()

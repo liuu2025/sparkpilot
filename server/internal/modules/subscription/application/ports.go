@@ -21,6 +21,7 @@ var (
 	ErrCodeRevoked       = errors.New("卡密已作废")
 	ErrCodeAlreadyOwned  = errors.New("该卡密已由当前账号兑换，无需重复操作")
 	ErrRedemptionTooLong = errors.New("兑换内容不能超过4096个字符")
+	ErrTierInUse         = errors.New("该套餐档位已有发放记录、活动或卡密引用，请改为停用")
 )
 
 type Repository interface {

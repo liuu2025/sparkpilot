@@ -10,6 +10,7 @@ export type OfferClaim = components['schemas']['OfferClaim']
 export type AdminEntitlement = components['schemas']['AdminEntitlement']
 export interface PackageInput {
   request_id?: string
+  tier_code?: string
   target_account?: string
   validity_type: 'duration' | 'fixed_date'
   duration_days?: number

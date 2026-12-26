@@ -36,6 +36,7 @@ const error = ref('')
 const selectedAccount = String(route.query.target_account || '')
 const lockedTarget = computed(() => !!selectedAccount && mode.value === 'grant')
 const form = reactive({
+  tier_code: 'member',
   target_account: selectedAccount,
   validity_type: 'duration' as 'duration' | 'fixed_date',
   duration_days: 30,
@@ -72,6 +73,24 @@ const offerStates: Record<string, string> = {
   ended: '已结束',
   withdrawn: '已撤回',
 }
+const paidTiers = ref<Array<{ tier_code: string; display_name: string }>>([
+  { tier_code: 'member', display_name: '会员' },
+])
+async function loadPaidTiers() {
+  try {
+    const res = await adminApi.planTiers()
+    const list = res.tiers.filter((t) => !t.is_default && t.enabled)
+    if (list.length) {
+      paidTiers.value = list
+      if (!list.some((t) => t.tier_code === form.tier_code)) {
+        form.tier_code = list[0].tier_code
+      }
+    }
+  } catch {
+    // keep fallback
+  }
+}
+onMounted(loadPaidTiers)
 const entitlementStates: Record<string, string> = {
   active: '生效中',
   scheduled: '待生效',
@@ -93,6 +112,7 @@ async function submit() {
       throw new Error('请选择领取开始时间和截止时间')
     const input: PackageInput = {
       ...(mode.value==='grant'&&grantScope.value==='all'?{request_id:bulkRequestID.value}:{}),
+      tier_code: form.tier_code,
       target_account: form.target_account.trim(),
       validity_type: form.validity_type,
       ...(form.validity_type === 'duration'
@@ -252,6 +272,7 @@ onMounted(() => {
         <fieldset v-if="mode === 'grant'" class="delivery-methods"><legend>发放范围</legend><div class="delivery-options"><button type="button" :class="{active:grantScope==='account'}" @click="selectGrantScope('account')"><span class="selection-dot" /><span><strong>指定平台账号</strong><small>只发给一个账号</small></span></button><button type="button" :class="{active:grantScope==='all'}" @click="selectGrantScope('all')"><span class="selection-dot" /><span><strong>全部现有普通用户</strong><small>{{ bulkEstimate===null?'点击后统计人数':`当前预计 ${bulkEstimate} 人` }}</small></span></button></div><p v-if="grantScope==='all'" class="notice">按确认时的正常普通账号生成快照；管理员、已禁用、已注销和以后注册的账号不包含在内。</p></fieldset>
         <label v-if="mode === 'offer'" class="field">活动名称<input v-model="form.name" required maxlength="100" placeholder="例如 月度体验活动"></label>
         <label v-if="mode==='offer'||grantScope==='account'" class="field">目标平台账号<input v-model="form.target_account" inputmode="numeric" :readonly="lockedTarget" :required="mode === 'grant'" :placeholder="mode === 'offer' ? '留空表示所有账号都可领取' : '请输入平台账号'"></label>
+        <label class="field">套餐档位<select v-model="form.tier_code"><option v-for="tier in paidTiers" :key="tier.tier_code" :value="tier.tier_code">{{ tier.display_name }}</option></select></label>
         <label class="field">有效期类型<select v-model="form.validity_type"><option value="duration">天数型 · 可以叠加</option><option value="fixed_date">固定结束日期</option></select></label>
         <label v-if="form.validity_type === 'duration'" class="field">时长<select v-model="form.duration_days"><option :value="7">周卡 · 7天</option><option :value="30">月卡 · 30天</option><option :value="90">季卡 · 90天</option></select></label>
         <DateTimeField v-else v-model="form.fixed_expires_at" label="统一到期时间（北京时间）" required />

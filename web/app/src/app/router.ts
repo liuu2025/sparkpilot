@@ -177,5 +177,5 @@ router.beforeEach(async (to, from) => {
     to.path === '/admin/runs' && to.query.scope === 'account'
       ? '账号运行记录'
       : to.meta.title || '抖音助手'
-  document.title = title + ' · Sparkpilot'
+  document.title = title + ' · 抖音续火花'
 })

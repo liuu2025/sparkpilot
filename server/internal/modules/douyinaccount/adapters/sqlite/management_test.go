@@ -71,6 +71,10 @@ func TestAdminAccountSearchUsesContainsAndRanksExactFirst(t *testing.T) {
 	  ('admin','100000','admin','s','h'),('owner','100001','user','s','h')`); err != nil {
 		t.Fatal(err)
 	}
+	if _, err = db.Exec(`INSERT INTO package_entitlements(owner_user_id,source,tier_code,validity_type,duration_days,starts_at,expires_at,created_at)
+	  VALUES('owner','admin_grant','member','duration',30,0,4102444800000,0)`); err != nil {
+		t.Fatal(err)
+	}
 	repo := Repository{DB: db, SharedDir: t.TempDir()}
 	ctx := domain.WithOwner(context.Background(), "owner")
 	if err = repo.Save(ctx, domain.Identity{UID: "contains", DouyinID: "35119", Nickname: "包含结果"}, []byte(`{}`)); err != nil {

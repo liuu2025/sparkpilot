@@ -119,7 +119,7 @@ onMounted(async () => {
     <section class="login-intro">
       <div class="brand">
         <span class="brand-icon"><AudioLines :size="24" /></span
-        ><span>Sparkpilot<small>抖音助手</small></span>
+        ><span>抖音续火花<small>抖音助手</small></span>
       </div>
       <h1>把重要的联系，<br>放在心上。</h1>
       <p>管理你的抖音号与发送计划。每次执行都有记录，每一个结果都清晰可见。</p>
@@ -127,7 +127,7 @@ onMounted(async () => {
     <section class="login-form-wrap">
       <div class="login-form">
         <p class="eyebrow">WELCOME BACK</p>
-        <h1>欢迎使用 Sparkpilot</h1>
+        <h1>欢迎使用 抖音续火花</h1>
         <p class="muted small">通过微信公众号验证，登录或自动创建账号。</p>
         <section v-if="localAccounts.length" class="notice" style="margin: 20px 0">
           <strong>本地测试登录</strong>

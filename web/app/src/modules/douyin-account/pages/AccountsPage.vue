@@ -50,19 +50,30 @@ const {
   key: 'subscription:status',
   staleTime: 30_000,
 })
+const tierBadgeLabel = computed(() => {
+  if (!subscription.value) return ''
+  if (subscription.value.unlimited) return '管理员'
+  if (subscription.value.tier_name) return subscription.value.tier_name
+  if (subscription.value.tier_code === 'svip') return '超级会员'
+  if (subscription.value.tier_code === 'member') return '会员'
+  return '免费版'
+})
 const dailyPlanMeta = computed(() => {
   if (subscriptionLoading.value) return '读取中'
   if (subscriptionError.value || !subscription.value) return '套餐信息暂不可用'
   if (subscription.value.unlimited) return '管理员账号'
-  if (subscription.value.long_term_authorized) return '长期授权'
+  if (subscription.value.long_term_authorized) return `${tierBadgeLabel.value} · 长期授权`
+  if (subscription.value.tier_code === 'free') {
+    return subscription.value.quota.daily_limit > 0 ? '免费版 · 每日刷新' : '免费额度已关闭'
+  }
   if (subscription.value.active && subscription.value.active_until)
-    return `套餐 ${dateTime(subscription.value.active_until, true)} 到期`
+    return `${tierBadgeLabel.value} ${dateTime(subscription.value.active_until, true)} 到期`
   const now = Date.now()
   const future = subscription.value.entitlements
     .filter((item) => new Date(item.starts_at).getTime() > now)
     .sort((a, b) => new Date(a.starts_at).getTime() - new Date(b.starts_at).getTime())[0]
   if (future) return `套餐 ${dateTime(future.starts_at, true)} 生效`
-  return '无有效套餐'
+  return '免费版 · 每日刷新'
 })
 const dailyPlanWarning = computed(
   () =>
@@ -71,7 +82,8 @@ const dailyPlanWarning = computed(
     !!subscription.value &&
     !subscription.value.unlimited &&
     !subscription.value.long_term_authorized &&
-    !subscription.value.active,
+    subscription.value.tier_code === 'free' &&
+    subscription.value.quota.daily_limit <= 0,
 )
 const permanentMeta = computed(() => {
   if (subscriptionLoading.value) return '读取中'
@@ -147,15 +159,24 @@ const participation = (account: Account): ParticipationState => {
   }
   const nextOccurrence = accountPlan.next_occurrences[0]
   if (!subscription.value.unlimited && nextOccurrence && !packageCovers(nextOccurrence)) {
-    return subscription.value.active
-      ? {
-          text: '暂不参与发送：下次计划时无有效套餐',
-          tone: 'warning',
-          packageLink: true,
-        }
-      : { text: '暂不参与发送：暂无有效套餐', tone: 'warning', packageLink: true }
+    const freeActive =
+      subscription.value.tier_code === 'free' && subscription.value.quota.daily_limit > 0
+    if (!freeActive) {
+      return subscription.value.active
+        ? {
+            text: '暂不参与发送：下次计划时无有效套餐',
+            tone: 'warning',
+            packageLink: true,
+          }
+        : { text: '暂不参与发送：暂无有效套餐', tone: 'warning', packageLink: true }
+    }
   }
-  if (!subscription.value.unlimited && !subscription.value.active && !nextOccurrence) {
+  if (
+    !subscription.value.unlimited &&
+    !subscription.value.active &&
+    !nextOccurrence &&
+    !(subscription.value.tier_code === 'free' && subscription.value.quota.daily_limit > 0)
+  ) {
     return { text: '暂不参与发送：暂无有效套餐', tone: 'warning', packageLink: true }
   }
   return { text: '可参与定时发送', tone: 'good' }
@@ -208,7 +229,11 @@ function loadUsagesFromCache() {
   >
   <RouterLink to="/subscription" class="package-summary panel stack">
     <div class="row between">
-      <span class="row summary-title"><Crown :size="18" /><strong>共享发送额度</strong></span>
+      <span class="row summary-title">
+        <Crown :size="18" />
+        <strong>共享发送额度</strong>
+        <span v-if="tierBadgeLabel" class="tier-chip">{{ tierBadgeLabel }}</span>
+      </span>
       <span class="quota-link">套餐详情 →</span>
     </div>
     <div class="quota-grid">
@@ -353,6 +378,16 @@ function loadUsagesFromCache() {
   gap: 7px;
   color: var(--text-secondary);
   font-size: 13px;
+}
+
+.tier-chip {
+  padding: 2px 7px;
+  border-radius: 6px;
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--primary);
+  background: var(--primary-soft);
+  border: 1px solid var(--primary-border);
 }
 
 .quota-link {

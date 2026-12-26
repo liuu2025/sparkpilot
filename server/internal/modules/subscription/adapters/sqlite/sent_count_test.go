@@ -26,6 +26,10 @@ func TestDailyDouyinSentCountIsIndependentOfQuota(t *testing.T) {
 			name := map[bool]string{false: "legacy", true: "shared"}[modern] + "/" + map[bool]string{false: "user", true: "admin"}[admin]
 			t.Run(name, func(t *testing.T) {
 				repository := testRepository(t)
+				if _, err := repository.DB.Exec(`INSERT INTO package_entitlements(owner_user_id,source,tier_code,validity_type,duration_days,starts_at,expires_at,created_at)
+				  VALUES('user','admin_grant','member','duration',30,0,4102444800000,0)`); err != nil {
+					t.Fatal(err)
+				}
 				// The Beijing day starts on the preceding UTC date.
 				start := time.Date(2026, 10, 21, 0, 0, 0, 0, shanghai)
 				now := start.Add(12 * time.Hour).UTC()

@@ -815,6 +815,72 @@ paths:
         '201': { description: 批量发放结果, content: { application/json: { schema: { $ref: '#/components/schemas/BulkGrantResult' } } } }
         '400': { $ref: '#/components/responses/Error' }
         '403': { $ref: '#/components/responses/Error' }
+  /api/v1/subscription/plan-tiers:
+    get:
+      summary: 查询全部套餐档位配置
+      responses:
+        '200': { description: 档位列表, content: { application/json: { schema: { type: object, required: [ tiers ], properties: { tiers: { type: array, items: { $ref: '#/components/schemas/PlanTierConfig' } } } } } } }
+  /api/v1/admin/subscription/plan-tiers:
+    get:
+      summary: 管理员查询全部套餐档位配置
+      responses:
+        '200': { description: 档位列表, content: { application/json: { schema: { type: object, required: [ tiers ], properties: { tiers: { type: array, items: { $ref: '#/components/schemas/PlanTierConfig' } } } } } } }
+        '403': { $ref: '#/components/responses/Error' }
+    post:
+      summary: 管理员新增自定义套餐档位
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [ display_name, daily_target_limit, daily_scheduled_runs, max_douyin_accounts, queue_priority ]
+              properties:
+                tier_code: { type: string }
+                display_name: { type: string, minLength: 1, maxLength: 40 }
+                daily_target_limit: { type: integer, minimum: 0, maximum: 10000 }
+                daily_scheduled_runs: { type: integer, minimum: 1, maximum: 10 }
+                max_douyin_accounts: { type: integer, minimum: 1, maximum: 50 }
+                queue_priority: { type: integer, minimum: 0, maximum: 100 }
+                sort_order: { type: integer }
+      responses:
+        '201': { description: 新增后的档位配置, content: { application/json: { schema: { $ref: '#/components/schemas/PlanTierConfig' } } } }
+        '400': { $ref: '#/components/responses/Error' }
+        '403': { $ref: '#/components/responses/Error' }
+  /api/v1/admin/subscription/plan-tiers/{tier}:
+    put:
+      summary: 管理员更新指定套餐档位的名称、额度、启停与限制
+      parameters:
+        - { name: tier, in: path, required: true, schema: { type: string } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [ daily_target_limit, daily_scheduled_runs, max_douyin_accounts, queue_priority ]
+              properties:
+                display_name: { type: string, maxLength: 40 }
+                daily_target_limit: { type: integer, minimum: 0, maximum: 10000 }
+                daily_scheduled_runs: { type: integer, minimum: 1, maximum: 10 }
+                max_douyin_accounts: { type: integer, minimum: 1, maximum: 50 }
+                queue_priority: { type: integer, minimum: 0, maximum: 100 }
+                enabled: { type: boolean }
+                sort_order: { type: integer }
+                effective_mode: { type: string, enum: [ next_day, immediate ], description: 默认 next_day（次日北京时间零点生效） }
+      responses:
+        '200': { description: 更新后的档位配置, content: { application/json: { schema: { $ref: '#/components/schemas/PlanTierConfig' } } } }
+        '400': { $ref: '#/components/responses/Error' }
+        '403': { $ref: '#/components/responses/Error' }
+    delete:
+      summary: 管理员删除未被引用的自定义套餐档位
+      parameters:
+        - { name: tier, in: path, required: true, schema: { type: string } }
+      responses:
+        '204': { description: 已删除 }
+        '400': { $ref: '#/components/responses/Error' }
+        '403': { $ref: '#/components/responses/Error' }
+        '409': { $ref: '#/components/responses/Error' }
   /api/v1/admin/subscription/quota-settings:
     get:
       summary: 查询每日免费额度设置历史
@@ -2450,6 +2516,7 @@ components:
       required: [ validity_type ]
       properties:
         validity_type: { type: string, enum: [ duration, fixed_date ] }
+        tier_code: { type: string, description: 套餐档位代码，默认 member }
         duration_days: { type: integer, enum: [ 7, 30, 90 ], description: validity_type=duration时必填 }
         fixed_expires_at: { type: string, format: date-time, description: validity_type=fixed_date时必填 }
     PackageOfferInput:
@@ -2468,6 +2535,7 @@ components:
       properties:
         id: { type: string }
         name: { type: string }
+        tier_code: { type: string }
         validity_type: { type: string, enum: [ duration, fixed_date ] }
         duration_days: { type: integer, enum: [ 7, 30, 90 ] }
         fixed_expires_at: { type: string, format: date-time }
@@ -2480,6 +2548,7 @@ components:
       properties:
         id: { type: string }
         name: { type: string }
+        tier_code: { type: string }
         validity_type: { type: string, enum: [ duration, fixed_date ] }
         duration_days: { type: integer, enum: [ 7, 30, 90 ] }
         fixed_expires_at: { type: string, format: date-time }
@@ -2506,6 +2575,7 @@ components:
       properties:
         id: { type: integer, format: int64 }
         source: { type: string, enum: [ offer_claim, admin_grant, redemption_code ] }
+        tier_code: { type: string }
         offer_id: { type: string }
         validity_type: { type: string, enum: [ duration, fixed_date ] }
         duration_days: { type: integer, minimum: 1 }
@@ -2577,6 +2647,7 @@ components:
         id: { type: string }
         masked_code: { type: string }
         code: { type: string, description: 仅管理员显式显示接口返回 }
+        tier_code: { type: string }
         duration_days: { type: integer, minimum: 1, maximum: 365 }
         status: { type: string, enum: [ unused, redeemed, revoked ] }
         created_at: { type: string, format: date-time }
@@ -2710,12 +2781,45 @@ components:
         revision: { type: integer, format: int64, minimum: 0, description: 当前公开内容的版本；隐藏内容不计入 }
         seen_revision: { type: integer, format: int64, minimum: 0 }
         unread: { type: boolean }
+    PlanTierConfig:
+      type: object
+      required: [ tier_code, display_name, daily_target_limit, daily_scheduled_runs, max_douyin_accounts, queue_priority, is_default, enabled, sort_order, updated_at ]
+      properties:
+        tier_code: { type: string }
+        display_name: { type: string }
+        daily_target_limit: { type: integer, minimum: 0 }
+        daily_scheduled_runs: { type: integer, minimum: 1 }
+        max_douyin_accounts: { type: integer, minimum: 1 }
+        queue_priority: { type: integer, minimum: 0 }
+        is_default: { type: boolean }
+        enabled: { type: boolean }
+        sort_order: { type: integer }
+        usage_count: { type: integer }
+        updated_at: { type: string, format: date-time }
+        pending_change:
+          type: object
+          required: [ display_name, daily_target_limit, daily_scheduled_runs, max_douyin_accounts, queue_priority, enabled, sort_order, effective_at ]
+          properties:
+            display_name: { type: string }
+            daily_target_limit: { type: integer, minimum: 0 }
+            daily_scheduled_runs: { type: integer, minimum: 1 }
+            max_douyin_accounts: { type: integer, minimum: 1 }
+            queue_priority: { type: integer, minimum: 0 }
+            enabled: { type: boolean }
+            sort_order: { type: integer }
+            effective_at: { type: string, format: date-time }
     SubscriptionStatus:
       type: object
       required: [ unlimited, active, long_term_authorized, quota, entitlements ]
       properties:
         unlimited: { type: boolean, description: 仅管理员为true }
         active: { type: boolean }
+        tier_code: { type: string }
+        tier_name: { type: string }
+        tier_limits: { $ref: '#/components/schemas/PlanTierConfig' }
+        tiers:
+          type: array
+          items: { $ref: '#/components/schemas/PlanTierConfig' }
         daily_target_limit: { type: integer, minimum: 0, description: 当前每日免费额度；管理员省略 }
         long_term_authorized: { type: boolean }
         quota: { $ref: '#/components/schemas/QuotaStatus' }

@@ -38,7 +38,7 @@ func (r Repository) ListEntitlements(ownerID string, filter domain.EntitlementFi
 		return domain.EntitlementPage{}, err
 	}
 	arguments = append(arguments, nowMillis, nowMillis, nowMillis, nowMillis, nowMillis, filter.Limit, filter.Offset)
-	rows, err := r.DB.Query(`SELECT id,source,COALESCE(offer_id,''),validity_type,duration_days,
+	rows, err := r.DB.Query(`SELECT id,source,COALESCE(offer_id,''),tier_code,validity_type,duration_days,
       starts_at,expires_at,created_at,terminated_at,termination_reason
       FROM package_entitlements WHERE owner_user_id=?`+condition+`
       ORDER BY
@@ -67,7 +67,7 @@ func scanEntitlementHistory(row rowScanner, now time.Time) (domain.Entitlement, 
 	var item domain.Entitlement
 	var days, terminated sql.NullInt64
 	var start, end, created int64
-	if err := row.Scan(&item.ID, &item.Source, &item.OfferID, &item.ValidityType, &days,
+	if err := row.Scan(&item.ID, &item.Source, &item.OfferID, &item.TierCode, &item.ValidityType, &days,
 		&start, &end, &created, &terminated, &item.TerminationReason); err != nil {
 		return domain.Entitlement{}, err
 	}

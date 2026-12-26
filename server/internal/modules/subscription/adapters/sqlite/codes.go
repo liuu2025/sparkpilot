@@ -233,10 +233,11 @@ func (r Repository) RedeemCode(ownerID, code string, now time.Time) (domain.Rede
 	hash := application.RedemptionCodeHash(code)
 	var id, status string
 	var days int
+	var tierCode string
 	var redeemedBy sql.NullString
 	var existingEntitlement sql.NullInt64
-	err = tx.QueryRow(`SELECT id,status,duration_days,redeemed_by,entitlement_id
-      FROM package_redemption_codes WHERE code_hash=?`, hash).Scan(&id, &status, &days, &redeemedBy, &existingEntitlement)
+	err = tx.QueryRow(`SELECT id,status,duration_days,tier_code,redeemed_by,entitlement_id
+      FROM package_redemption_codes WHERE code_hash=?`, hash).Scan(&id, &status, &days, &tierCode, &redeemedBy, &existingEntitlement)
 	if errors.Is(err, sql.ErrNoRows) {
 		return domain.RedemptionResult{}, application.ErrCodeNotFound
 	}
@@ -257,7 +258,7 @@ func (r Repository) RedeemCode(ownerID, code string, now time.Time) (domain.Rede
 		return domain.RedemptionResult{Entitlement: item, AlreadyRedeemed: true}, tx.Commit()
 	}
 	duration := sql.NullInt64{Int64: int64(days), Valid: true}
-	item, err := insertEntitlement(tx, ownerID, "redemption_code", "", "duration", duration, sql.NullInt64{}, "", now)
+	item, err := insertEntitlementWithTier(tx, ownerID, "redemption_code", "", tierCode, "duration", duration, sql.NullInt64{}, "", now)
 	if err != nil {
 		return domain.RedemptionResult{}, err
 	}
@@ -281,7 +282,7 @@ func (r Repository) RedeemCode(ownerID, code string, now time.Time) (domain.Rede
 }
 
 func entitlementByID(tx *sql.Tx, id int64, now time.Time) (domain.Entitlement, error) {
-	return scanEntitlement(tx.QueryRow(`SELECT id,source,COALESCE(offer_id,''),validity_type,duration_days,starts_at,expires_at
+	return scanEntitlement(tx.QueryRow(`SELECT id,source,COALESCE(offer_id,''),validity_type,duration_days,starts_at,expires_at,tier_code
       FROM package_entitlements WHERE id=?`, id), now)
 }
 

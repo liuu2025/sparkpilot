@@ -32,10 +32,15 @@ func (r Repository) DailyTargetUsage(ownerID, douyinUID string, at time.Time) (u
 	if err != nil {
 		return 0, 0, false, err
 	}
-	limit, modern, err := r.activeQuotaLimit(r.DB, at)
+	tier, unlimited, _, err := resolveEffectiveTier(r.DB, ownerID, at)
 	if err != nil {
 		return 0, 0, false, err
 	}
+	_, modern, err := r.activeQuotaLimit(r.DB, at)
+	if err != nil {
+		return 0, 0, false, err
+	}
+	limit = tier.DailyTargetLimit
 	if modern {
 		err = r.DB.QueryRow(`SELECT selected_count FROM platform_daily_target_usage WHERE owner_user_id=? AND owner_lifecycle_no=? AND local_date=?`, ownerID, lifecycle, localDay(at)).Scan(&used)
 		if errors.Is(err, sql.ErrNoRows) {
@@ -44,7 +49,7 @@ func (r Repository) DailyTargetUsage(ownerID, douyinUID string, at time.Time) (u
 	} else {
 		err = r.DB.QueryRow(`SELECT COALESCE(SUM(selected_count),0) FROM daily_target_usage WHERE douyin_uid=? AND local_date=?`, douyinUID, localDay(at)).Scan(&used)
 	}
-	return used, limit, role == "admin", err
+	return used, limit, unlimited || role == "admin", err
 }
 
 // DailyDouyinTargetUsage reports successful sends, independently of quota
@@ -100,10 +105,15 @@ func (r Repository) ReserveDailyTargets(ownerID, douyinUID, runID string, reques
 	if !errors.Is(err, sql.ErrNoRows) {
 		return domain.Allowance{}, err
 	}
-	limit, modern, err := r.activeQuotaLimit(tx, at)
+	tier, _, _, err := resolveEffectiveTier(tx, ownerID, at)
 	if err != nil {
 		return domain.Allowance{}, err
 	}
+	_, modern, err := r.activeQuotaLimit(tx, at)
+	if err != nil {
+		return domain.Allowance{}, err
+	}
+	limit := tier.DailyTargetLimit
 	day, used := localDay(at), 0
 	if !modern {
 		if err = tx.QueryRow(`SELECT COALESCE(SUM(selected_count),0) FROM daily_target_usage WHERE douyin_uid=? AND local_date=?`, douyinUID, day).Scan(&used); err != nil {
@@ -187,24 +197,26 @@ func (r Repository) ReserveDailyTargets(ownerID, douyinUID, runID string, reques
 }
 
 func (r Repository) quotaStatus(ownerID string, now time.Time) (domain.QuotaStatus, error) {
+	tier, _, _, err := resolveEffectiveTier(r.DB, ownerID, now)
+	if err != nil {
+		return domain.QuotaStatus{}, err
+	}
+	return r.quotaStatusWithTier(ownerID, tier, now)
+}
+
+func (r Repository) quotaStatusWithTier(ownerID string, tier domain.PlanTierConfig, now time.Time) (domain.QuotaStatus, error) {
 	var lifecycle int
 	if err := r.DB.QueryRow(`SELECT account_lifecycle_no FROM platform_users WHERE id=?`, ownerID).Scan(&lifecycle); err != nil {
 		return domain.QuotaStatus{}, err
 	}
-	limit, modern, err := r.activeQuotaLimit(r.DB, now)
-	if err != nil {
-		return domain.QuotaStatus{}, err
+	limit := tier.DailyTargetLimit
+	q := domain.QuotaStatus{DailyLimit: limit, Model: "platform_account"}
+	err := r.DB.QueryRow(`SELECT selected_count FROM platform_daily_target_usage WHERE owner_user_id=? AND owner_lifecycle_no=? AND local_date=?`, ownerID, lifecycle, localDay(now)).Scan(&q.DailyUsed)
+	if errors.Is(err, sql.ErrNoRows) {
+		err = nil
 	}
-	q := domain.QuotaStatus{DailyLimit: limit, Model: "legacy_douyin"}
-	if modern {
-		q.Model = "platform_account"
-		err = r.DB.QueryRow(`SELECT selected_count FROM platform_daily_target_usage WHERE owner_user_id=? AND owner_lifecycle_no=? AND local_date=?`, ownerID, lifecycle, localDay(now)).Scan(&q.DailyUsed)
-		if errors.Is(err, sql.ErrNoRows) {
-			err = nil
-		}
-		if err != nil {
-			return q, err
-		}
+	if err != nil {
+		return q, err
 	}
 	q.DailyRemaining = limit - q.DailyUsed
 	if q.DailyRemaining < 0 {
@@ -213,18 +225,6 @@ func (r Repository) quotaStatus(ownerID string, now time.Time) (domain.QuotaStat
 	err = r.DB.QueryRow(`SELECT balance FROM permanent_quota_wallets WHERE owner_user_id=? AND owner_lifecycle_no=?`, ownerID, lifecycle).Scan(&q.PermanentRemaining)
 	if errors.Is(err, sql.ErrNoRows) {
 		err = nil
-	}
-	if err != nil {
-		return q, err
-	}
-	var nextLimit, nextAt int64
-	err = r.DB.QueryRow(`SELECT daily_limit,effective_at FROM daily_quota_settings WHERE effective_at>? ORDER BY effective_at,id LIMIT 1`, now.UTC().UnixMilli()).Scan(&nextLimit, &nextAt)
-	if errors.Is(err, sql.ErrNoRows) {
-		err = nil
-	} else if err == nil {
-		v := int(nextLimit)
-		t := time.UnixMilli(nextAt).UTC()
-		q.NextDailyLimit, q.NextEffectiveAt = &v, &t
 	}
 	return q, err
 }
