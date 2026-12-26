@@ -110,12 +110,19 @@
   height: auto;
   margin: 20px auto;
 }
+.el-overlay,
+.el-overlay-dialog,
+.el-overlay-message-box {
+  overscroll-behavior: contain;
+}
 .el-dialog {
   --el-dialog-width: min(480px, calc(100vw - 32px));
   border-radius: 16px !important;
+  overscroll-behavior: contain;
 }
 .el-dialog__body {
   overflow-wrap: anywhere;
+  overscroll-behavior: contain;
 }
 .el-dialog__headerbtn {
   width: 48px !important;
@@ -141,6 +148,7 @@
 }
 .screenshot-dialog .el-dialog__body {
   overflow: auto;
+  overscroll-behavior: contain;
   max-height: calc(100dvh - 70px);
   padding-bottom: env(safe-area-inset-bottom);
 }

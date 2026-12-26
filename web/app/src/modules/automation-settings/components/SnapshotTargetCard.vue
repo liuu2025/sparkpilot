@@ -8,6 +8,7 @@ import {
   type SnapshotItem,
 } from '../adapters/snapshotApi'
 import { dateTime, errorText } from '@/shared/lib/format'
+import { createBodyScrollLock } from '@/shared/lib/bodyScrollLock'
 
 const props = defineProps<{
   uid: string
@@ -24,11 +25,13 @@ const saving = ref(false)
 const syncing = ref(false)
 const error = ref('')
 const pickerOpen = ref(false)
+const previewExpanded = ref(false)
 const snapshot = ref<ConversationSnapshot | null>(null)
 const draftKeys = ref<Set<string>>(new Set())
 const search = ref('')
 const filter = ref<'all' | 'direct' | 'group' | 'selected'>('all')
 let pollTimer: number | null = null
+const scrollLock = createBodyScrollLock()
 
 function stopPolling() {
   if (pollTimer !== null) {
@@ -94,8 +97,22 @@ const savedSelectedItems = computed<SnapshotItem[]>(() =>
   (snapshot.value?.items || []).filter((item) => item.selected),
 )
 
-const previewItems = computed<SnapshotItem[]>(() => savedSelectedItems.value.slice(0, 6))
-const extraPreviewCount = computed(() => Math.max(0, savedSelectedItems.value.length - 6))
+const selectedGroups = computed<SnapshotItem[]>(() =>
+  savedSelectedItems.value.filter((item) => item.conversation_type === 2),
+)
+const selectedDirects = computed<SnapshotItem[]>(() =>
+  savedSelectedItems.value.filter((item) => item.conversation_type !== 2),
+)
+const sortedSelectedItems = computed<SnapshotItem[]>(() => [
+  ...selectedGroups.value,
+  ...selectedDirects.value,
+])
+const hasBothSelectedTypes = computed(
+  () => selectedGroups.value.length > 0 && selectedDirects.value.length > 0,
+)
+
+const previewItems = computed<SnapshotItem[]>(() => sortedSelectedItems.value.slice(0, 6))
+const extraPreviewCount = computed(() => Math.max(0, sortedSelectedItems.value.length - 6))
 
 const missingSelectedCount = computed(
   () => savedSelectedItems.value.filter((item) => !item.present_in_last_sync).length,
@@ -133,10 +150,12 @@ function openPicker() {
   filter.value = 'all'
   error.value = ''
   pickerOpen.value = true
+  scrollLock.lock()
 }
 
 function closePicker() {
   pickerOpen.value = false
+  scrollLock.unlock()
 }
 
 function toggleItem(key: string) {
@@ -207,7 +226,7 @@ async function saveSelection() {
       selected_keys: [...draftKeys.value],
     })
     applySnapshot(data, false)
-    pickerOpen.value = false
+    closePicker()
     ElMessage.success(`已保存 ${data.selected_count} 个发送目标`)
   } catch (e) {
     error.value = errorText(e)
@@ -223,7 +242,8 @@ function onKeydown(e: KeyboardEvent) {
 watch(
   () => props.uid,
   () => {
-    pickerOpen.value = false
+    closePicker()
+    previewExpanded.value = false
     void loadSnapshot(false)
   },
 )
@@ -236,6 +256,7 @@ onMounted(() => {
 
 onBeforeUnmount(() => {
   stopPolling()
+  scrollLock.unlock()
   window.removeEventListener('keydown', onKeydown)
   document.removeEventListener('visibilitychange', onVisibilityChange)
 })
@@ -267,7 +288,10 @@ onBeforeUnmount(() => {
           上次刷新：{{ dateTime(snapshot.synced_at) }}
         </span>
         <span v-if="snapshot.target_mode === 'selected'" class="stat-pill accent">
-          已选 {{ snapshot.selected_count }} 个目标
+          已选 {{ snapshot.selected_count
+          }}<template v-if="snapshot.selected_count > 0">
+            （好友 {{ selectedDirects.length }} / 群聊 {{ selectedGroups.length }}）</template
+          >
         </span>
       </div>
 
@@ -281,11 +305,55 @@ onBeforeUnmount(() => {
         有 {{ missingSelectedCount }} 个已选目标在上次刷新时未出现在主列表中，请检查是否需要调整。
       </p>
 
-      <div v-if="previewItems.length" class="selected-preview">
-        <span v-for="item in previewItems" :key="item.item_key" class="preview-chip">
-          {{ item.display_name || (item.conversation_type === 2 ? '未命名群聊' : '未命名好友') }}
-        </span>
-        <span v-if="extraPreviewCount > 0" class="preview-chip more">+{{ extraPreviewCount }}</span>
+      <div v-if="sortedSelectedItems.length" class="selected-preview-wrap">
+        <div v-if="previewExpanded && hasBothSelectedTypes" class="selected-groups expanded">
+          <div class="selected-group">
+            <span class="group-label">群聊 ({{ selectedGroups.length }})</span>
+            <div class="selected-preview">
+              <span v-for="item in selectedGroups" :key="item.item_key" class="preview-chip is-group">
+                <Users :size="12" class="chip-icon" />
+                {{ item.display_name || '未命名群聊' }}
+              </span>
+            </div>
+          </div>
+          <div class="selected-group">
+            <span class="group-label">好友 ({{ selectedDirects.length }})</span>
+            <div class="selected-preview">
+              <span v-for="item in selectedDirects" :key="item.item_key" class="preview-chip">
+                {{ item.display_name || '未命名好友' }}
+              </span>
+            </div>
+          </div>
+        </div>
+        <div v-else class="selected-preview" :class="{ expanded: previewExpanded }">
+          <span
+            v-for="item in previewExpanded ? sortedSelectedItems : previewItems"
+            :key="item.item_key"
+            class="preview-chip"
+            :class="{ 'is-group': item.conversation_type === 2 }"
+          >
+            <Users v-if="item.conversation_type === 2" :size="12" class="chip-icon" />
+            {{ item.display_name || (item.conversation_type === 2 ? '未命名群聊' : '未命名好友') }}
+          </span>
+          <button
+            v-if="!previewExpanded && extraPreviewCount > 0"
+            type="button"
+            class="preview-chip more"
+            aria-expanded="false"
+            @click="previewExpanded = true"
+          >
+            +{{ extraPreviewCount }} 展开
+          </button>
+        </div>
+        <button
+          v-if="previewExpanded && extraPreviewCount > 0"
+          type="button"
+          class="preview-chip more collapse-btn"
+          aria-expanded="true"
+          @click="previewExpanded = false"
+        >
+          收起
+        </button>
       </div>
       <p v-else-if="snapshot.items.length" class="small muted">
         已拉取好友列表，点击下方“选择好友 / 群聊”勾选要发送的对象。
@@ -479,30 +547,79 @@ onBeforeUnmount(() => {
   border-color: var(--primary-border);
 }
 
+.selected-preview-wrap {
+  display: grid;
+  gap: 8px;
+}
+
+.selected-groups.expanded {
+  display: grid;
+  gap: 10px;
+  max-height: 240px;
+  overflow-y: auto;
+  padding-right: 4px;
+  -webkit-overflow-scrolling: touch;
+}
+
+.selected-group {
+  display: grid;
+  gap: 6px;
+}
+
+.group-label {
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--muted);
+}
+
 .selected-preview {
   display: flex;
   flex-wrap: wrap;
   gap: 6px;
 }
 
+.selected-preview.expanded {
+  max-height: 220px;
+  overflow-y: auto;
+  padding-right: 4px;
+  -webkit-overflow-scrolling: touch;
+}
+
 .preview-chip {
-  max-width: 160px;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  max-width: 100%;
+  overflow-wrap: anywhere;
   padding: 4px 10px;
   border-radius: 8px;
   font-size: 12px;
+  line-height: 1.4;
   color: var(--text);
   background: var(--surface-soft);
   border: 1px solid var(--line);
 }
 
-.preview-chip.more {
+.preview-chip.is-group {
   color: var(--primary);
   background: var(--primary-soft);
   border-color: var(--primary-border);
+}
+
+.chip-icon {
+  flex: 0 0 auto;
+}
+
+.preview-chip.more {
+  color: var(--primary);
+  background: var(--surface-raised);
+  border-color: var(--primary-border);
   font-weight: 600;
+  cursor: pointer;
+}
+
+.collapse-btn {
+  justify-self: start;
 }
 
 .card-actions {
@@ -526,6 +643,8 @@ onBeforeUnmount(() => {
   align-items: center;
   justify-content: center;
   padding: 20px;
+  overscroll-behavior: contain;
+  touch-action: none;
 }
 
 .picker-sheet {
@@ -538,6 +657,8 @@ onBeforeUnmount(() => {
   background: var(--surface);
   box-shadow: var(--shadow-medium);
   overflow: hidden;
+  overscroll-behavior: contain;
+  touch-action: auto;
 }
 
 .picker-head {
@@ -594,6 +715,7 @@ onBeforeUnmount(() => {
   display: flex;
   gap: 6px;
   overflow-x: auto;
+  overscroll-behavior: contain;
   scrollbar-width: none;
 }
 
@@ -635,6 +757,8 @@ onBeforeUnmount(() => {
   flex: 1;
   min-height: 0;
   overflow-y: auto;
+  overscroll-behavior: contain;
+  touch-action: pan-y;
   padding: 12px 18px;
   display: grid;
   align-content: start;

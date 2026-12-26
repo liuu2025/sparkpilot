@@ -154,4 +154,25 @@ func TestSnapshotRepositoryPreservesSelectionAndHidesInternalIDs(t *testing.T) {
 	if afterRecover.SyncStatus != domain.SnapshotSyncFailed {
 		t.Fatalf("expected failed status after restart recovery, got %s", afterRecover.SyncStatus)
 	}
+
+	// UpdateDisplayName refreshes a renamed friend/group name without losing selection.
+	if err = repo.UpdateDisplayName(bindingID, "secret-conv-group-2", "测试群（改名后）", now.Add(7*time.Second)); err != nil {
+		t.Fatal(err)
+	}
+	afterRename, err := repo.GetSnapshot("owner-1", "dy-1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	foundRenamed := false
+	for _, item := range afterRename.Items {
+		if item.DisplayName == "测试群（改名后）" {
+			foundRenamed = true
+			if !item.Selected {
+				t.Fatalf("rename should preserve selected flag: %+v", item)
+			}
+		}
+	}
+	if !foundRenamed {
+		t.Fatalf("expected renamed item in snapshot: %+v", afterRename.Items)
+	}
 }

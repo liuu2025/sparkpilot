@@ -29,6 +29,10 @@ type SnapshotRepository interface {
 	AuditAdminAction(adminID, ownerID, douyinUID, action string) error
 }
 
+type SnapshotDisplayNameUpdater interface {
+	UpdateDisplayName(bindingID int64, conversationID, displayName string, at time.Time) error
+}
+
 func (s *Service) SetSnapshots(repo SnapshotRepository) { s.snapshots = repo }
 
 func (s *Service) GetSnapshot(ownerID, douyinUID string) (domain.ConversationSnapshot, error) {

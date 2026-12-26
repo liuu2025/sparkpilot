@@ -1,5 +1,8 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue'
+import { createBodyScrollLock } from '@/shared/lib/bodyScrollLock'
+
+const scrollLock = createBodyScrollLock()
 
 type Wheel = 'year' | 'month' | 'day' | 'hour' | 'minute'
 
@@ -110,7 +113,7 @@ async function show() {
   ;[pendingYear.value, pendingMonth.value, pendingDay.value, pendingHour.value, pendingMinute.value] =
     initial
   open.value = true
-  document.body.classList.add('modal-open')
+  scrollLock.lock()
   await nextTick()
   for (const kind of ['year', 'month', 'day', 'hour', 'minute'] as Wheel[])
     scrollTo(kind, selected(kind))
@@ -119,7 +122,7 @@ async function show() {
 
 function close() {
   open.value = false
-  document.body.classList.remove('modal-open')
+  scrollLock.unlock()
 }
 
 function confirm() {
@@ -147,7 +150,7 @@ function onScroll(kind: Wheel, event: Event) {
   setSelected(kind, list[index])
 }
 
-onBeforeUnmount(() => document.body.classList.remove('modal-open'))
+onBeforeUnmount(() => scrollLock.unlock())
 </script>
 
 <template>
@@ -259,6 +262,8 @@ onBeforeUnmount(() => document.body.classList.remove('modal-open'))
   place-items: center;
   padding: 18px;
   background: var(--overlay);
+  overscroll-behavior: contain;
+  touch-action: none;
 }
 .date-time-dialog {
   width: min(560px, 100%);
@@ -268,6 +273,8 @@ onBeforeUnmount(() => document.body.classList.remove('modal-open'))
   color: var(--text);
   background: var(--surface-raised);
   box-shadow: var(--shadow-medium);
+  overscroll-behavior: contain;
+  touch-action: auto;
 }
 .date-time-dialog header,
 .date-time-dialog footer {
@@ -322,6 +329,8 @@ onBeforeUnmount(() => document.body.classList.remove('modal-open'))
   position: relative;
   z-index: 1;
   overflow-y: auto;
+  overscroll-behavior: contain;
+  touch-action: pan-y;
   scroll-snap-type: y mandatory;
   scrollbar-width: none;
   padding-block: 88px;

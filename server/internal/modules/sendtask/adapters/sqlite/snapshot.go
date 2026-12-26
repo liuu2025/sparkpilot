@@ -286,6 +286,18 @@ func (r SnapshotRepository) ExecutionTargetConfig(ownerID, douyinUID string) (st
 	return domain.TargetModeSelected, targets, rows.Err()
 }
 
+func (r SnapshotRepository) UpdateDisplayName(bindingID int64, conversationID, displayName string, at time.Time) error {
+	name := strings.TrimSpace(displayName)
+	if bindingID <= 0 || conversationID == "" || name == "" {
+		return nil
+	}
+	_, err := r.DB.Exec(`UPDATE douyin_snapshot_targets
+	  SET display_name=?, updated_at=?
+	  WHERE binding_id=? AND conversation_id=? AND display_name<>?`,
+		name, at.UTC().UnixMilli(), bindingID, conversationID, name)
+	return err
+}
+
 func (r SnapshotRepository) RecoverInterruptedSyncs(at time.Time) error {
 	ms := at.UTC().UnixMilli()
 	_, err := r.DB.Exec(`UPDATE douyin_conversation_snapshots SET sync_status='failed', sync_error='服务重启，快照同步已中断，请重新同步', updated_at=?

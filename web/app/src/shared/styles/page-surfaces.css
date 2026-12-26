@@ -177,8 +177,10 @@
   background: var(--surface-soft);
   color: var(--text-secondary);
 }
+html.modal-open,
 body.modal-open {
   overflow: hidden;
+  overscroll-behavior: none;
 }
 .time-wheel-overlay {
   position: fixed;
@@ -190,6 +192,8 @@ body.modal-open {
   padding-bottom: max(20px, env(safe-area-inset-bottom));
   background: var(--overlay);
   backdrop-filter: blur(5px);
+  overscroll-behavior: contain;
+  touch-action: none;
 }
 .time-wheel-dialog {
   width: min(440px, 100%);
@@ -198,6 +202,8 @@ body.modal-open {
   border: 1px solid var(--line);
   box-shadow: var(--shadow-medium);
   overflow: hidden;
+  overscroll-behavior: contain;
+  touch-action: auto;
 }
 .time-wheel-dialog header {
   padding: 22px 24px 18px;
@@ -255,6 +261,7 @@ body.modal-open {
   overflow-y: auto;
   scroll-snap-type: y mandatory;
   overscroll-behavior: contain;
+  touch-action: pan-y;
   scrollbar-width: none;
   padding: 96px 0;
 }

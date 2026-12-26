@@ -99,6 +99,11 @@ func (s *Service) processTarget(ctx context.Context, run *domain.Run, target *do
 		return false
 	}
 	if conversation.Name != "" {
+		if conversation.Name != target.DisplayName {
+			if updater, ok := s.snapshots.(SnapshotDisplayNameUpdater); ok {
+				_ = updater.UpdateDisplayName(run.BindingID, target.ConversationID, conversation.Name, time.Now().UTC())
+			}
+		}
 		target.DisplayName = conversation.Name
 	}
 	target.Timing.VerifyElapsedMS += time.Since(verifyStarted).Milliseconds()

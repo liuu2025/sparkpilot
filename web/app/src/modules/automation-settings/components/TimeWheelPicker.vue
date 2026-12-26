@@ -1,5 +1,8 @@
 <script setup lang="ts">
 import { nextTick, onBeforeUnmount, ref } from 'vue'
+import { createBodyScrollLock } from '@/shared/lib/bodyScrollLock'
+
+const scrollLock = createBodyScrollLock()
 
 const props = defineProps<{ modelValue: string; label: string }>()
 const emit = defineEmits<{ 'update:modelValue': [value: string] }>()
@@ -29,7 +32,7 @@ async function show() {
   pendingHour.value = match ? Number(match[1]) : now.getHours()
   pendingMinute.value = match ? Number(match[2]) : now.getMinutes()
   open.value = true
-  document.body.classList.add('modal-open')
+  scrollLock.lock()
   await nextTick()
   scrollToValue(hourWheel.value, pendingHour.value)
   scrollToValue(minuteWheel.value, pendingMinute.value)
@@ -38,7 +41,7 @@ async function show() {
 
 function close() {
   open.value = false
-  document.body.classList.remove('modal-open')
+  scrollLock.unlock()
 }
 
 function confirm() {
@@ -64,7 +67,7 @@ function onScroll(kind: 'hour' | 'minute', event: Event) {
   else pendingMinute.value = value
 }
 
-onBeforeUnmount(() => document.body.classList.remove('modal-open'))
+onBeforeUnmount(() => scrollLock.unlock())
 </script>
 
 <template>
