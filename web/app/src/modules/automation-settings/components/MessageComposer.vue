@@ -46,7 +46,11 @@ onBeforeUnmount(() => window.clearInterval(timer))
     <div class="template-actions">
       <button type="button" class="btn secondary" @click="useNextTemplate">
         <RotateCw :size="17" />
-        {{ templateIndex < 0 ? '使用续火花模板' : `换一个模板 · ${templateIndex + 1}/9` }}
+        {{
+          templateIndex < 0
+            ? '使用续火花模板'
+            : `换一个模板 · ${templateIndex + 1}/${sparkMessageTemplates.length}`
+        }}
       </button>
       <button
         v-if="originalMessage !== null"

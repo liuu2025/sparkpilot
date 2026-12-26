@@ -22,24 +22,22 @@ describe('message templates and preview', () => {
   const at = new Date('2026-10-02T10:30:00Z')
 
   it('keeps the approved template order', () => {
-    expect(sparkMessageTemplates).toHaveLength(9)
-    expect(sparkMessageTemplates[0]).toBe('续火花啦🔥')
-    expect(sparkMessageTemplates[8]).toBe('保持联系，继续守护我们的小火花🔥')
+    expect(sparkMessageTemplates).toHaveLength(8)
+    expect(sparkMessageTemplates[0]).toBe('续一下')
+    expect(sparkMessageTemplates[7]).toBe('打卡 ✓')
   })
 
   it('formats Beijing time without an extra label', () => {
     expect(formatMessageTime('full', at)).toBe('2026-10-02 18:30')
     expect(formatMessageTime('compact', at)).toBe('10月2日 18:30')
-    expect(buildMessagePreview('续火花啦🔥', 'full', at)).toBe(
-      '续火花啦🔥\n2026-10-02 18:30',
-    )
-    expect(buildMessagePreview('续火花啦🔥', 'none', at)).toBe('续火花啦🔥')
+    expect(buildMessagePreview('续一下', 'full', at)).toBe('续一下\n2026-10-02 18:30')
+    expect(buildMessagePreview('续一下', 'none', at)).toBe('续一下')
   })
 
   it('requires a message body even when a time suffix is selected', () => {
     expect(validateMessage('')).not.toBe('')
     expect(validateMessage('  \n\t')).not.toBe('')
-    expect(validateMessage('续火花啦🔥')).toBe('')
+    expect(validateMessage('续一下')).toBe('')
     expect(buildMessagePreview('', 'full', at)).toBe('')
     expect(buildMessagePreview('  \n', 'compact', at)).toBe('')
   })

@@ -3,15 +3,14 @@ export type Settings = components['schemas']['AutomationSettings']
 export type MessageTimeFormat = 'none' | 'full' | 'compact'
 
 export const sparkMessageTemplates = [
-  '续火花啦🔥',
-  '今天也来续火花啦🔥',
-  '每日一续，火花不熄🔥',
-  '今日续火花打卡🔥',
-  '滴——续上今天的火花🔥',
-  '来续一下小火花，愿它一直亮着🔥',
-  '续火花啦，愿你今天也有好心情🔥',
-  '再忙也别忘了续火花，记得照顾好自己🔥',
-  '保持联系，继续守护我们的小火花🔥',
+  '续一下',
+  '火花',
+  '打卡',
+  '今日份已续',
+  '路过晃一下',
+  '续一下 🫶',
+  '冒个泡 👀',
+  '打卡 ✓',
 ] as const
 
 function beijingParts(at: Date) {

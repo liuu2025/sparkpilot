@@ -11,6 +11,7 @@ import (
 
 const missedScheduleGrace = 10 * time.Minute
 const workerHeartbeatInterval = 5 * time.Second
+const scheduledRetryDelay = 15 * time.Minute
 
 type Scheduler struct {
 	queue        QueueRepository
@@ -210,6 +211,15 @@ func (s *Scheduler) workerLoop(ctx context.Context) {
 			}
 			if completeErr := s.queue.Complete(job.ID, runID, failure, time.Now()); completeErr != nil {
 				log.Printf("automation queue complete: %v", completeErr)
+			} else if job.Source == "scheduled" && runID != "" {
+				if retryRepo, ok := s.queue.(RetryQueueRepository); ok {
+					now := time.Now()
+					if retried, retryErr := retryRepo.EnqueueScheduledRetry(job, runID, now, scheduledRetryDelay); retryErr != nil {
+						log.Printf("automation queue schedule retry: %v", retryErr)
+					} else if retried {
+						log.Printf("automation queue scheduled retry queued for job=%d run=%s after %s", job.ID, runID, scheduledRetryDelay)
+					}
+				}
 			}
 		} else if !errors.Is(err, ErrQueueEmpty) {
 			log.Printf("automation queue claim: %v", err)

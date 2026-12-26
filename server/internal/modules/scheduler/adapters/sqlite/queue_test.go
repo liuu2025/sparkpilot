@@ -365,3 +365,92 @@ func TestAdministratorControlsRealSending(t *testing.T) {
 		t.Fatalf("enabled=%v err=%v", enabled, err)
 	}
 }
+
+func TestScheduledRetrySafetyAndDailyCap(t *testing.T) {
+	repository := openQueueTestDB(t)
+	if _, err := repository.DB.Exec("UPDATE douyin_accounts SET automatic_sending_enabled=1 WHERE uid='a1'"); err != nil {
+		t.Fatal(err)
+	}
+	location, _ := time.LoadLocation("Asia/Shanghai")
+	scheduled := time.Date(2026, 9, 27, 8, 30, 0, 0, location)
+	now := scheduled.Add(2 * time.Minute)
+	if _, err := repository.DB.Exec(`INSERT INTO execution_queue(owner_user_id,douyin_uid,source,ready_at,scheduled_for,status,message_text,timezone,occurrence_key)
+	  VALUES('u1','a1','scheduled',?,?,'completed','hello','Asia/Shanghai','scheduled:a1:2026-09-27:510')`,
+		scheduled.UTC().UnixMilli(), scheduled.UTC().UnixMilli()); err != nil {
+		t.Fatal(err)
+	}
+	var jobID int64
+	if err := repository.DB.QueryRow(`SELECT id FROM execution_queue WHERE occurrence_key='scheduled:a1:2026-09-27:510'`).Scan(&jobID); err != nil {
+		t.Fatal(err)
+	}
+	job := domain.Job{
+		ID: jobID, OwnerID: "u1", DouyinUID: "a1", Source: "scheduled",
+		ScheduledFor: &scheduled, MessageText: "hello", Timezone: "Asia/Shanghai",
+	}
+
+	insertRun := func(runID, status string, verified, unknown int, code string, retryable bool) {
+		if _, err := repository.DB.Exec(`INSERT INTO automation_runs(id,owner_user_id,douyin_uid,mode,source,status,payload_json,created_at)
+		  VALUES(?, 'u1','a1','send','scheduled',?,json_object('verified_count',?,'unknown_count',?),?)`,
+			runID, status, verified, unknown, now.UTC().UnixMilli()); err != nil {
+			t.Fatal(err)
+		}
+		if code != "" {
+			if _, err := repository.DB.Exec(`INSERT INTO automation_errors(run_id,code,phase,message,retryable,occurred_at,details_json)
+			  VALUES(?,?,'initialization','err',?,?,'{}')`, runID, code, retryable, now.UTC().UnixMilli()); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+
+	// Non-retryable credential failure must never enqueue a retry.
+	insertRun("run-cred", "aborted", 0, 0, "credential_invalid", false)
+	if ok, err := repository.EnqueueScheduledRetry(job, "run-cred", now, 15*time.Minute); err != nil || ok {
+		t.Fatalf("credential failure retried: ok=%v err=%v", ok, err)
+	}
+
+	// Cross-midnight retry must be skipped.
+	insertRun("run-midnight", "aborted", 0, 0, "browser_open_failed", true)
+	lateNow := time.Date(2026, 9, 27, 23, 55, 0, 0, location)
+	if ok, err := repository.EnqueueScheduledRetry(job, "run-midnight", lateNow, 15*time.Minute); err != nil || ok {
+		t.Fatalf("cross-midnight retry allowed: ok=%v err=%v", ok, err)
+	}
+
+	// Run with any persisted send intent must never retry.
+	insertRun("run-sent-attempt", "aborted", 0, 0, "browser_open_failed", true)
+	if _, err := repository.DB.Exec(`INSERT INTO quota_send_attempts(run_id,conversation_id,outcome,created_at,updated_at) VALUES('run-sent-attempt','c1','unknown',?,?)`, now.UTC().UnixMilli(), now.UTC().UnixMilli()); err != nil {
+		t.Fatal(err)
+	}
+	if ok, err := repository.EnqueueScheduledRetry(job, "run-sent-attempt", now, 15*time.Minute); err != nil || ok {
+		t.Fatalf("run with send intent retried: ok=%v err=%v", ok, err)
+	}
+
+	// Transient aborted run with zero sends enqueues exactly one retry 15m later.
+	insertRun("run-transient", "aborted", 0, 0, "browser_open_failed", true)
+	if ok, err := repository.EnqueueScheduledRetry(job, "run-transient", now, 15*time.Minute); err != nil || !ok {
+		t.Fatalf("expected transient retry to be queued: ok=%v err=%v", ok, err)
+	}
+
+	// Daily scheduled usage must remain 1 (retry does not consume user's 2/day limit).
+	_, used, err := repository.DailyOperationUsage("u1", "a1", now)
+	if err != nil || used != 1 {
+		t.Fatalf("retry polluted DailyOperationUsage: used=%d err=%v", used, err)
+	}
+
+	// Second retry on the same day is blocked by daily retry cap (max 1/day).
+	insertRun("run-transient-2", "aborted", 0, 0, "browser_open_failed", true)
+	if ok, err := repository.EnqueueScheduledRetry(job, "run-transient-2", now.Add(time.Minute), 15*time.Minute); err != nil || ok {
+		t.Fatalf("daily retry cap bypassed: ok=%v err=%v", ok, err)
+	}
+
+	// Turning off automatic sending before ready_at cancels the queued retry on claim.
+	if _, err = repository.DB.Exec("UPDATE douyin_accounts SET automatic_sending_enabled=0 WHERE uid='a1'"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err = repository.ClaimNext(now.Add(16 * time.Minute)); !errors.Is(err, application.ErrQueueEmpty) {
+		t.Fatalf("disabled retry should not be claimed: %v", err)
+	}
+	var retryStatus string
+	if err = repository.DB.QueryRow(`SELECT status FROM execution_queue WHERE occurrence_key='scheduled:a1:2026-09-27:510:retry1'`).Scan(&retryStatus); err != nil || retryStatus != "cancelled" {
+		t.Fatalf("expected disabled retry cancelled, got %s err=%v", retryStatus, err)
+	}
+}

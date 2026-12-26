@@ -53,3 +53,7 @@ type QueueRepository interface {
 	RealSendingEnabled() (bool, error)
 	SetRealSendingEnabled(adminID string, enabled bool, now time.Time) error
 }
+
+type RetryQueueRepository interface {
+	EnqueueScheduledRetry(job domain.Job, runID string, now time.Time, delay time.Duration) (bool, error)
+}

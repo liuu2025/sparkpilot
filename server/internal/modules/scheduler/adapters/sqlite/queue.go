@@ -120,7 +120,9 @@ func (r QueueRepository) enqueueScheduledWithinDailyLimit(item scheduleCandidate
 	dayStart := time.Date(scheduled.Year(), scheduled.Month(), scheduled.Day(), 0, 0, 0, 0, scheduled.Location())
 	var used int
 	if err = tx.QueryRow(`SELECT COUNT(*) FROM execution_queue
-	  WHERE douyin_uid=? AND source='scheduled' AND status<>'cancelled' AND scheduled_for>=? AND scheduled_for<?`,
+	  WHERE douyin_uid=? AND source='scheduled' AND status<>'cancelled'
+	    AND COALESCE(occurrence_key,'') NOT LIKE '%:retry%'
+	    AND scheduled_for>=? AND scheduled_for<?`,
 		item.douyinUID, dayStart.UTC().UnixMilli(), dayStart.AddDate(0, 0, 1).UTC().UnixMilli()).Scan(&used); err != nil {
 		return false, err
 	}
@@ -212,7 +214,9 @@ func (r QueueRepository) DailyOperationUsage(ownerID, douyinUID string, at time.
 	localDate = local.Format("2006-01-02")
 	dayStart := time.Date(local.Year(), local.Month(), local.Day(), 0, 0, 0, 0, location)
 	err = r.DB.QueryRow(`SELECT COUNT(*) FROM execution_queue
-	  WHERE douyin_uid=? AND source='scheduled' AND status<>'cancelled' AND scheduled_for>=? AND scheduled_for<?`,
+	  WHERE douyin_uid=? AND source='scheduled' AND status<>'cancelled'
+	    AND COALESCE(occurrence_key,'') NOT LIKE '%:retry%'
+	    AND scheduled_for>=? AND scheduled_for<?`,
 		douyinUID, dayStart.UTC().UnixMilli(), dayStart.AddDate(0, 0, 1).UTC().UnixMilli()).Scan(&scheduledUsed)
 	if err != nil {
 		return
@@ -234,6 +238,13 @@ func (r QueueRepository) ClaimNext(now time.Time) (domain.Job, error) {
 	  END
 	  WHERE status='queued' AND douyin_uid IN (
 	    SELECT uid FROM douyin_accounts WHERE credential_status IN ('invalid','mismatch'))`,
+		now.UTC().UnixMilli(), now.UTC().UnixMilli()); err != nil {
+		return domain.Job{}, err
+	}
+	if _, err = tx.Exec(`UPDATE execution_queue SET status='cancelled',finished_at=?,heartbeat_at=?,
+	  failure_message='自动发送已关闭，延迟重试任务未执行'
+	  WHERE status='queued' AND COALESCE(occurrence_key,'') LIKE '%:retry%'
+	    AND douyin_uid IN (SELECT uid FROM douyin_accounts WHERE automatic_sending_enabled=0)`,
 		now.UTC().UnixMilli(), now.UTC().UnixMilli()); err != nil {
 		return domain.Job{}, err
 	}
@@ -274,6 +285,132 @@ func (r QueueRepository) ClaimNext(now time.Time) (domain.Job, error) {
 	}
 	job.Status = "running"
 	return job, nil
+}
+
+func (r QueueRepository) EnqueueScheduledRetry(job domain.Job, runID string, now time.Time, delay time.Duration) (bool, error) {
+	if job.Source != "scheduled" || job.ScheduledFor == nil || strings.TrimSpace(runID) == "" || delay <= 0 {
+		return false, nil
+	}
+	tx, err := r.DB.Begin()
+	if err != nil {
+		return false, err
+	}
+	defer tx.Rollback()
+
+	var origKey sql.NullString
+	if err = tx.QueryRow(`SELECT occurrence_key FROM execution_queue WHERE id=?`, job.ID).Scan(&origKey); err != nil {
+		return false, err
+	}
+	if origKey.Valid && strings.Contains(origKey.String, ":retry") {
+		return false, nil
+	}
+
+	tz := strings.TrimSpace(job.Timezone)
+	if tz == "" {
+		tz = "Asia/Shanghai"
+	}
+	location, err := time.LoadLocation(tz)
+	if err != nil {
+		return false, err
+	}
+	scheduledLocal := job.ScheduledFor.In(location)
+	retryAt := now.Add(delay)
+	retryLocal := retryAt.In(location)
+	if retryLocal.Format("2006-01-02") != scheduledLocal.Format("2006-01-02") {
+		return false, nil
+	}
+
+	var status string
+	var verified, unknown int
+	if err = tx.QueryRow(`SELECT status,
+	  COALESCE(json_extract(payload_json,'$.verified_count'),0),
+	  COALESCE(json_extract(payload_json,'$.unknown_count'),0)
+	  FROM automation_runs WHERE id=?`, runID).Scan(&status, &verified, &unknown); err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return false, nil
+		}
+		return false, err
+	}
+	if status != "aborted" || verified != 0 || unknown != 0 {
+		return false, nil
+	}
+
+	var attempted bool
+	if err = tx.QueryRow(`SELECT EXISTS(SELECT 1 FROM quota_send_attempts WHERE run_id=?)`, runID).Scan(&attempted); err != nil {
+		return false, err
+	}
+	if attempted {
+		return false, nil
+	}
+
+	var retryableCount, fatalCount int
+	if err = tx.QueryRow(`SELECT
+	  COALESCE(SUM(CASE WHEN retryable=1 THEN 1 ELSE 0 END),0),
+	  COALESCE(SUM(CASE WHEN code IN (
+	    'credential_invalid','credential_account_mismatch','account_mismatch',
+	    'no_selected_targets','subscription_ended','service_restarted',
+	    'security_verification_required'
+	  ) THEN 1 ELSE 0 END),0)
+	  FROM automation_errors WHERE run_id=?`, runID).Scan(&retryableCount, &fatalCount); err != nil {
+		return false, err
+	}
+	if retryableCount == 0 || fatalCount > 0 {
+		return false, nil
+	}
+
+	var eligible bool
+	if err = tx.QueryRow(`SELECT EXISTS(
+	  SELECT 1 FROM douyin_accounts a
+	  JOIN platform_users u ON u.id=a.owner_user_id
+	  WHERE a.uid=? AND a.owner_user_id=? AND a.active=1 AND a.automatic_sending_enabled=1
+	    AND u.status='active' AND u.cancelled_at IS NULL
+	    AND a.credential_status NOT IN ('invalid','mismatch','checking')
+	)`, job.DouyinUID, job.OwnerID).Scan(&eligible); err != nil {
+		return false, err
+	}
+	if !eligible {
+		return false, nil
+	}
+
+	dayStart := time.Date(scheduledLocal.Year(), scheduledLocal.Month(), scheduledLocal.Day(), 0, 0, 0, 0, location)
+	var retriesUsed int
+	if err = tx.QueryRow(`SELECT COUNT(*) FROM execution_queue
+	  WHERE douyin_uid=? AND source='scheduled'
+	    AND COALESCE(occurrence_key,'') LIKE '%:retry%'
+	    AND scheduled_for>=? AND scheduled_for<?`,
+		job.DouyinUID, dayStart.UTC().UnixMilli(), dayStart.AddDate(0, 0, 1).UTC().UnixMilli()).Scan(&retriesUsed); err != nil {
+		return false, err
+	}
+	if retriesUsed >= 1 {
+		return false, nil
+	}
+
+	timeFormat := strings.TrimSpace(job.MessageTimeFormat)
+	if timeFormat == "" {
+		if job.IncludeRealTime {
+			timeFormat = "full"
+		} else {
+			timeFormat = "none"
+		}
+	}
+	retryKey := fmt.Sprintf("scheduled:%s:%s:job%d:retry1", job.DouyinUID, scheduledLocal.Format("2006-01-02"), job.ID)
+	if origKey.Valid && strings.TrimSpace(origKey.String) != "" {
+		retryKey = origKey.String + ":retry1"
+	}
+	res, err := tx.Exec(`INSERT OR IGNORE INTO execution_queue(
+	  owner_user_id,douyin_uid,source,ready_at,scheduled_for,
+	  message_text,include_real_time,message_time_format,timezone,occurrence_key)
+	  VALUES(?,?,'scheduled',?,?,?,?,?,?,?)`,
+		job.OwnerID, job.DouyinUID, retryAt.UTC().UnixMilli(), job.ScheduledFor.UTC().UnixMilli(),
+		job.MessageText, job.IncludeRealTime, timeFormat, tz, retryKey)
+	if err != nil {
+		return false, err
+	}
+	inserted, _ := res.RowsAffected()
+	if err = tx.Commit(); err != nil {
+		return false, err
+	}
+	return inserted == 1, nil
 }
 
 func (r QueueRepository) Complete(id int64, runID, failure string, now time.Time) error {
