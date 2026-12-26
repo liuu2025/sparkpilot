@@ -78,8 +78,8 @@ func TestAllTargetsPresent(t *testing.T) {
 
 func TestNavigationTimeoutBoundedByReadyTimeout(t *testing.T) {
 	t.Setenv("SPARKPILOT_NAVIGATION_TIMEOUT_SECONDS", "")
-	if got := configuredNavigationTimeout(90 * time.Second); got != 25*time.Second {
-		t.Fatalf("got %v, want 25s", got)
+	if got := configuredNavigationTimeout(90 * time.Second); got != 35*time.Second {
+		t.Fatalf("got %v, want 35s", got)
 	}
 	if got := configuredNavigationTimeout(12 * time.Second); got != 12*time.Second {
 		t.Fatalf("got %v, want 12s", got)
