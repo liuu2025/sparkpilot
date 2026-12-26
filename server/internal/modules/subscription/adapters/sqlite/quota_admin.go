@@ -20,7 +20,7 @@ func (r Repository) GrantPermanentQuota(adminID string, input domain.QuotaGrant,
 	}
 	var ownerID string
 	var lifecycle int
-	if err = tx.QueryRow(`SELECT id,account_lifecycle_no FROM platform_users WHERE account=? AND role='user' AND status='active' AND cancelled_at IS NULL`, input.TargetAccount).Scan(&ownerID, &lifecycle); err != nil {
+	if err = tx.QueryRow(`SELECT id,account_lifecycle_no FROM platform_users WHERE account=? AND status='active' AND cancelled_at IS NULL`, input.TargetAccount).Scan(&ownerID, &lifecycle); err != nil {
 		return domain.QuotaStatus{}, application.ErrInvalidPackage
 	}
 	var before int
@@ -330,111 +330,4 @@ func (r Repository) BulkGrant(adminID string, input domain.BulkGrant, now time.T
 		return domain.BulkGrantResult{}, err
 	}
 	return domain.BulkGrantResult{BatchID: batchID, RecipientCount: len(ids), SuccessCount: len(ids)}, nil
-}
-
-func (r Repository) GrantLongTerm(adminID, targetAccount, note string, now time.Time) (domain.LongTermAuthorization, error) {
-	tx, err := r.DB.Begin()
-	if err != nil {
-		return domain.LongTermAuthorization{}, err
-	}
-	defer tx.Rollback()
-	if err = requireAdmin(tx, adminID); err != nil {
-		return domain.LongTermAuthorization{}, err
-	}
-	var owner string
-	var lifecycle int
-	if err = tx.QueryRow(`SELECT id,account_lifecycle_no FROM platform_users WHERE account=? AND role='user' AND status='active' AND cancelled_at IS NULL`, targetAccount).Scan(&owner, &lifecycle); err != nil {
-		return domain.LongTermAuthorization{}, application.ErrInvalidPackage
-	}
-	res, err := tx.Exec(`INSERT INTO long_term_authorizations(owner_user_id,owner_lifecycle_no,granted_by,granted_at,note) VALUES(?,?,?,?,?)`, owner, lifecycle, adminID, now.UTC().UnixMilli(), note)
-	if isUnique(err) {
-		return domain.LongTermAuthorization{}, application.ErrInvalidPackage
-	}
-	if err != nil {
-		return domain.LongTermAuthorization{}, err
-	}
-	id, _ := res.LastInsertId()
-	_, err = tx.Exec(`INSERT INTO admin_audit_log(admin_user_id,action,target_user_id,details_json,created_at) VALUES(?,'grant_long_term_authorization',?,json_object('authorization_id',?,'note',?),?)`, adminID, owner, id, note, now.UTC().UnixMilli())
-	if err != nil {
-		return domain.LongTermAuthorization{}, err
-	}
-	if err = tx.Commit(); err != nil {
-		return domain.LongTermAuthorization{}, err
-	}
-	return domain.LongTermAuthorization{ID: id, PlatformAccount: targetAccount, LifecycleNo: lifecycle, GrantedAt: now.UTC(), State: "active", Note: note}, nil
-}
-
-func (r Repository) ListLongTerm(adminID string, filter domain.LongTermAuthorizationFilter) (domain.LongTermAuthorizationPage, error) {
-	if err := requireAdminDB(r.DB, adminID); err != nil {
-		return domain.LongTermAuthorizationPage{}, err
-	}
-	stateExpr := `CASE WHEN l.revoked_at IS NOT NULL THEN 'revoked' WHEN l.owner_lifecycle_no=u.account_lifecycle_no AND u.status='active' AND u.cancelled_at IS NULL THEN 'active' ELSE 'superseded' END`
-	conditions := []string{}
-	args := []any{}
-	if filter.Query != "" {
-		conditions = append(conditions, `u.account LIKE ? ESCAPE '\'`)
-		args = append(args, "%"+subscriptionEscapeLike(filter.Query)+"%")
-	}
-	if filter.State != "" {
-		conditions = append(conditions, stateExpr+`=?`)
-		args = append(args, filter.State)
-	}
-	where := ""
-	if len(conditions) > 0 {
-		where = " WHERE " + strings.Join(conditions, " AND ")
-	}
-	page := domain.LongTermAuthorizationPage{Authorizations: []domain.LongTermAuthorization{}}
-	if err := r.DB.QueryRow(`SELECT COUNT(*) FROM long_term_authorizations l JOIN platform_users u ON u.id=l.owner_user_id`+where, args...).Scan(&page.Total); err != nil {
-		return page, err
-	}
-	args = append(args, filter.Limit, filter.Offset)
-	rows, err := r.DB.Query(`SELECT l.id,u.account,l.owner_lifecycle_no,l.granted_at,l.revoked_at,`+stateExpr+`,l.note,l.revocation_reason FROM long_term_authorizations l JOIN platform_users u ON u.id=l.owner_user_id`+where+` ORDER BY l.granted_at DESC,l.id DESC LIMIT ? OFFSET ?`, args...)
-	if err != nil {
-		return page, err
-	}
-	defer rows.Close()
-	for rows.Next() {
-		var item domain.LongTermAuthorization
-		var granted int64
-		var revoked sql.NullInt64
-		if err = rows.Scan(&item.ID, &item.PlatformAccount, &item.LifecycleNo, &granted, &revoked, &item.State, &item.Note, &item.RevocationReason); err != nil {
-			return page, err
-		}
-		item.GrantedAt = time.UnixMilli(granted).UTC()
-		if revoked.Valid {
-			value := time.UnixMilli(revoked.Int64).UTC()
-			item.RevokedAt = &value
-		}
-		page.Authorizations = append(page.Authorizations, item)
-	}
-	return page, rows.Err()
-}
-
-func (r Repository) RevokeLongTerm(adminID, targetAccount, reason string, now time.Time) error {
-	tx, err := r.DB.Begin()
-	if err != nil {
-		return err
-	}
-	defer tx.Rollback()
-	if err = requireAdmin(tx, adminID); err != nil {
-		return err
-	}
-	var owner string
-	var lifecycle int
-	if err = tx.QueryRow(`SELECT id,account_lifecycle_no FROM platform_users WHERE account=?`, targetAccount).Scan(&owner, &lifecycle); err != nil {
-		return application.ErrInvalidPackage
-	}
-	res, err := tx.Exec(`UPDATE long_term_authorizations SET revoked_by=?,revoked_at=?,revocation_reason=? WHERE owner_user_id=? AND owner_lifecycle_no=? AND revoked_at IS NULL`, adminID, now.UTC().UnixMilli(), reason, owner, lifecycle)
-	if err != nil {
-		return err
-	}
-	n, _ := res.RowsAffected()
-	if n == 0 {
-		return application.ErrInvalidPackage
-	}
-	_, err = tx.Exec(`INSERT INTO admin_audit_log(admin_user_id,action,target_user_id,details_json,created_at) VALUES(?,'revoke_long_term_authorization',?,json_object('reason',?),?)`, adminID, owner, reason, now.UTC().UnixMilli())
-	if err != nil {
-		return err
-	}
-	return tx.Commit()
 }

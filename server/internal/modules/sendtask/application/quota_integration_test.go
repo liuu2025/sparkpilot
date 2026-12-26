@@ -40,7 +40,7 @@ func TestSenderPersistsIntentAndSettlesActualOutcomes(t *testing.T) {
 		{"mixed", false, false, 2, 1, 1, 4, false},
 		{"intent_failure_prevents_send", true, false, 0, 0, 4, 5, false},
 		{"outcome_failure_retains_charge", false, true, 0, 4, 0, 3, false},
-		{"administrator_remains_unlimited", false, false, 2, 1, 1, 5, true},
+		{"administrator_follows_normal_quota", false, false, 2, 1, 1, 4, true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			db, err := database.Open(t.TempDir() + "/app.sqlite")

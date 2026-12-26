@@ -236,10 +236,7 @@ func (r Repository) List(ownerID string) ([]domain.Account, error) {
 	return accounts, nil
 }
 
-func ownerAccountLimit(q interface{ QueryRow(string, ...any) *sql.Row }, ownerID, role string, lifecycle int, nowMS int64) (int, error) {
-	if role == "admin" {
-		return 2, nil
-	}
+func ownerAccountLimit(q interface{ QueryRow(string, ...any) *sql.Row }, ownerID, _ string, lifecycle int, nowMS int64) (int, error) {
 	var limit int
 	err := q.QueryRow(`SELECT COALESCE(MAX(CASE WHEN s.effective_at IS NOT NULL AND s.effective_at<=? THEN s.max_douyin_accounts ELSE ptc.max_douyin_accounts END),1)
 	  FROM plan_tier_configs ptc
@@ -248,10 +245,7 @@ func ownerAccountLimit(q interface{ QueryRow(string, ...any) *sql.Row }, ownerID
 	     OR ptc.tier_code IN (
 	       SELECT DISTINCT tier_code FROM package_entitlements
 	       WHERE owner_user_id=? AND starts_at<=? AND expires_at>? AND terminated_at IS NULL
-	       UNION
-	       SELECT DISTINCT tier_code FROM long_term_authorizations
-	       WHERE owner_user_id=? AND owner_lifecycle_no=? AND revoked_at IS NULL
-	     )`, nowMS, ownerID, nowMS, nowMS, ownerID, lifecycle).Scan(&limit)
+	     )`, nowMS, ownerID, nowMS, nowMS).Scan(&limit)
 	if errors.Is(err, sql.ErrNoRows) {
 		return 1, nil
 	}

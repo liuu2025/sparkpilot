@@ -4,6 +4,7 @@ import (
 	"sparkpilot/server/internal/modules/identity/application"
 	"sparkpilot/server/internal/modules/identity/domain"
 	"sparkpilot/server/internal/platform/database"
+	"strings"
 	"testing"
 	"time"
 )
@@ -84,8 +85,13 @@ func TestSoleAdministratorCannotCancel(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if admin.Account != "100000" {
-		t.Fatalf("first generated account=%s", admin.Account)
+	if len(admin.Account) != 4 || strings.ContainsAny(admin.Account, "04") {
+		t.Fatalf("expected 4-digit account without 0/4, got %s", admin.Account)
+	}
+	for _, ch := range admin.Account {
+		if ch < '1' || ch > '9' {
+			t.Fatalf("expected numeric account, got %s", admin.Account)
+		}
 	}
 	if err = service.CancelVerified(admin.ID, "wechat_mp", "admin"); err != application.ErrAdminCancellation {
 		t.Fatalf("admin cancellation error=%v", err)

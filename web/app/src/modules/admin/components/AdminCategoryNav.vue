@@ -26,7 +26,6 @@ const groups = {
       { to: '/admin/packages', label: '套餐管理' },
       { to: '/admin/codes', label: '卡密管理', matches: ['/admin/codes', '/admin/quota-codes', '/admin/hub-redemptions'] },
       { to: '/admin/quota', label: '额度管理' },
-      { to: '/admin/authorization', label: '长期授权' },
     ],
   },
 } as const

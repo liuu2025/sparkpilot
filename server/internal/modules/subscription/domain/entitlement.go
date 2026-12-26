@@ -132,9 +132,8 @@ type Status struct {
 	Tiers              []PlanTierConfig `json:"tiers,omitempty"`
 	DailyTargetLimit   *int             `json:"daily_target_limit,omitempty"`
 	ActiveUntil        *time.Time       `json:"active_until,omitempty"`
-	Entitlements       []Entitlement    `json:"entitlements"`
-	LongTermAuthorized bool             `json:"long_term_authorized"`
-	Quota              QuotaStatus      `json:"quota"`
+	Entitlements     []Entitlement    `json:"entitlements"`
+	Quota            QuotaStatus      `json:"quota"`
 }
 
 type QuotaStatus struct {
@@ -185,29 +184,6 @@ type DailyQuotaSetting struct {
 	DailyLimit  int       `json:"daily_limit"`
 	EffectiveAt time.Time `json:"effective_at"`
 	CreatedAt   time.Time `json:"created_at"`
-}
-
-type LongTermAuthorization struct {
-	ID               int64      `json:"id"`
-	PlatformAccount  string     `json:"platform_account"`
-	LifecycleNo      int        `json:"lifecycle_no"`
-	GrantedAt        time.Time  `json:"granted_at"`
-	RevokedAt        *time.Time `json:"revoked_at,omitempty"`
-	State            string     `json:"state"`
-	Note             string     `json:"note,omitempty"`
-	RevocationReason string     `json:"revocation_reason,omitempty"`
-}
-
-type LongTermAuthorizationFilter struct {
-	Query  string
-	State  string
-	Limit  int
-	Offset int
-}
-
-type LongTermAuthorizationPage struct {
-	Authorizations []LongTermAuthorization `json:"authorizations"`
-	Total          int                     `json:"total"`
 }
 
 type Summary struct {

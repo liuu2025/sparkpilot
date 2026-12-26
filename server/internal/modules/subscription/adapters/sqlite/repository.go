@@ -12,7 +12,7 @@ type Repository struct {
 }
 
 func (r Repository) Status(ownerID string, now time.Time) (domain.Status, error) {
-	tier, unlimited, longTerm, err := resolveEffectiveTier(r.DB, ownerID, now)
+	tier, unlimited, err := resolveEffectiveTier(r.DB, ownerID, now)
 	if err != nil {
 		return domain.Status{}, err
 	}
@@ -23,20 +23,17 @@ func (r Repository) Status(ownerID string, now time.Time) (domain.Status, error)
 	tiers, _ := listAllTierConfigs(r.DB, true, now)
 	limit := quota.DailyLimit
 	status := domain.Status{
-		Unlimited:          unlimited,
-		TierCode:           tier.TierCode,
-		TierName:           tier.DisplayName,
-		TierLimits:         tier,
-		Tiers:              tiers,
-		DailyTargetLimit:   &limit,
-		Entitlements:       []domain.Entitlement{},
-		LongTermAuthorized: longTerm,
-		Quota:              quota,
+		Unlimited:        unlimited,
+		TierCode:         tier.TierCode,
+		TierName:         tier.DisplayName,
+		TierLimits:       tier,
+		Tiers:            tiers,
+		DailyTargetLimit: &limit,
+		Entitlements:     []domain.Entitlement{},
+		Quota:            quota,
 	}
 	if status.Unlimited {
 		status.Active, status.DailyTargetLimit = true, nil
-	} else if longTerm {
-		status.Active = true
 	}
 	rows, err := r.DB.Query(`SELECT id,source,COALESCE(offer_id,''),validity_type,duration_days,starts_at,expires_at,tier_code
 	  FROM package_entitlements WHERE owner_user_id=? AND expires_at>? AND terminated_at IS NULL ORDER BY starts_at,id`, ownerID, now.UTC().UnixMilli())
@@ -57,7 +54,7 @@ func (r Repository) Status(ownerID string, now time.Time) (domain.Status, error)
 	if err = rows.Err(); err != nil {
 		return domain.Status{}, err
 	}
-	if !status.Unlimited && !longTerm && status.Active {
+	if !status.Unlimited && status.Active {
 		coverageEnd := now.UTC()
 		for _, item := range status.Entitlements {
 			if !item.StartsAt.After(coverageEnd) && item.ExpiresAt.After(coverageEnd) && (status.TierCode == "" || item.TierCode == status.TierCode) {
@@ -123,11 +120,11 @@ func (r Repository) ListOffers(ownerID string, now time.Time) ([]domain.Offer, e
 }
 
 func (r Repository) HasActive(ownerID string, at time.Time) (bool, error) {
-	tier, unlimited, longTerm, err := resolveEffectiveTier(r.DB, ownerID, at)
+	tier, unlimited, err := resolveEffectiveTier(r.DB, ownerID, at)
 	if err != nil {
 		return false, err
 	}
-	if unlimited || longTerm || tier.TierCode == domain.TierMember || tier.TierCode == domain.TierSVIP {
+	if unlimited || tier.TierCode != domain.TierFree {
 		return true, nil
 	}
 	// Free tier grants active access automatically when its daily limit > 0.

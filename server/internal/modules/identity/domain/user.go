@@ -7,7 +7,7 @@ import (
 
 type User struct {
 	ID          string `json:"id"`
-	Account     string `json:"-"`
+	Account     string `json:"account"`
 	Role        string `json:"role"`
 	Status      string `json:"status"`
 	LifecycleNo int    `json:"lifecycle_no"`

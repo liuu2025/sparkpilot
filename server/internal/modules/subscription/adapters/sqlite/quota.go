@@ -22,17 +22,16 @@ func (r Repository) activeQuotaLimit(q interface{ QueryRow(string, ...any) *sql.
 }
 
 func (r Repository) DailyTargetUsage(ownerID, douyinUID string, at time.Time) (used, limit int, unlimited bool, err error) {
-	var role string
 	var lifecycle int
-	err = r.DB.QueryRow(`SELECT u.role,u.account_lifecycle_no FROM platform_users u JOIN douyin_accounts a ON a.owner_user_id=u.id
-	  WHERE u.id=? AND u.status='active' AND u.cancelled_at IS NULL AND a.uid=? AND a.active=1`, ownerID, douyinUID).Scan(&role, &lifecycle)
+	err = r.DB.QueryRow(`SELECT u.account_lifecycle_no FROM platform_users u JOIN douyin_accounts a ON a.owner_user_id=u.id
+	  WHERE u.id=? AND u.status='active' AND u.cancelled_at IS NULL AND a.uid=? AND a.active=1`, ownerID, douyinUID).Scan(&lifecycle)
 	if errors.Is(err, sql.ErrNoRows) {
 		return 0, 0, false, application.ErrSubscriptionEnded
 	}
 	if err != nil {
 		return 0, 0, false, err
 	}
-	tier, unlimited, _, err := resolveEffectiveTier(r.DB, ownerID, at)
+	tier, unlimited, err := resolveEffectiveTier(r.DB, ownerID, at)
 	if err != nil {
 		return 0, 0, false, err
 	}
@@ -49,7 +48,7 @@ func (r Repository) DailyTargetUsage(ownerID, douyinUID string, at time.Time) (u
 	} else {
 		err = r.DB.QueryRow(`SELECT COALESCE(SUM(selected_count),0) FROM daily_target_usage WHERE douyin_uid=? AND local_date=?`, douyinUID, localDay(at)).Scan(&used)
 	}
-	return used, limit, unlimited || role == "admin", err
+	return used, limit, unlimited, err
 }
 
 // DailyDouyinTargetUsage reports successful sends, independently of quota
@@ -87,14 +86,10 @@ func (r Repository) ReserveDailyTargets(ownerID, douyinUID, runID string, reques
 		return domain.Allowance{}, err
 	}
 	defer tx.Rollback()
-	var role string
 	var lifecycle int
-	if err = tx.QueryRow(`SELECT role,account_lifecycle_no FROM platform_users WHERE id=? AND status='active' AND cancelled_at IS NULL
-	 AND EXISTS(SELECT 1 FROM douyin_accounts WHERE uid=? AND active=1)`, ownerID, douyinUID).Scan(&role, &lifecycle); err != nil {
+	if err = tx.QueryRow(`SELECT account_lifecycle_no FROM platform_users WHERE id=? AND status='active' AND cancelled_at IS NULL
+	 AND EXISTS(SELECT 1 FROM douyin_accounts WHERE uid=? AND active=1)`, ownerID, douyinUID).Scan(&lifecycle); err != nil {
 		return domain.Allowance{}, err
-	}
-	if role == "admin" {
-		return domain.Allowance{Unlimited: true, Selected: requested}, tx.Commit()
 	}
 	var prior domain.Allowance
 	err = tx.QueryRow(`SELECT daily_limit,daily_used_before,selected_count,daily_used_after,free_used,permanent_used FROM quota_reservations WHERE run_id=?`, runID).
@@ -105,7 +100,7 @@ func (r Repository) ReserveDailyTargets(ownerID, douyinUID, runID string, reques
 	if !errors.Is(err, sql.ErrNoRows) {
 		return domain.Allowance{}, err
 	}
-	tier, _, _, err := resolveEffectiveTier(tx, ownerID, at)
+	tier, _, err := resolveEffectiveTier(tx, ownerID, at)
 	if err != nil {
 		return domain.Allowance{}, err
 	}
@@ -197,7 +192,7 @@ func (r Repository) ReserveDailyTargets(ownerID, douyinUID, runID string, reques
 }
 
 func (r Repository) quotaStatus(ownerID string, now time.Time) (domain.QuotaStatus, error) {
-	tier, _, _, err := resolveEffectiveTier(r.DB, ownerID, now)
+	tier, _, err := resolveEffectiveTier(r.DB, ownerID, now)
 	if err != nil {
 		return domain.QuotaStatus{}, err
 	}

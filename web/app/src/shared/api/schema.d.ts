@@ -2470,120 +2470,6 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/v1/admin/subscription/long-term": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /** 查询长期授权套餐记录 */
-        get: {
-            parameters: {
-                query?: {
-                    /** @description 平台账号部分匹配 */
-                    query?: string;
-                    state?: "active" | "revoked" | "superseded";
-                    limit?: number;
-                    offset?: number;
-                };
-                header?: never;
-                path?: never;
-                cookie?: never;
-            };
-            requestBody?: never;
-            responses: {
-                /** @description 长期授权记录 */
-                200: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content: {
-                        "application/json": components["schemas"]["LongTermAuthorizationPage"];
-                    };
-                };
-                403: components["responses"]["Error"];
-            };
-        };
-        put?: never;
-        /** 给指定普通平台账号开通长期授权套餐 */
-        post: {
-            parameters: {
-                query?: never;
-                header?: never;
-                path?: never;
-                cookie?: never;
-            };
-            requestBody: {
-                content: {
-                    "application/json": {
-                        target_account: string;
-                        note?: string;
-                    };
-                };
-            };
-            responses: {
-                /** @description 已开通 */
-                201: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content?: never;
-                };
-                400: components["responses"]["Error"];
-                403: components["responses"]["Error"];
-            };
-        };
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/admin/subscription/long-term/{account}": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        post?: never;
-        /** 撤销指定普通平台账号当前注册周期的长期授权套餐 */
-        delete: {
-            parameters: {
-                query?: never;
-                header?: never;
-                path: {
-                    account: string;
-                };
-                cookie?: never;
-            };
-            requestBody: {
-                content: {
-                    "application/json": {
-                        reason?: string;
-                    };
-                };
-            };
-            responses: {
-                /** @description 已撤销 */
-                204: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content?: never;
-                };
-                400: components["responses"]["Error"];
-                403: components["responses"]["Error"];
-            };
-        };
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
     "/api/v1/admin/subscription/codes": {
         parameters: {
             query?: never;
@@ -4597,6 +4483,8 @@ export interface components {
         };
         User: {
             id: string;
+            /** @description 平台账号编号（仅返回当前登录用户本人） */
+            account?: string;
             /** @enum {string} */
             role: "admin" | "user";
             /** @enum {string} */
@@ -5221,24 +5109,6 @@ export interface components {
             balance: number;
             already_redeemed: boolean;
         };
-        LongTermAuthorization: {
-            /** Format: int64 */
-            id: number;
-            platform_account: string;
-            lifecycle_no: number;
-            /** Format: date-time */
-            granted_at: string;
-            /** Format: date-time */
-            revoked_at?: string;
-            /** @enum {string} */
-            state: "active" | "revoked" | "superseded";
-            note?: string;
-            revocation_reason?: string;
-        };
-        LongTermAuthorizationPage: {
-            authorizations: components["schemas"]["LongTermAuthorization"][];
-            total: number;
-        };
         SupportContactField: {
             /** Format: int64 */
             id?: number;
@@ -5309,7 +5179,6 @@ export interface components {
             tiers?: components["schemas"]["PlanTierConfig"][];
             /** @description 当前每日免费额度；管理员省略 */
             daily_target_limit?: number;
-            long_term_authorized: boolean;
             quota: components["schemas"]["QuotaStatus"];
             /** Format: date-time */
             active_until?: string;

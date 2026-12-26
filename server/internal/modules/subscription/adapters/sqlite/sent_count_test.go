@@ -44,6 +44,10 @@ func TestDailyDouyinSentCountIsIndependentOfQuota(t *testing.T) {
 				owner, uid := "user", "a"
 				if admin {
 					owner, uid = "admin", "root"
+					if _, err := repository.DB.Exec(`INSERT INTO package_entitlements(owner_user_id,source,tier_code,validity_type,duration_days,starts_at,expires_at,created_at)
+					  VALUES('admin','admin_grant','member','duration',30,?,?,?)`, start.Add(-time.Hour).UnixMilli(), start.AddDate(0, 0, 30).UnixMilli(), start.Add(-time.Hour).UnixMilli()); err != nil {
+						t.Fatal(err)
+					}
 				}
 				for _, item := range []struct {
 					id, mode, source, status string
@@ -62,7 +66,7 @@ func TestDailyDouyinSentCountIsIndependentOfQuota(t *testing.T) {
 				}
 				insertSentCountRun(t, repository, "other-account", "user", "b", "send", "scheduled", "completed", 100, now)
 				allowance, err := repository.ReserveDailyTargets(owner, uid, "main", 12, now)
-				if err != nil || allowance.Selected != 12 || allowance.Unlimited != admin {
+				if err != nil || allowance.Selected != 12 || allowance.Unlimited {
 					t.Fatalf("allowance=%+v err=%v", allowance, err)
 				}
 				sent, err := repository.DailyDouyinTargetUsage(owner, uid, now)
@@ -70,12 +74,8 @@ func TestDailyDouyinSentCountIsIndependentOfQuota(t *testing.T) {
 					t.Fatalf("sent=%d want=10 err=%v", sent, err)
 				}
 				used, _, unlimited, err := repository.DailyTargetUsage(owner, uid, now)
-				wantUsed := 12
-				if admin {
-					wantUsed = 0
-				}
-				if err != nil || used != wantUsed || unlimited != admin {
-					t.Fatalf("quota changed: used=%d want=%d unlimited=%v err=%v", used, wantUsed, unlimited, err)
+				if err != nil || used != 12 || unlimited {
+					t.Fatalf("quota changed: used=%d want=12 unlimited=%v err=%v", used, unlimited, err)
 				}
 			})
 		}

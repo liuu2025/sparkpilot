@@ -125,8 +125,7 @@ func listAdminTierConfigsWithUsage(q queryable, at time.Time) ([]domain.PlanTier
 	rows, err := q.Query(`SELECT `+tierEffectiveCols+`,
 	  (SELECT COUNT(*) FROM package_entitlements e WHERE e.tier_code=t.tier_code)
 	  + (SELECT COUNT(*) FROM package_offers o WHERE o.tier_code=t.tier_code)
-	  + (SELECT COUNT(*) FROM package_redemption_codes c WHERE c.tier_code=t.tier_code)
-	  + (SELECT COUNT(*) FROM long_term_authorizations l WHERE l.tier_code=t.tier_code) AS usage_count
+	  + (SELECT COUNT(*) FROM package_redemption_codes c WHERE c.tier_code=t.tier_code) AS usage_count
 	  FROM plan_tier_configs t
 	  LEFT JOIN plan_tier_scheduled_changes s ON s.tier_code=t.tier_code
 	  ORDER BY t.is_default DESC, (CASE WHEN s.effective_at IS NOT NULL AND s.effective_at<=? THEN s.sort_order ELSE t.sort_order END) ASC, t.tier_code ASC`,
@@ -146,59 +145,35 @@ func listAdminTierConfigsWithUsage(q queryable, at time.Time) ([]domain.PlanTier
 	return out, rows.Err()
 }
 
-func resolveEffectiveTier(q queryable, ownerID string, at time.Time) (domain.PlanTierConfig, bool, bool, error) {
-	var role string
-	var lifecycle int
-	if err := q.QueryRow(`SELECT role,account_lifecycle_no FROM platform_users WHERE id=?`, ownerID).Scan(&role, &lifecycle); err != nil {
-		return domain.PlanTierConfig{}, false, false, err
-	}
-	if role == "admin" {
-		return domain.PlanTierConfig{
-			TierCode:           domain.TierAdmin,
-			DisplayName:        "管理员",
-			DailyTargetLimit:   0,
-			DailyScheduledRuns: 2,
-			MaxDouyinAccounts:  2,
-			QueuePriority:      100,
-			Enabled:            true,
-		}, true, true, nil
-	}
+func resolveEffectiveTier(q queryable, ownerID string, at time.Time) (domain.PlanTierConfig, bool, error) {
 	nowMS := at.UTC().UnixMilli()
 	// Load all currently active paid tiers for this user (even if a tier was later disabled,
 	// existing holders keep their benefits until expiry).
-	rows, err := q.Query(`SELECT DISTINCT tier_code, 0 AS is_lt FROM package_entitlements
-	  WHERE owner_user_id=? AND starts_at<=? AND expires_at>? AND terminated_at IS NULL
-	  UNION
-	  SELECT DISTINCT tier_code, 1 AS is_lt FROM long_term_authorizations
-	  WHERE owner_user_id=? AND owner_lifecycle_no=? AND revoked_at IS NULL`,
-		ownerID, nowMS, nowMS, ownerID, lifecycle)
+	rows, err := q.Query(`SELECT DISTINCT tier_code FROM package_entitlements
+	  WHERE owner_user_id=? AND starts_at<=? AND expires_at>? AND terminated_at IS NULL`,
+		ownerID, nowMS, nowMS)
 	if err != nil {
-		return domain.PlanTierConfig{}, false, false, err
+		return domain.PlanTierConfig{}, false, err
 	}
 	activePaid := make(map[string]bool)
-	longTerm := false
 	for rows.Next() {
 		var code string
-		var isLT int
-		if err = rows.Scan(&code, &isLT); err != nil {
+		if err = rows.Scan(&code); err != nil {
 			rows.Close()
-			return domain.PlanTierConfig{}, false, false, err
+			return domain.PlanTierConfig{}, false, err
 		}
 		if code != "" && code != domain.TierFree {
 			activePaid[code] = true
-			if isLT == 1 {
-				longTerm = true
-			}
 		}
 	}
 	rows.Close()
 	if err = rows.Err(); err != nil {
-		return domain.PlanTierConfig{}, false, false, err
+		return domain.PlanTierConfig{}, false, err
 	}
 
 	freeCfg, err := loadTierConfig(q, domain.TierFree, at)
 	if err != nil {
-		return domain.PlanTierConfig{}, false, false, err
+		return domain.PlanTierConfig{}, false, err
 	}
 	effective := freeCfg
 	bestPriority := -1
@@ -208,7 +183,7 @@ func resolveEffectiveTier(q queryable, ownerID string, at time.Time) (domain.Pla
 	for code := range activePaid {
 		cfg, cErr := loadTierConfig(q, code, at)
 		if cErr != nil {
-			return domain.PlanTierConfig{}, false, false, cErr
+			return domain.PlanTierConfig{}, false, cErr
 		}
 		if cfg.DailyTargetLimit > effective.DailyTargetLimit {
 			effective.DailyTargetLimit = cfg.DailyTargetLimit
@@ -233,7 +208,7 @@ func resolveEffectiveTier(q queryable, ownerID string, at time.Time) (domain.Pla
 			effective.UpdatedAt = cfg.UpdatedAt
 		}
 	}
-	return effective, false, longTerm, nil
+	return effective, false, nil
 }
 
 func tierExistsAndEnabled(tx *sql.Tx, tierCode string) error {
@@ -479,9 +454,8 @@ func (r Repository) DeletePlanTier(adminID, tierCode string, now time.Time) erro
 	if err = tx.QueryRow(`SELECT
 	  (SELECT COUNT(*) FROM package_entitlements WHERE tier_code=?)
 	  + (SELECT COUNT(*) FROM package_offers WHERE tier_code=?)
-	  + (SELECT COUNT(*) FROM package_redemption_codes WHERE tier_code=?)
-	  + (SELECT COUNT(*) FROM long_term_authorizations WHERE tier_code=?)`,
-		tierCode, tierCode, tierCode, tierCode).Scan(&refs); err != nil {
+	  + (SELECT COUNT(*) FROM package_redemption_codes WHERE tier_code=?)`,
+		tierCode, tierCode, tierCode).Scan(&refs); err != nil {
 		return err
 	}
 	if refs > 0 {

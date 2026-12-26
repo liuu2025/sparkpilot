@@ -54,9 +54,6 @@ func (h Handler) Register(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/v1/admin/subscription/quota-grants/bulk-estimate", h.guard(h.bulkQuotaGrantEstimate))
 	mux.HandleFunc("POST /api/v1/admin/subscription/quota-grants/bulk", h.guard(h.bulkGrantQuota))
 	mux.HandleFunc("GET /api/v1/admin/subscription/quota-ledger", h.guard(h.adminQuotaLedger))
-	mux.HandleFunc("POST /api/v1/admin/subscription/long-term", h.guard(h.grantLongTerm))
-	mux.HandleFunc("GET /api/v1/admin/subscription/long-term", h.guard(h.listLongTerm))
-	mux.HandleFunc("DELETE /api/v1/admin/subscription/long-term/{account}", h.guard(h.revokeLongTerm))
 	mux.HandleFunc("POST /api/v1/subscription/redemptions", h.guard(h.redeem))
 	mux.HandleFunc("POST /api/v1/subscription/quota-redemptions", h.guard(h.redeemQuotaCode))
 	mux.HandleFunc("GET /api/v1/admin/subscription/codes", h.guard(h.listCodes))
@@ -682,50 +679,6 @@ func (h Handler) bulkGrantQuota(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	write(w, 201, result)
-}
-func (h Handler) grantLongTerm(w http.ResponseWriter, r *http.Request) {
-	var input struct {
-		TargetAccount string `json:"target_account"`
-		Note          string `json:"note"`
-	}
-	if !decode(w, r, &input) {
-		return
-	}
-	admin, _ := h.Owner(r)
-	result, err := h.Service.GrantLongTerm(admin, input.TargetAccount, input.Note)
-	if err != nil {
-		writeServiceError(w, err)
-		return
-	}
-	write(w, 201, result)
-}
-func (h Handler) listLongTerm(w http.ResponseWriter, r *http.Request) {
-	admin, _ := h.Owner(r)
-	result, err := h.Service.ListLongTerm(admin, domain.LongTermAuthorizationFilter{
-		Query:  strings.TrimSpace(r.URL.Query().Get("query")),
-		State:  strings.TrimSpace(r.URL.Query().Get("state")),
-		Limit:  parseInt(r.URL.Query().Get("limit"), 50),
-		Offset: parseInt(r.URL.Query().Get("offset"), 0),
-	})
-	if err != nil {
-		writeServiceError(w, err)
-		return
-	}
-	write(w, 200, result)
-}
-func (h Handler) revokeLongTerm(w http.ResponseWriter, r *http.Request) {
-	var input struct {
-		Reason string `json:"reason"`
-	}
-	if !decode(w, r, &input) {
-		return
-	}
-	admin, _ := h.Owner(r)
-	if err := h.Service.RevokeLongTerm(admin, r.PathValue("account"), input.Reason); err != nil {
-		writeServiceError(w, err)
-		return
-	}
-	w.WriteHeader(204)
 }
 
 func optionalTime(value string) (*time.Time, bool) {

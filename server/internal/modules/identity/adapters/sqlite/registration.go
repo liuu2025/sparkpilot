@@ -1,14 +1,54 @@
 package sqlite
 
 import (
+	"crypto/rand"
 	"database/sql"
 	"errors"
-	"fmt"
+	"math/big"
 	"sparkpilot/server/internal/modules/identity/application"
 	"sparkpilot/server/internal/modules/identity/domain"
 	"strings"
 	"time"
 )
+
+const luckyAccountDigits = "12356789"
+
+func randomDigits(length int) (string, error) {
+	max := big.NewInt(int64(len(luckyAccountDigits)))
+	buf := make([]byte, length)
+	for i := range buf {
+		n, err := rand.Int(rand.Reader, max)
+		if err != nil {
+			return "", err
+		}
+		buf[i] = luckyAccountDigits[n.Int64()]
+	}
+	return string(buf), nil
+}
+
+func generateUniqueAccount(tx *sql.Tx) (string, error) {
+	for _, length := range []int{4, 5, 6} {
+		attempts := 64
+		if length > 4 {
+			attempts = 128
+		}
+		for i := 0; i < attempts; i++ {
+			candidate, err := randomDigits(length)
+			if err != nil {
+				return "", err
+			}
+			var exists int
+			err = tx.QueryRow(`SELECT 1 FROM platform_users WHERE account=? LIMIT 1`, candidate).Scan(&exists)
+			if errors.Is(err, sql.ErrNoRows) {
+				return candidate, nil
+			}
+			if err != nil {
+				return "", err
+			}
+		}
+	}
+	return "", errors.New("failed to allocate unique platform account number")
+}
 
 func (r Repository) RegisterVerified(input domain.VerifiedRegistration, userID string, now time.Time) (domain.User, bool, error) {
 	tx, err := r.DB.Begin()
@@ -52,15 +92,10 @@ func registerVerifiedTx(tx *sql.Tx, input domain.VerifiedRegistration, userID st
 	}
 	account := input.Account
 	if account == "" {
-		var next int64
-		if err = tx.QueryRow(`SELECT COALESCE(MAX(CASE WHEN account NOT GLOB '*[^0-9]*' AND account<>''
-		  THEN CAST(account AS INTEGER) ELSE 99999 END),99999)+1 FROM platform_users`).Scan(&next); err != nil {
+		account, err = generateUniqueAccount(tx)
+		if err != nil {
 			return domain.User{}, false, err
 		}
-		if next < 100000 {
-			next = 100000
-		}
-		account = fmt.Sprintf("%d", next)
 	}
 	user := domain.User{ID: userID, Account: account, Role: "user", Status: "active", LifecycleNo: 1}
 	if _, err = tx.Exec(`INSERT INTO platform_users(id,account,role,status,password_salt,password_hash,auth_method)

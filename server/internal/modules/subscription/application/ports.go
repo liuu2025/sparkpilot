@@ -52,9 +52,6 @@ type Repository interface {
 	ScheduleDailyQuota(adminID string, limit int, effectiveMode string, now time.Time) (domain.DailyQuotaSetting, error)
 	BulkGrantEstimate(adminID string) (int, error)
 	BulkGrant(adminID string, input domain.BulkGrant, now time.Time) (domain.BulkGrantResult, error)
-	ListLongTerm(adminID string, filter domain.LongTermAuthorizationFilter) (domain.LongTermAuthorizationPage, error)
-	GrantLongTerm(adminID, targetAccount, note string, now time.Time) (domain.LongTermAuthorization, error)
-	RevokeLongTerm(adminID, targetAccount, reason string, now time.Time) error
 	GenerateQuotaCodes(adminID string, amount, count int, codes []string, now time.Time) ([]domain.QuotaRedemptionCode, error)
 	ListQuotaCodes(adminID string, filter domain.QuotaCodeFilter) (domain.QuotaCodePage, error)
 	RevealQuotaCodes(adminID string, ids []string) ([]domain.QuotaRedemptionCode, error)

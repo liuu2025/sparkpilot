@@ -18,10 +18,8 @@ func (r Repository) BeginTargetSend(runID, conversationID string, at time.Time) 
 	var allowed bool
 	err = tx.QueryRow(`SELECT r.mode='send' AND r.status NOT IN ('completed','completed_with_errors','aborted')
 	  AND NOT EXISTS(SELECT 1 FROM quota_settlements WHERE run_id=r.id)
-	  AND (EXISTS(SELECT 1 FROM quota_reservations q WHERE q.run_id=r.id AND q.settlement_version=1
+	  AND EXISTS(SELECT 1 FROM quota_reservations q WHERE q.run_id=r.id AND q.settlement_version=1
 	    AND q.selected_count>(SELECT COUNT(*) FROM quota_send_attempts WHERE run_id=r.id))
-	    OR (NOT EXISTS(SELECT 1 FROM quota_reservations WHERE run_id=r.id)
-	      AND EXISTS(SELECT 1 FROM platform_users u WHERE u.id=r.owner_user_id AND u.role='admin')))
 	  FROM automation_runs r WHERE r.id=?`, runID).Scan(&allowed)
 	if err != nil {
 		return err

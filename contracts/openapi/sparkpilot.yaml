@@ -936,33 +936,6 @@ paths:
       responses:
         '200': { description: 管理员额度账本, content: { application/json: { schema: { $ref: '#/components/schemas/QuotaLedgerPage' } } } }
         '403': { $ref: '#/components/responses/Error' }
-  /api/v1/admin/subscription/long-term:
-    get:
-      summary: 查询长期授权套餐记录
-      parameters:
-        - { name: query, in: query, schema: { type: string }, description: 平台账号部分匹配 }
-        - { name: state, in: query, schema: { type: string, enum: [ active, revoked, superseded ] } }
-        - { name: limit, in: query, schema: { type: integer, minimum: 1, maximum: 100, default: 50 } }
-        - { name: offset, in: query, schema: { type: integer, minimum: 0, default: 0 } }
-      responses:
-        '200': { description: 长期授权记录, content: { application/json: { schema: { $ref: '#/components/schemas/LongTermAuthorizationPage' } } } }
-        '403': { $ref: '#/components/responses/Error' }
-    post:
-      summary: 给指定普通平台账号开通长期授权套餐
-      requestBody: { required: true, content: { application/json: { schema: { type: object, required: [ target_account ], properties: { target_account: { type: string }, note: { type: string, maxLength: 500 } } } } } }
-      responses:
-        '201': { description: 已开通 }
-        '400': { $ref: '#/components/responses/Error' }
-        '403': { $ref: '#/components/responses/Error' }
-  /api/v1/admin/subscription/long-term/{account}:
-    delete:
-      summary: 撤销指定普通平台账号当前注册周期的长期授权套餐
-      parameters: [ { name: account, in: path, required: true, schema: { type: string } } ]
-      requestBody: { required: true, content: { application/json: { schema: { type: object, properties: { reason: { type: string, maxLength: 500 } } } } } }
-      responses:
-        '204': { description: 已撤销 }
-        '400': { $ref: '#/components/responses/Error' }
-        '403': { $ref: '#/components/responses/Error' }
   /api/v1/admin/subscription/codes:
     get:
       summary: 管理员分页查询长期保存的套餐卡密
@@ -2149,6 +2122,7 @@ components:
       required: [ id, role, status, lifecycle_no ]
       properties:
         id: { type: string }
+        account: { type: string, description: 平台账号编号（仅返回当前登录用户本人） }
         role: { type: string, enum: [ admin, user ] }
         status: { type: string, enum: [ active, disabled, cancelled ] }
         lifecycle_no: { type: integer, minimum: 1 }
@@ -2728,24 +2702,6 @@ components:
         amount: { type: integer, minimum: 1 }
         balance: { type: integer, minimum: 0 }
         already_redeemed: { type: boolean }
-    LongTermAuthorization:
-      type: object
-      required: [ id, platform_account, lifecycle_no, granted_at, state ]
-      properties:
-        id: { type: integer, format: int64 }
-        platform_account: { type: string }
-        lifecycle_no: { type: integer, minimum: 1 }
-        granted_at: { type: string, format: date-time }
-        revoked_at: { type: string, format: date-time }
-        state: { type: string, enum: [ active, revoked, superseded ] }
-        note: { type: string }
-        revocation_reason: { type: string }
-    LongTermAuthorizationPage:
-      type: object
-      required: [ authorizations, total ]
-      properties:
-        authorizations: { type: array, items: { $ref: '#/components/schemas/LongTermAuthorization' } }
-        total: { type: integer, minimum: 0 }
     SupportContactField:
       type: object
       required: [ label, value, button_label ]
@@ -2810,7 +2766,7 @@ components:
             effective_at: { type: string, format: date-time }
     SubscriptionStatus:
       type: object
-      required: [ unlimited, active, long_term_authorized, quota, entitlements ]
+      required: [ unlimited, active, quota, entitlements ]
       properties:
         unlimited: { type: boolean, description: 仅管理员为true }
         active: { type: boolean }
@@ -2821,7 +2777,6 @@ components:
           type: array
           items: { $ref: '#/components/schemas/PlanTierConfig' }
         daily_target_limit: { type: integer, minimum: 0, description: 当前每日免费额度；管理员省略 }
-        long_term_authorized: { type: boolean }
         quota: { $ref: '#/components/schemas/QuotaStatus' }
         active_until: { type: string, format: date-time }
         entitlements:

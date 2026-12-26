@@ -62,7 +62,6 @@ const dailyPlanMeta = computed(() => {
   if (subscriptionLoading.value) return '读取中'
   if (subscriptionError.value || !subscription.value) return '套餐信息暂不可用'
   if (subscription.value.unlimited) return '管理员账号'
-  if (subscription.value.long_term_authorized) return `${tierBadgeLabel.value} · 长期授权`
   if (subscription.value.tier_code === 'free') {
     return subscription.value.quota.daily_limit > 0 ? '免费版 · 每日刷新' : '免费额度已关闭'
   }
@@ -81,7 +80,6 @@ const dailyPlanWarning = computed(
     !subscriptionError.value &&
     !!subscription.value &&
     !subscription.value.unlimited &&
-    !subscription.value.long_term_authorized &&
     subscription.value.tier_code === 'free' &&
     subscription.value.quota.daily_limit <= 0,
 )
@@ -114,7 +112,7 @@ const scheduledLimitReached = (uid: string) => {
   return Boolean(metric && !metric.unlimited && (metric.remaining ?? 0) <= 0)
 }
 const packageCovers = (isoTime: string) => {
-  if (subscription.value?.unlimited || subscription.value?.long_term_authorized) return true
+  if (subscription.value?.unlimited) return true
   const plannedAt = new Date(isoTime).getTime()
   return Boolean(
     subscription.value?.entitlements.some(

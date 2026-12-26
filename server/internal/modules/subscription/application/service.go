@@ -242,20 +242,6 @@ func (s *Service) BulkGrant(adminID string, input domain.BulkGrant) (domain.Bulk
 	}
 	return s.repository.BulkGrant(adminID, input, time.Now())
 }
-func (s *Service) GrantLongTerm(adminID, targetAccount, note string) (domain.LongTermAuthorization, error) {
-	targetAccount, note = strings.TrimSpace(targetAccount), strings.TrimSpace(note)
-	if targetAccount == "" || len([]rune(note)) > 500 {
-		return domain.LongTermAuthorization{}, ErrInvalidPackage
-	}
-	return s.repository.GrantLongTerm(adminID, targetAccount, note, time.Now())
-}
-func (s *Service) RevokeLongTerm(adminID, targetAccount, reason string) error {
-	targetAccount, reason = strings.TrimSpace(targetAccount), strings.TrimSpace(reason)
-	if targetAccount == "" || len([]rune(reason)) > 500 {
-		return ErrInvalidPackage
-	}
-	return s.repository.RevokeLongTerm(adminID, targetAccount, reason, time.Now())
-}
 
 func (s *Service) GenerateRedemptionCodes(adminID string, input domain.GenerateRedemptionCodes) ([]domain.RedemptionCode, error) {
 	if input.DurationDays < 1 || input.DurationDays > 365 || input.Count < 1 || input.Count > 100 {
@@ -427,18 +413,6 @@ func (s *Service) RedeemQuotaCode(ownerID, text string) (domain.QuotaRedemptionR
 		return domain.QuotaRedemptionResult{}, ErrMultipleCodes
 	}
 	return s.repository.RedeemQuotaCode(ownerID, codes[0], time.Now())
-}
-
-func (s *Service) ListLongTerm(adminID string, filter domain.LongTermAuthorizationFilter) (domain.LongTermAuthorizationPage, error) {
-	if filter.Limit < 1 || filter.Limit > 100 || filter.Offset < 0 {
-		return domain.LongTermAuthorizationPage{}, ErrInvalidPackage
-	}
-	switch filter.State {
-	case "", "active", "revoked", "superseded":
-	default:
-		return domain.LongTermAuthorizationPage{}, ErrInvalidPackage
-	}
-	return s.repository.ListLongTerm(adminID, filter)
 }
 
 func validate(kind string, days *int, fixed *time.Time) error {

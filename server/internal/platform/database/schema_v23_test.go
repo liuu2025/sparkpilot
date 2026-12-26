@@ -86,14 +86,18 @@ func TestSchemaV22UpgradesToV23WithPlanTiersAndLegacyMemberBackfill(t *testing.T
 		t.Fatalf("unexpected seeded tiers: free=%d member=%d count=%d", freeLimit, memberLimit, tierCount)
 	}
 
-	var entTier, ltTier string
+	var entTier string
 	if err = db.QueryRow(`SELECT tier_code FROM package_entitlements WHERE owner_user_id='u1'`).Scan(&entTier); err != nil {
 		t.Fatal(err)
 	}
-	if err = db.QueryRow(`SELECT tier_code FROM long_term_authorizations WHERE owner_user_id='u1'`).Scan(&ltTier); err != nil {
+	if entTier != "member" {
+		t.Fatalf("expected legacy entitlement backfilled to member, got ent=%s", entTier)
+	}
+	var ltExists int
+	if err = db.QueryRow(`SELECT COUNT(*) FROM sqlite_master WHERE type='table' AND name='long_term_authorizations'`).Scan(&ltExists); err != nil {
 		t.Fatal(err)
 	}
-	if entTier != "member" || ltTier != "member" {
-		t.Fatalf("expected legacy rows backfilled to member, got ent=%s lt=%s", entTier, ltTier)
+	if ltExists != 0 {
+		t.Fatalf("expected long_term_authorizations table dropped in v23")
 	}
 }

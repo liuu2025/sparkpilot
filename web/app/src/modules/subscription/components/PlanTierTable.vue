@@ -10,7 +10,6 @@ const props = withDefaults(
     savingCode?: string
     dirtyCodes?: Record<string, boolean>
     tierExpiries?: Record<string, string>
-    longTermAuthorized?: boolean
     unlimited?: boolean
   }>(),
   {
@@ -19,7 +18,6 @@ const props = withDefaults(
     savingCode: '',
     dirtyCodes: () => ({}),
     tierExpiries: () => ({}),
-    longTermAuthorized: false,
     unlimited: false,
   },
 )
@@ -40,17 +38,13 @@ function tierExpiryLabel(tier: PlanTierConfig) {
   if (tier.is_default) return tier.daily_target_limit > 0 ? '长期有效' : '暂未开放'
   const expiry = props.tierExpiries[tier.tier_code]
   if (expiry) return `至 ${shortDate(expiry)}`
-  if (props.longTermAuthorized && props.currentTierCode === tier.tier_code) return '长期授权'
   return '未开通'
 }
 
 function isTierHeld(tier: PlanTierConfig) {
   if (props.unlimited) return false
   if (tier.is_default) return false
-  return Boolean(
-    props.tierExpiries[tier.tier_code] ||
-      (props.longTermAuthorized && props.currentTierCode === tier.tier_code),
-  )
+  return Boolean(props.tierExpiries[tier.tier_code])
 }
 
 const emit = defineEmits<{

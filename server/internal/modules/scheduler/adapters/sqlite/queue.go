@@ -23,21 +23,15 @@ type scheduleCandidate struct {
 }
 
 func resolveUserTierLimits(q interface{ QueryRow(string, ...any) *sql.Row }, ownerID string, at time.Time) (tierCode string, dailyTargetLimit, dailyScheduledRuns int, err error) {
-	var role string
 	var lifecycle int
-	if err = q.QueryRow(`SELECT role,account_lifecycle_no FROM platform_users WHERE id=?`, ownerID).Scan(&role, &lifecycle); err != nil {
+	if err = q.QueryRow(`SELECT account_lifecycle_no FROM platform_users WHERE id=?`, ownerID).Scan(&lifecycle); err != nil {
 		return
-	}
-	if role == "admin" {
-		return "admin", 0, domain.DailyScheduledRunLimit, nil
 	}
 	ms := at.UTC().UnixMilli()
 	var hasPaid bool
 	if err = q.QueryRow(`SELECT EXISTS(
 	  SELECT 1 FROM package_entitlements WHERE owner_user_id=? AND starts_at<=? AND expires_at>? AND terminated_at IS NULL
-	  UNION
-	  SELECT 1 FROM long_term_authorizations WHERE owner_user_id=? AND owner_lifecycle_no=? AND revoked_at IS NULL
-	)`, ownerID, ms, ms, ownerID, lifecycle).Scan(&hasPaid); err != nil {
+	)`, ownerID, ms, ms).Scan(&hasPaid); err != nil {
 		return
 	}
 	tierCode = "free"
@@ -52,10 +46,7 @@ func resolveUserTierLimits(q interface{ QueryRow(string, ...any) *sql.Row }, own
 	     OR ptc.tier_code IN (
 	       SELECT DISTINCT tier_code FROM package_entitlements
 	       WHERE owner_user_id=? AND starts_at<=? AND expires_at>? AND terminated_at IS NULL
-	       UNION
-	       SELECT DISTINCT tier_code FROM long_term_authorizations
-	       WHERE owner_user_id=? AND owner_lifecycle_no=? AND revoked_at IS NULL
-	     )`, ms, ms, ownerID, ms, ms, ownerID, lifecycle).Scan(&dailyTargetLimit, &dailyScheduledRuns)
+	     )`, ms, ms, ownerID, ms, ms).Scan(&dailyTargetLimit, &dailyScheduledRuns)
 	if errors.Is(err, sql.ErrNoRows) {
 		return tierCode, 0, 1, nil
 	}
@@ -109,14 +100,12 @@ func (r QueueRepository) EnqueueDueScheduled(now time.Time, grace time.Duration)
 				if scheduled.After(now) {
 					continue
 				}
-				if item.role != "admin" {
-					tierCode, dailyLimit, _, tierErr := resolveUserTierLimits(r.DB, item.ownerID, scheduled)
-					if tierErr != nil {
-						return count, tierErr
-					}
-					if tierCode == "free" && dailyLimit <= 0 {
-						continue
-					}
+				tierCode, dailyLimit, _, tierErr := resolveUserTierLimits(r.DB, item.ownerID, scheduled)
+				if tierErr != nil {
+					return count, tierErr
+				}
+				if tierCode == "free" && dailyLimit <= 0 {
+					continue
 				}
 				key := fmt.Sprintf("scheduled:%s:%s:%d", item.douyinUID, scheduled.Format("2006-01-02"), minute.Int64)
 				var exists bool
@@ -300,18 +289,15 @@ func (r QueueRepository) ClaimNext(now time.Time) (domain.Job, error) {
 	var ready int64
 	var scheduled sql.NullInt64
 	nowMS := now.UTC().UnixMilli()
-	// Cancel queued scheduled jobs whose non-admin owner currently has zero daily quota AND zero permanent quota.
+	// Cancel queued scheduled jobs whose owner currently has zero daily quota AND zero permanent quota.
 	if _, err = tx.Exec(`UPDATE execution_queue SET status='cancelled',finished_at=?,heartbeat_at=?,
 	  failure_message='当前免费额度已关闭且无可用套餐或永久额度，任务未执行'
 	  WHERE status='queued' AND source='scheduled' AND owner_user_id IN (
 	    SELECT u.id FROM platform_users u
-	    WHERE u.role<>'admin'
-	      AND COALESCE((SELECT MAX(CASE WHEN s.effective_at IS NOT NULL AND s.effective_at<=? THEN s.daily_target_limit ELSE ptc.daily_target_limit END)
+	    WHERE COALESCE((SELECT MAX(CASE WHEN s.effective_at IS NOT NULL AND s.effective_at<=? THEN s.daily_target_limit ELSE ptc.daily_target_limit END)
 	        FROM plan_tier_configs ptc LEFT JOIN plan_tier_scheduled_changes s ON s.tier_code=ptc.tier_code
 	        WHERE ptc.tier_code='free' OR ptc.tier_code IN (
 	          SELECT DISTINCT tier_code FROM package_entitlements WHERE owner_user_id=u.id AND starts_at<=? AND expires_at>? AND terminated_at IS NULL
-	          UNION
-	          SELECT DISTINCT tier_code FROM long_term_authorizations WHERE owner_user_id=u.id AND owner_lifecycle_no=u.account_lifecycle_no AND revoked_at IS NULL
 	        )),0)<=0
 	      AND COALESCE((SELECT w.balance FROM permanent_quota_wallets w WHERE w.owner_user_id=u.id AND w.owner_lifecycle_no=u.account_lifecycle_no),0)<=0
 	  )`, nowMS, nowMS, nowMS, nowMS, nowMS); err != nil {
@@ -322,16 +308,14 @@ func (r QueueRepository) ClaimNext(now time.Time) (domain.Job, error) {
       JOIN platform_users u ON u.id=q.owner_user_id JOIN douyin_accounts a ON a.uid=q.douyin_uid
 	  WHERE q.status='queued' AND q.ready_at<=? AND u.status='active' AND a.active=1
 	    AND a.credential_status NOT IN ('invalid','mismatch','checking')
-      ORDER BY CASE WHEN u.role='admin' THEN 100 ELSE COALESCE((
+      ORDER BY COALESCE((
         SELECT MAX(CASE WHEN s.effective_at IS NOT NULL AND s.effective_at<=? THEN s.queue_priority ELSE ptc.queue_priority END)
         FROM plan_tier_configs ptc LEFT JOIN plan_tier_scheduled_changes s ON s.tier_code=ptc.tier_code
         WHERE ptc.tier_code='free'
            OR ptc.tier_code IN (
              SELECT DISTINCT tier_code FROM package_entitlements WHERE owner_user_id=u.id AND starts_at<=? AND expires_at>? AND terminated_at IS NULL
-             UNION
-             SELECT DISTINCT tier_code FROM long_term_authorizations WHERE owner_user_id=u.id AND owner_lifecycle_no=u.account_lifecycle_no AND revoked_at IS NULL
            )
-      ), 10) END DESC,
+      ), 10) DESC,
         q.ready_at,u.created_seq,a.management_order,q.id LIMIT 1`,
 		nowMS, nowMS, nowMS, nowMS).Scan(
 		&job.ID, &job.OwnerID, &job.DouyinUID, &job.Source, &ready, &scheduled,

@@ -151,11 +151,6 @@ export const router = createRouter({
           meta: { admin: true, adminSection: 'benefits', title: '卡密管理' },
         },
         {
-          path: 'admin/authorization',
-          component: () => import('@/modules/admin/pages/AuthorizationPage.vue'),
-          meta: { admin: true, adminSection: 'benefits', title: '长期授权' },
-        },
-        {
           path: ':pathMatch(.*)*',
           component: () => import('./pages/NotFound.vue'),
           meta: { title: '页面不存在' },

@@ -65,12 +65,21 @@ func TestEveryPlatformAccountHasTwoActiveDouyinSlots(t *testing.T) {
 	if err = save("user", "u7"); !errors.Is(err, application.ErrAccountLimit) {
 		t.Fatalf("svip sixth active account error=%v", err)
 	}
-	for _, uid := range []string{"a1", "a2"} {
-		if err = save("admin", uid); err != nil {
-			t.Fatalf("admin uid=%s: %v", uid, err)
-		}
+	// Admin follows normal plan tier limits (default free tier allows 1 slot; granting member unlocks 2).
+	if err = save("admin", "a1"); err != nil {
+		t.Fatalf("admin uid=a1: %v", err)
+	}
+	if err = save("admin", "a2"); !errors.Is(err, application.ErrAccountLimit) {
+		t.Fatalf("second free-tier admin account error=%v", err)
+	}
+	if _, err = db.Exec(`INSERT INTO package_entitlements(owner_user_id,source,tier_code,validity_type,duration_days,starts_at,expires_at,created_at)
+	  VALUES('admin','admin_grant','member','duration',30,0,4102444800000,0)`); err != nil {
+		t.Fatal(err)
+	}
+	if err = save("admin", "a2"); err != nil {
+		t.Fatalf("member admin uid=a2: %v", err)
 	}
 	if err = save("admin", "a3"); !errors.Is(err, application.ErrAccountLimit) {
-		t.Fatalf("third active admin account error=%v", err)
+		t.Fatalf("third member-tier admin account error=%v", err)
 	}
 }

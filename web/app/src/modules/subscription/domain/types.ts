@@ -25,7 +25,6 @@ export type PlanTierConfig = {
 }
 export type QuotaStatus = { model: string; daily_limit: number; daily_used: number; daily_remaining: number; permanent_remaining: number; next_daily_limit?: number; next_effective_at?: string }
 export type Subscription = components['schemas']['SubscriptionStatus'] & {
-  long_term_authorized: boolean
   quota: QuotaStatus
   tier_code?: string
   tier_name?: string

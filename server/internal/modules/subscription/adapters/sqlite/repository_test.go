@@ -158,8 +158,10 @@ func TestDailyTargetQuotaIsPerDouyinAndAdminUnlimited(t *testing.T) {
 	if err != nil || tomorrow.Selected != 30 {
 		t.Fatalf("tomorrow=%+v err=%v", tomorrow, err)
 	}
+	// Admin now follows normal plan tier quota (no unlimited bypass).
+	insertQuotaTestRun(t, repository, "test-run-6", "admin", "root", now)
 	admin, err := repository.ReserveDailyTargets("admin", "root", "test-run-6", 100, now)
-	if err != nil || !admin.Unlimited || admin.Selected != 100 {
+	if err != nil || admin.Unlimited || admin.Selected != 5 {
 		t.Fatalf("admin=%+v err=%v", admin, err)
 	}
 	used, limit, unlimited, err := repository.DailyTargetUsage("user", "a", now)
@@ -167,7 +169,7 @@ func TestDailyTargetQuotaIsPerDouyinAndAdminUnlimited(t *testing.T) {
 		t.Fatalf("ordinary usage used=%d limit=%d unlimited=%v err=%v", used, limit, unlimited, err)
 	}
 	used, limit, unlimited, err = repository.DailyTargetUsage("admin", "root", now)
-	if err != nil || used != 0 || limit != 0 || !unlimited {
+	if err != nil || used != 5 || limit != 5 || unlimited {
 		t.Fatalf("admin usage used=%d limit=%d unlimited=%v err=%v", used, limit, unlimited, err)
 	}
 }
@@ -288,40 +290,6 @@ func TestDailyQuotaChangeSupportsNextDayAndImmediateModes(t *testing.T) {
 	}
 }
 
-func TestLongTermAuthorizationActivatesWithoutChangingTimedPackages(t *testing.T) {
-	repository := testRepository(t)
-	if _, err := repository.DB.Exec(`UPDATE plan_tier_configs SET daily_target_limit=0 WHERE tier_code='free'`); err != nil {
-		t.Fatal(err)
-	}
-	now := time.Date(2026, 10, 12, 10, 0, 0, 0, time.UTC)
-	active, err := repository.HasActive("user", now)
-	if err != nil || active {
-		t.Fatalf("initial active=%v err=%v", active, err)
-	}
-	if _, err = repository.GrantLongTerm("admin", "100001", "manual", now); err != nil {
-		t.Fatal(err)
-	}
-	page, err := repository.ListLongTerm("admin", domain.LongTermAuthorizationFilter{State: "active", Limit: 20})
-	if err != nil || page.Total != 1 || len(page.Authorizations) != 1 || page.Authorizations[0].PlatformAccount != "100001" || page.Authorizations[0].State != "active" {
-		t.Fatalf("active authorizations=%+v err=%v", page, err)
-	}
-	active, err = repository.HasActive("user", now)
-	if err != nil || !active {
-		t.Fatalf("authorized active=%v err=%v", active, err)
-	}
-	if err = repository.RevokeLongTerm("admin", "100001", "done", now.Add(time.Minute)); err != nil {
-		t.Fatal(err)
-	}
-	active, err = repository.HasActive("user", now.Add(2*time.Minute))
-	if err != nil || active {
-		t.Fatalf("revoked active=%v err=%v", active, err)
-	}
-	page, err = repository.ListLongTerm("admin", domain.LongTermAuthorizationFilter{Query: "0001", State: "revoked", Limit: 20})
-	if err != nil || page.Total != 1 || len(page.Authorizations) != 1 || page.Authorizations[0].State != "revoked" || page.Authorizations[0].RevokedAt == nil {
-		t.Fatalf("revoked authorizations=%+v err=%v", page, err)
-	}
-}
-
 func TestPermanentQuotaCodeRedeemsOnceAndAddsLedgerBalance(t *testing.T) {
 	repository := testRepository(t)
 	repository.CodeKey = make([]byte, 32)
@@ -398,7 +366,7 @@ func TestSubscriptionSummaryDistinguishesAdministratorActiveAndScheduled(t *test
 	now := time.Date(2026, 10, 4, 10, 0, 0, 0, time.UTC)
 
 	admin, err := repository.Summary("admin", now)
-	if err != nil || admin.State != "unlimited" {
+	if err != nil || admin.State != "none" {
 		t.Fatalf("admin summary=%+v err=%v", admin, err)
 	}
 	ordinary, err := repository.Summary("user", now)

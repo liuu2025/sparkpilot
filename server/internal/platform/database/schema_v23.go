@@ -34,7 +34,7 @@ var schemaV23 = []string{
 	`ALTER TABLE package_entitlements ADD COLUMN tier_code TEXT NOT NULL DEFAULT 'member'`,
 	`ALTER TABLE package_offers ADD COLUMN tier_code TEXT NOT NULL DEFAULT 'member'`,
 	`ALTER TABLE package_redemption_codes ADD COLUMN tier_code TEXT NOT NULL DEFAULT 'member'`,
-	`ALTER TABLE long_term_authorizations ADD COLUMN tier_code TEXT NOT NULL DEFAULT 'member'`,
+	`DROP TABLE IF EXISTS long_term_authorizations`,
 	`CREATE INDEX IF NOT EXISTS package_entitlements_owner_tier_window_idx
       ON package_entitlements(owner_user_id, tier_code, starts_at, expires_at) WHERE terminated_at IS NULL`,
 }

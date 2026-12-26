@@ -301,13 +301,11 @@ function tierNameOf(code?: string) {
               {{
                 data.status.unlimited
                   ? '发送目标数量不限'
-                  : data.status.long_term_authorized
-                    ? '长期授权使用中'
-                    : data.status.tier_code === 'free'
-                      ? data.status.quota.daily_limit > 0
-                        ? `无需套餐，每日免费 ${data.status.quota.daily_limit} 条`
-                        : '当前免费额度已关闭，请开通会员或兑换永久额度'
-                      : '当前已解锁更多每日条数、绑定槽位和优先调度'
+                  : data.status.tier_code === 'free'
+                    ? data.status.quota.daily_limit > 0
+                      ? `无需套餐，每日免费 ${data.status.quota.daily_limit} 条`
+                      : '当前免费额度已关闭，请开通会员或兑换永久额度'
+                    : '当前已解锁更多每日条数、绑定槽位和优先调度'
               }}
             </p>
           </div>
@@ -317,7 +315,6 @@ function tierNameOf(code?: string) {
           :tiers="data.status.tiers"
           :current-tier-code="data.status.tier_code || ''"
           :tier-expiries="tierExpiries"
-          :long-term-authorized="data.status.long_term_authorized"
           :unlimited="data.status.unlimited"
         />
       </section>
