@@ -2,7 +2,7 @@ name: sparkpilot
 
 services:
   app:
-    image: ${SPARKPILOT_IMAGE:-sparkpilot:1.0.1}
+    image: ${SPARKPILOT_IMAGE:-sparkpilot:1.0.2}
     build:
       context: .
       dockerfile: Dockerfile.production

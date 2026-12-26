@@ -498,7 +498,8 @@ func TestTierPriorityAndFreeDailyLimit(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	// When free daily_target_limit=0, scheduler skips free user's automatic run.
+	// When free daily_target_limit=0, scheduler skips free user's automatic run if permanent balance is 0,
+	// but still enqueues a free user who holds permanent quota.
 	if _, err := repository.DB.Exec(`UPDATE douyin_accounts SET automatic_sending_enabled=1 WHERE uid IN ('a1','b1')`); err != nil {
 		t.Fatal(err)
 	}
@@ -506,15 +507,14 @@ func TestTierPriorityAndFreeDailyLimit(t *testing.T) {
 		t.Fatal(err)
 	}
 	count, err := repository.EnqueueDueScheduled(now, 10*time.Minute)
-	if err != nil || count != 2 { // b1 (member) + c1 (svip); a1 (free=0) skipped
+	if err != nil || count != 2 { // b1 (member) + c1 (svip); a1 (free=0, perm=0) skipped
 		t.Fatalf("free=0 enqueue count=%d want=2 err=%v", count, err)
 	}
-	// Raise free daily_target_limit to 5 -> free user is automatically eligible again with 1 run/day.
-	if _, err := repository.DB.Exec(`UPDATE plan_tier_configs SET daily_target_limit=5 WHERE tier_code='free'`); err != nil {
+	if _, err := repository.DB.Exec(`INSERT INTO permanent_quota_wallets(owner_user_id,owner_lifecycle_no,balance,updated_at) VALUES('u1',1,10,?)`, now.UTC().UnixMilli()); err != nil {
 		t.Fatal(err)
 	}
 	count, err = repository.EnqueueDueScheduled(now, 10*time.Minute)
-	if err != nil || count != 1 {
-		t.Fatalf("free=5 enqueue count=%d want=1 err=%v", count, err)
+	if err != nil || count != 1 { // a1 now enqueued via permanent quota!
+		t.Fatalf("free=0 with permanent quota enqueue count=%d want=1 err=%v", count, err)
 	}
 }

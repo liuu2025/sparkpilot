@@ -151,8 +151,8 @@ func TestDailyTargetQuotaIsPerDouyinAndAdminUnlimited(t *testing.T) {
 		t.Fatalf("third=%+v err=%v", third, err)
 	}
 	other, err := repository.ReserveDailyTargets("user", "b", "test-run-4", 30, now)
-	if err != nil || other.Selected != 30 {
-		t.Fatalf("other account=%+v err=%v", other, err)
+	if err != nil || other.Selected != 0 {
+		t.Fatalf("shared platform quota must not reset on second douyin account: other=%+v err=%v", other, err)
 	}
 	tomorrow, err := repository.ReserveDailyTargets("user", "a", "test-run-5", 30, now.Add(24*time.Hour))
 	if err != nil || tomorrow.Selected != 30 {
@@ -313,7 +313,7 @@ func TestPermanentQuotaCodeRedeemsOnceAndAddsLedgerBalance(t *testing.T) {
 	}
 }
 
-func TestDailyTargetQuotaFollowsDouyinOwnershipTransfer(t *testing.T) {
+func TestDailyTargetQuotaFollowsPlatformAccountOnOwnershipTransfer(t *testing.T) {
 	repository := testRepository(t)
 	grantMemberEntitlement(t, repository, "user")
 	now := time.Date(2026, 9, 28, 10, 0, 0, 0, time.UTC)
@@ -332,8 +332,8 @@ func TestDailyTargetQuotaFollowsDouyinOwnershipTransfer(t *testing.T) {
 	}
 	insertQuotaTestRun(t, repository, "test-run-8", "new-user", "a", now)
 	second, err := repository.ReserveDailyTargets("new-user", "a", "test-run-8", 15, now)
-	if err != nil || second.UsedBefore != 22 || second.Selected != 8 || second.UsedAfter != 30 {
-		t.Fatalf("quota was reset by transfer: %+v err=%v", second, err)
+	if err != nil || second.UsedBefore != 0 || second.Selected != 15 || second.UsedAfter != 15 {
+		t.Fatalf("new platform account should use its own daily quota bucket: %+v err=%v", second, err)
 	}
 }
 

@@ -4,6 +4,14 @@
 
 ## [未发布]
 
+## [1.0.2] - 2026-12-27
+
+### 修复
+
+- `free` 档每日条数设为 `0` 时，`EnqueueDueScheduled` 补查 `permanent_quota_wallets.balance`，避免持有永久额度的用户定时任务漏入队。
+- 移除 `DailyTargetUsage` 和 `ReserveDailyTargets` 中残留的 `!modern` 旧 `legacy_douyin` 分支与死代码 `activeQuotaLimit`，确保全新空库首日与老库统一使用 `platform_account` 共享额度口径。
+- 补齐 `AuditPage.vue` 对动态档位（新增/修改/预约修改/删除）、批量重生成账号与协助刷新好友列表的中文名称、字段单位与摘要，并修复 `enabled` 整数 `0/1` 显示问题与重生成账号数单位误用。
+
 ## [1.0.1] - 2026-12-27
 
 ### 新增

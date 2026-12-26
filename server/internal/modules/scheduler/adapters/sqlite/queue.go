@@ -105,7 +105,15 @@ func (r QueueRepository) EnqueueDueScheduled(now time.Time, grace time.Duration)
 					return count, tierErr
 				}
 				if tierCode == "free" && dailyLimit <= 0 {
-					continue
+					var permBalance int
+					if bErr := r.DB.QueryRow(`SELECT COALESCE((SELECT w.balance FROM permanent_quota_wallets w
+					  JOIN platform_users u ON u.id=w.owner_user_id AND u.account_lifecycle_no=w.owner_lifecycle_no
+					  WHERE w.owner_user_id=?), 0)`, item.ownerID).Scan(&permBalance); bErr != nil {
+						return count, bErr
+					}
+					if permBalance <= 0 {
+						continue
+					}
 				}
 				key := fmt.Sprintf("scheduled:%s:%s:%d", item.douyinUID, scheduled.Format("2006-01-02"), minute.Int64)
 				var exists bool

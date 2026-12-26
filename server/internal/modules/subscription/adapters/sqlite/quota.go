@@ -12,15 +12,6 @@ var shanghai, _ = time.LoadLocation("Asia/Shanghai")
 
 func localDay(at time.Time) string { return at.In(shanghai).Format("2006-01-02") }
 
-func (r Repository) activeQuotaLimit(q interface{ QueryRow(string, ...any) *sql.Row }, at time.Time) (int, bool, error) {
-	var limit int
-	err := q.QueryRow(`SELECT daily_limit FROM daily_quota_settings WHERE effective_at<=? ORDER BY effective_at DESC,id DESC LIMIT 1`, at.UTC().UnixMilli()).Scan(&limit)
-	if errors.Is(err, sql.ErrNoRows) {
-		return domain.LegacyDailyTargetLimit, false, nil
-	}
-	return limit, err == nil, err
-}
-
 func (r Repository) DailyTargetUsage(ownerID, douyinUID string, at time.Time) (used, limit int, unlimited bool, err error) {
 	var lifecycle int
 	err = r.DB.QueryRow(`SELECT u.account_lifecycle_no FROM platform_users u JOIN douyin_accounts a ON a.owner_user_id=u.id
@@ -35,18 +26,10 @@ func (r Repository) DailyTargetUsage(ownerID, douyinUID string, at time.Time) (u
 	if err != nil {
 		return 0, 0, false, err
 	}
-	_, modern, err := r.activeQuotaLimit(r.DB, at)
-	if err != nil {
-		return 0, 0, false, err
-	}
 	limit = tier.DailyTargetLimit
-	if modern {
-		err = r.DB.QueryRow(`SELECT selected_count FROM platform_daily_target_usage WHERE owner_user_id=? AND owner_lifecycle_no=? AND local_date=?`, ownerID, lifecycle, localDay(at)).Scan(&used)
-		if errors.Is(err, sql.ErrNoRows) {
-			err = nil
-		}
-	} else {
-		err = r.DB.QueryRow(`SELECT COALESCE(SUM(selected_count),0) FROM daily_target_usage WHERE douyin_uid=? AND local_date=?`, douyinUID, localDay(at)).Scan(&used)
+	err = r.DB.QueryRow(`SELECT selected_count FROM platform_daily_target_usage WHERE owner_user_id=? AND owner_lifecycle_no=? AND local_date=?`, ownerID, lifecycle, localDay(at)).Scan(&used)
+	if errors.Is(err, sql.ErrNoRows) {
+		err = nil
 	}
 	return used, limit, unlimited, err
 }
@@ -104,39 +87,8 @@ func (r Repository) ReserveDailyTargets(ownerID, douyinUID, runID string, reques
 	if err != nil {
 		return domain.Allowance{}, err
 	}
-	_, modern, err := r.activeQuotaLimit(tx, at)
-	if err != nil {
-		return domain.Allowance{}, err
-	}
 	limit := tier.DailyTargetLimit
 	day, used := localDay(at), 0
-	if !modern {
-		if err = tx.QueryRow(`SELECT COALESCE(SUM(selected_count),0) FROM daily_target_usage WHERE douyin_uid=? AND local_date=?`, douyinUID, day).Scan(&used); err != nil {
-			return domain.Allowance{}, err
-		}
-		remaining := limit - used
-		if remaining < 0 {
-			remaining = 0
-		}
-		selected := requested
-		if selected > remaining {
-			selected = remaining
-		}
-		if selected > 0 {
-			_, err = tx.Exec(`INSERT INTO daily_target_usage(owner_user_id,douyin_uid,local_date,selected_count,updated_at) VALUES(?,?,?,?,?) ON CONFLICT(owner_user_id,douyin_uid,local_date) DO UPDATE SET selected_count=selected_count+excluded.selected_count,updated_at=excluded.updated_at`, ownerID, douyinUID, day, selected, at.UTC().UnixMilli())
-			if err != nil {
-				return domain.Allowance{}, err
-			}
-		}
-		_, err = tx.Exec(`INSERT INTO quota_reservations(run_id,owner_user_id,owner_lifecycle_no,douyin_uid,local_date,requested_count,selected_count,free_used,permanent_used,daily_limit,daily_used_before,daily_used_after,created_at,settlement_version,quota_model) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,1,'legacy_douyin')`, runID, ownerID, lifecycle, douyinUID, day, requested, selected, selected, 0, limit, used, used+selected, at.UTC().UnixMilli())
-		if err != nil {
-			return domain.Allowance{}, err
-		}
-		if err = tx.Commit(); err != nil {
-			return domain.Allowance{}, err
-		}
-		return domain.Allowance{Limit: limit, UsedBefore: used, Selected: selected, UsedAfter: used + selected, FreeUsed: selected}, nil
-	}
 	err = tx.QueryRow(`SELECT selected_count FROM platform_daily_target_usage WHERE owner_user_id=? AND owner_lifecycle_no=? AND local_date=?`, ownerID, lifecycle, day).Scan(&used)
 	if errors.Is(err, sql.ErrNoRows) {
 		err = nil

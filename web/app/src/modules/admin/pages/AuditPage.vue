@@ -34,6 +34,12 @@ const actionNames: Record<string, string> = {
   bulk_grant_package: '批量发放套餐',
   grant_long_term_authorization: '添加长期授权',
   revoke_long_term_authorization: '撤销长期授权',
+  create_plan_tier: '新增套餐档位',
+  update_plan_tier: '修改套餐档位',
+  schedule_plan_tier: '预约修改套餐档位',
+  delete_plan_tier: '删除套餐档位',
+  remap_platform_accounts: '批量重生成平台账号',
+  admin_sync_conversation_snapshot: '协助刷新好友列表',
 }
 const detailNames: Record<string, string> = {
   account: '平台账号',
@@ -74,6 +80,12 @@ const detailNames: Record<string, string> = {
   effective_mode: '生效方式',
   authorization_id: '授权记录编号',
   run_id: '运行记录编号',
+  tier_code: '档位编码',
+  display_name: '套餐名称',
+  daily_target_limit: '每日条数上限',
+  daily_scheduled_runs: '每日定时上限',
+  max_douyin_accounts: '绑定抖音号上限',
+  queue_priority: '队列优先级',
 }
 const actionDetailNames: Record<string, Record<string, string>> = {
   grant_permanent_quota: {
@@ -108,6 +120,9 @@ const actionDetailNames: Record<string, Record<string, string>> = {
   revoke_long_term_authorization: {
     reason: '撤销原因',
   },
+  remap_platform_accounts: {
+    count: '重生成账号数',
+  },
 }
 const valueNames: Record<string, string> = {
   active: '正常',
@@ -123,6 +138,7 @@ const valueNames: Record<string, string> = {
   wechat_official_account: '微信公众号',
   immediate: '立即生效',
   next_day: '次日生效',
+  snapshot_sync: '好友列表刷新',
 }
 const timeFields = new Set([
   'fixed_expires_at',
@@ -136,9 +152,11 @@ const timeFields = new Set([
 function actionText(action: string) {
   return actionNames[action] || `其他管理员操作（${action}）`
 }
-function detailValue(key: string, value: unknown) {
+function detailValue(action: string, key: string, value: unknown) {
   if (value === null || value === undefined || value === '') return '无'
-  if (key === 'enabled' && typeof value === 'boolean') return value ? '已开启' : '已关闭'
+  if (key === 'enabled' && (typeof value === 'boolean' || value === 0 || value === 1)) {
+    return value === true || value === 1 ? '已开启' : '已关闭'
+  }
   if (timeFields.has(key)) {
     const iso = typeof value === 'number' ? new Date(value).toISOString() : String(value)
     return dateTime(iso)
@@ -148,9 +166,11 @@ function detailValue(key: string, value: unknown) {
   if (typeof value === 'boolean') return value ? '是' : '否'
   if (typeof value === 'object') return '结构化信息'
   if (typeof value === 'number') {
-    if (['amount', 'balance_before', 'balance_after', 'daily_limit'].includes(key)) return `${value} 条`
+    if (['amount', 'balance_before', 'balance_after', 'daily_limit', 'daily_target_limit'].includes(key)) return `${value} 条`
+    if (key === 'daily_scheduled_runs') return `${value} 次`
+    if (key === 'max_douyin_accounts') return `${value} 个`
     if (key === 'recipient_count') return `${value} 个账号`
-    if (key === 'count') return `${value} 张`
+    if (key === 'count') return action === 'remap_platform_accounts' ? `${value} 个账号` : `${value} 张`
     if (key === 'duration_days') return `${value} 天`
     if (key === 'claim_count') return `${value} 人`
     if (key === 'message_length') return `${value} 字`
@@ -167,7 +187,7 @@ function detailRows(action: string, details: Audit['details']) {
   const names = actionDetailNames[action] || {}
   return Object.entries(values).map(([key, value]) => ({
     label: names[key] || detailNames[key] || `未识别字段（${key}）`,
-    value: detailValue(key, value),
+    value: detailValue(action, key, value),
   }))
 }
 function auditSummary(action: string, details: Audit['details']) {
@@ -208,6 +228,28 @@ function auditSummary(action: string, details: Audit['details']) {
       return '已为目标平台账号添加长期授权。'
     case 'revoke_long_term_authorization':
       return '已撤销目标平台账号的长期授权。'
+    case 'create_plan_tier': {
+      const name = typeof values.display_name === 'string' ? values.display_name : String(values.tier_code || '')
+      return name ? `已新增套餐档位「${name}」。` : ''
+    }
+    case 'update_plan_tier': {
+      const name = typeof values.display_name === 'string' ? values.display_name : String(values.tier_code || '')
+      const limit = number('daily_target_limit')
+      return name && limit !== null ? `已修改「${name}」（每日 ${limit} 条），立即生效。` : ''
+    }
+    case 'schedule_plan_tier': {
+      const name = typeof values.display_name === 'string' ? values.display_name : String(values.tier_code || '')
+      const limit = number('daily_target_limit')
+      return name && limit !== null ? `已预约修改「${name}」（每日 ${limit} 条），次日零点生效。` : ''
+    }
+    case 'delete_plan_tier':
+      return values.tier_code ? `已删除套餐档位（${String(values.tier_code)}）。` : ''
+    case 'remap_platform_accounts': {
+      const count = number('count')
+      return count === null ? '' : `已将 ${count} 个平台账号重新生成为 4 位随机编号。`
+    }
+    case 'admin_sync_conversation_snapshot':
+      return '管理员已协助触发该抖音号的好友列表刷新。'
     default:
       return ''
   }
