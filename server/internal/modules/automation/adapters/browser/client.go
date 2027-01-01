@@ -111,7 +111,7 @@ func (c *Client) Open(ctx context.Context, storageState []byte, expectedUID stri
 	c.diagnostics["browser_launch_elapsed_ms"] = time.Since(browserStarted).Milliseconds()
 	c.gotoStarted = time.Now()
 	_, err = c.page.Goto(chatURL, playwright.PageGotoOptions{
-		WaitUntil: playwright.WaitUntilStateDomcontentloaded,
+		WaitUntil: playwright.WaitUntilStateCommit,
 		Timeout:   playwright.Float(float64(c.navTimeout.Milliseconds())),
 	})
 	c.diagnostics["navigation_elapsed_ms"] = time.Since(c.gotoStarted).Milliseconds()

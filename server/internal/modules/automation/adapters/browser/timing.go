@@ -12,7 +12,7 @@ import (
 
 const (
 	defaultPageReadyTimeout  = 90 * time.Second
-	defaultNavigationTimeout = 35 * time.Second
+	defaultNavigationTimeout = 60 * time.Second
 	batchPageSize            = 20
 	quietWindowFullPage      = 9 * time.Second
 	quietWindowTailPage      = 5 * time.Second
