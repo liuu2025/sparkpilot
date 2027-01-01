@@ -20,9 +20,22 @@ const (
 )
 
 type messageMarker struct {
-	ServerID string `json:"server_id"`
-	Status   string `json:"status"`
-	Content  string `json:"content"`
+	ServerID         string `json:"server_id"`
+	Status           string `json:"status"`
+	FlightStatus     int    `json:"flight_status"`
+	MsgStatus        int    `json:"msg_status"`
+	ServerCreateTime string `json:"server_create_time"`
+	Content          string `json:"content"`
+}
+
+func isMessageServerConfirmed(before, after messageMarker, text string) bool {
+	return after.ServerID != "" &&
+		after.ServerID != before.ServerID &&
+		after.Status == "0" &&
+		after.FlightStatus == 3 &&
+		after.ServerCreateTime != "" &&
+		after.ServerCreateTime != before.ServerCreateTime &&
+		messageTextContains(after.Content, text)
 }
 
 func (c *Client) SendText(ctx context.Context, targetID, text string) error {
@@ -94,7 +107,7 @@ func (c *Client) sendText(ctx context.Context, targetID, text string, requirePin
 		}
 	}
 	confirmStarted := time.Now()
-	deadline := time.NewTimer(15 * time.Second)
+	deadline := time.NewTimer(20 * time.Second)
 	defer deadline.Stop()
 	ticker := time.NewTicker(200 * time.Millisecond)
 	defer ticker.Stop()
@@ -107,12 +120,16 @@ func (c *Client) sendText(ctx context.Context, targetID, text string, requirePin
 			return &application.SendUnknownError{
 				Reason: "context cancelled while confirming",
 				Details: map[string]any{
-					"before_server_id": before.ServerID,
-					"after_server_id":  lastAfter.ServerID,
-					"after_status":     lastAfter.Status,
-					"content_matched":  messageTextContains(lastAfter.Content, text),
-					"marker_error":     lastMarkerErr,
-					"waited_ms":        time.Since(confirmStarted).Milliseconds(),
+					"before_server_id":          before.ServerID,
+					"after_server_id":           lastAfter.ServerID,
+					"after_status":              lastAfter.Status,
+					"after_flight_status":       lastAfter.FlightStatus,
+					"after_msg_status":          lastAfter.MsgStatus,
+					"before_server_create_time": before.ServerCreateTime,
+					"after_server_create_time":  lastAfter.ServerCreateTime,
+					"content_matched":           messageTextContains(lastAfter.Content, text),
+					"marker_error":              lastMarkerErr,
+					"waited_ms":                 time.Since(confirmStarted).Milliseconds(),
 				},
 			}
 		case <-deadline.C:
@@ -128,14 +145,19 @@ func (c *Client) sendText(ctx context.Context, targetID, text string, requirePin
 			return &application.SendUnknownError{
 				Reason: reason,
 				Details: map[string]any{
-					"before_server_id": before.ServerID,
-					"after_server_id":  lastAfter.ServerID,
-					"after_status":     lastAfter.Status,
-					"server_id_diff":   lastAfter.ServerID != "" && lastAfter.ServerID != before.ServerID,
-					"content_matched":  messageTextContains(lastAfter.Content, text),
-					"editor_has_text":  editorHasText,
-					"marker_error":     lastMarkerErr,
-					"waited_ms":        time.Since(confirmStarted).Milliseconds(),
+					"before_server_id":          before.ServerID,
+					"after_server_id":           lastAfter.ServerID,
+					"after_status":              lastAfter.Status,
+					"after_flight_status":       lastAfter.FlightStatus,
+					"after_msg_status":          lastAfter.MsgStatus,
+					"before_server_create_time": before.ServerCreateTime,
+					"after_server_create_time":  lastAfter.ServerCreateTime,
+					"server_id_diff":            lastAfter.ServerID != "" && lastAfter.ServerID != before.ServerID,
+					"server_create_time_diff":   lastAfter.ServerCreateTime != "" && lastAfter.ServerCreateTime != before.ServerCreateTime,
+					"content_matched":           messageTextContains(lastAfter.Content, text),
+					"editor_has_text":           editorHasText,
+					"marker_error":              lastMarkerErr,
+					"waited_ms":                 time.Since(confirmStarted).Milliseconds(),
 				},
 			}
 		case <-ticker.C:
@@ -146,8 +168,7 @@ func (c *Client) sendText(ctx context.Context, targetID, text string, requirePin
 			}
 			lastMarkerErr = ""
 			lastAfter = after
-			if after.ServerID != "" && after.ServerID != before.ServerID &&
-				after.Status == "0" && messageTextContains(after.Content, text) {
+			if isMessageServerConfirmed(before, after, text) {
 				return nil
 			}
 		}
@@ -284,9 +305,13 @@ func (c *Client) lastMessageMarker() (messageMarker, error) {
         if (typeof value === 'object') Object.values(value).forEach(item => visit(item, depth + 1));
       };
       visit(message?.content);
+      const ext = message?.ext && typeof message.ext === 'object' ? message.ext : {};
       return {
         server_id: String(message?.serverId || ''),
         status: String(message?.serverStatus ?? ''),
+        flight_status: message?.flightStatus == null ? -1 : Number(message.flightStatus),
+        msg_status: message?.msgStatus == null ? -1 : Number(message.msgStatus),
+        server_create_time: String(ext['s:server_message_create_time'] || ''),
         content: strings.join('\n')
       };
     }`)

@@ -16,6 +16,8 @@ const (
 	targetOperationTimeout    = 45 * time.Second
 )
 
+var postRunBrowserDrainDelay = 3 * time.Second
+
 func (s *Service) execute(run domain.Run, storageState []byte, request domain.ExecutionRequest) {
 	s.coordinator.Lock()
 	defer s.coordinator.Unlock()
@@ -372,6 +374,9 @@ func (s *Service) execute(run domain.Run, storageState []byte, request domain.Ex
 	finishRunTiming(&run, &processingStarted)
 	markProgress(&run, domain.PhaseCleanup, nil)
 	s.updateCounts(&run)
+	if run.Mode == "send" && (run.VerifiedCount > 0 || run.UnknownCount > 0) {
+		waitContextDuration(ctx, postRunBrowserDrainDelay)
+	}
 	if run.FailedCount > 0 || run.UnknownCount > 0 || len(run.Errors) > 0 {
 		run.Status = domain.RunCompletedWithErrors
 	} else {

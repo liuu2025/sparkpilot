@@ -36,3 +36,38 @@ func TestMessageTextContainsUsesTheSameNormalization(t *testing.T) {
 		t.Fatalf("expected normalized content %q to contain %q", actual, expected)
 	}
 }
+
+func TestIsMessageServerConfirmedRequiresServerTimestampAndFlightStatus(t *testing.T) {
+	before := messageMarker{
+		ServerID:         "100",
+		Status:           "0",
+		FlightStatus:     3,
+		MsgStatus:        5,
+		ServerCreateTime: "1798769000000",
+		Content:          "old",
+	}
+	optimistic := messageMarker{
+		ServerID:         "101",
+		Status:           "0",
+		FlightStatus:     1,
+		MsgStatus:        1,
+		ServerCreateTime: "",
+		Content:          "🔥\n2027-01-01 10:05",
+	}
+	if isMessageServerConfirmed(before, optimistic, "🔥\n2027-01-01 10:05") {
+		t.Fatal("optimistic in-flight message without server_create_time must not be treated as sent")
+	}
+	staleTimestamp := optimistic
+	staleTimestamp.FlightStatus = 3
+	staleTimestamp.ServerCreateTime = before.ServerCreateTime
+	if isMessageServerConfirmed(before, staleTimestamp, "🔥\n2027-01-01 10:05") {
+		t.Fatal("message reusing previous server_create_time must not be treated as sent")
+	}
+	confirmed := optimistic
+	confirmed.FlightStatus = 3
+	confirmed.MsgStatus = 5
+	confirmed.ServerCreateTime = "1798769108702"
+	if !isMessageServerConfirmed(before, confirmed, "🔥\n2027-01-01 10:05") {
+		t.Fatal("server-confirmed message should pass confirmation")
+	}
+}
