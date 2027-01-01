@@ -27,7 +27,7 @@ func (s *Service) captureScreenshot(ownerID string, browser Browser) string {
 	if browser == nil || s.screenshots == nil {
 		return ""
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), 8*time.Second)
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
 	if image, err := browser.Screenshot(ctx); err == nil {
 		if id, saveErr := s.screenshots.Save(ownerID, image); saveErr == nil {

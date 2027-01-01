@@ -443,9 +443,11 @@ func (c *Client) Screenshot(ctx context.Context) ([]byte, error) {
 		return nil, errors.New("chat page unavailable")
 	}
 	return c.page.Screenshot(playwright.PageScreenshotOptions{
-		Type:     playwright.ScreenshotTypeJpeg,
-		Quality:  playwright.Int(75),
-		FullPage: playwright.Bool(false),
+		Type:       playwright.ScreenshotTypeJpeg,
+		Quality:    playwright.Int(75),
+		FullPage:   playwright.Bool(false),
+		Animations: playwright.ScreenshotAnimationsDisabled,
+		Timeout:    playwright.Float(8000),
 	})
 }
 

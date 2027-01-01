@@ -32,7 +32,7 @@ func isMessageServerConfirmed(before, after messageMarker, text string) bool {
 	return after.ServerID != "" &&
 		after.ServerID != before.ServerID &&
 		after.Status == "0" &&
-		after.FlightStatus == 3 &&
+		after.FlightStatus >= 3 &&
 		after.ServerCreateTime != "" &&
 		after.ServerCreateTime != before.ServerCreateTime &&
 		messageTextContains(after.Content, text)

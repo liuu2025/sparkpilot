@@ -68,6 +68,17 @@ func TestIsMessageServerConfirmedRequiresServerTimestampAndFlightStatus(t *testi
 	confirmed.MsgStatus = 5
 	confirmed.ServerCreateTime = "1798769108702"
 	if !isMessageServerConfirmed(before, confirmed, "🔥\n2027-01-01 10:05") {
-		t.Fatal("server-confirmed message should pass confirmation")
+		t.Fatal("server-confirmed message with flightStatus=3 should pass confirmation")
+	}
+	confirmedFour := confirmed
+	confirmedFour.FlightStatus = 4
+	confirmedFour.MsgStatus = -1
+	if !isMessageServerConfirmed(before, confirmedFour, "🔥\n2027-01-01 10:05") {
+		t.Fatal("server-confirmed message with flightStatus=4 should pass confirmation")
+	}
+	failedFlight := confirmed
+	failedFlight.FlightStatus = 2
+	if isMessageServerConfirmed(before, failedFlight, "🔥\n2027-01-01 10:05") {
+		t.Fatal("failed message with flightStatus=2 must not be treated as sent")
 	}
 }
