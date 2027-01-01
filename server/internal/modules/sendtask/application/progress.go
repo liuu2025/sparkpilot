@@ -23,19 +23,30 @@ func (s *Service) addTargetError(run *domain.Run, target *domain.Target, browser
 	s.publishWithCounts(run)
 }
 
-func (s *Service) errorRecord(ownerID string, browser Browser, code string, phase domain.Phase, message string, retryable bool, details map[string]any) domain.ErrorRecord {
-	record := domain.ErrorRecord{Code: code, Message: message, Phase: phase, Retryable: retryable, OccurredAt: time.Now().UTC(), Details: details}
+func (s *Service) captureScreenshot(ownerID string, browser Browser) string {
 	if browser == nil || s.screenshots == nil {
-		return record
+		return ""
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 8*time.Second)
 	defer cancel()
 	if image, err := browser.Screenshot(ctx); err == nil {
 		if id, saveErr := s.screenshots.Save(ownerID, image); saveErr == nil {
-			record.ScreenshotURL = "/api/v1/error-screenshots/" + id
+			return "/api/v1/error-screenshots/" + id
 		}
 	}
-	return record
+	return ""
+}
+
+func (s *Service) errorRecord(ownerID string, browser Browser, code string, phase domain.Phase, message string, retryable bool, details map[string]any) domain.ErrorRecord {
+	return domain.ErrorRecord{
+		Code:          code,
+		Message:       message,
+		Phase:         phase,
+		Retryable:     retryable,
+		OccurredAt:    time.Now().UTC(),
+		ScreenshotURL: s.captureScreenshot(ownerID, browser),
+		Details:       details,
+	}
 }
 
 func (s *Service) publishWithCounts(run *domain.Run) {

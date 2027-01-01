@@ -515,31 +515,6 @@ test('login fits small screen and keeps code flow explicit', async ({ page }) =>
   await page.route('**/api/v1/auth/local-test-accounts', (route) =>
     route.fulfill({ json: { accounts: [] } }),
   )
-  await page.route('**/api/v1/auth/wechat/attempts', (route) =>
-    route.fulfill({
-      status: 201,
-      json: {
-        id: 'attempt-copy-test',
-        purpose: 'login',
-        code: '203358',
-        status: 'pending',
-        expires_at: '2099-10-02T09:55:00Z',
-        poll_after_ms: 60000,
-      },
-    }),
-  )
-  await page.route('**/api/v1/auth/wechat/attempts/attempt-copy-test', (route) =>
-    route.fulfill({
-      json: {
-        id: 'attempt-copy-test',
-        purpose: 'login',
-        code: '203358',
-        status: 'pending',
-        expires_at: '2099-10-02T09:55:00Z',
-        poll_after_ms: 60000,
-      },
-    }),
-  )
   await page.goto('/login')
   await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark')
   await expect(page.getByRole('button', { name: /当前外观：跟随系统/ })).toBeVisible()
@@ -547,9 +522,8 @@ test('login fits small screen and keeps code flow explicit', async ({ page }) =>
   await expect(page.getByAltText('微信公众号云钥助手二维码')).toBeVisible()
   await expect(page.getByRole('link', { name: '查看公众号云钥助手二维码大图' })).toBeVisible()
   await expect(page.getByText('在微信中搜索「云钥助手」并关注公众号')).toBeVisible()
-  await expect(page.getByRole('button', { name: '公众号获取验证码' })).toHaveClass(/active/)
-  await page.getByRole('button', { name: '网页获取验证码' }).click()
-  await expect(page.getByRole('button', { name: '获取微信验证码' })).toBeVisible()
+  await expect(page.getByRole('button', { name: '网页获取验证码' })).toHaveCount(0)
+  await expect(page.getByLabel('公众号验证码')).toBeVisible()
   expect(
     await page.locator('.login-form').evaluate((node) => getComputedStyle(node).backgroundColor),
   ).not.toBe('rgb(255, 255, 255)')
@@ -562,13 +536,6 @@ test('login fits small screen and keeps code flow explicit', async ({ page }) =>
     await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth),
   ).toBeLessThanOrEqual(1)
   await page.screenshot({ path: 'test-results/360-login.png', fullPage: true })
-  await page.getByRole('button', { name: '获取微信验证码' }).click()
-  await expect(page.getByText('203358')).toBeVisible()
-  await page.getByRole('button', { name: '复制验证码' }).click()
-  await expect(page.getByRole('button', { name: '验证码已复制' })).toBeVisible()
-  await page.reload()
-  await page.getByRole('button', { name: '网页获取验证码' }).click()
-  await expect(page.getByText('203358')).toBeVisible()
 })
 
 test('official account code can be entered without exposing a platform number', async ({

@@ -941,6 +941,7 @@ paths:
       summary: 管理员分页查询长期保存的套餐卡密
       parameters:
         - { name: status, in: query, schema: { type: string, enum: [ unused, redeemed, revoked ] } }
+        - { name: tier_code, in: query, schema: { type: string } }
         - { name: duration_days, in: query, schema: { type: integer, minimum: 1, maximum: 365 } }
         - { name: target_account, in: query, schema: { type: string } }
         - { name: code, in: query, schema: { type: string }, description: 完整卡密精确查询 }
@@ -971,6 +972,7 @@ paths:
               required: [ duration_days, count ]
               additionalProperties: false
               properties:
+                tier_code: { type: string, description: 目标付费套餐档位代码，默认 member }
                 duration_days: { type: integer, minimum: 1, maximum: 365 }
                 count: { type: integer, minimum: 1, maximum: 100 }
       responses:
@@ -2325,6 +2327,7 @@ components:
         attempted_at: { type: string, format: date-time }
         sent_at: { type: string, format: date-time }
         failed_at: { type: string, format: date-time }
+        screenshot_url: { type: string, description: 发送成功后的聊天页截图地址 }
         updated_at: { type: string, format: date-time }
         timing: { $ref: '#/components/schemas/AutomationTargetTiming' }
         errors:
@@ -2622,6 +2625,7 @@ components:
         masked_code: { type: string }
         code: { type: string, description: 仅管理员显式显示接口返回 }
         tier_code: { type: string }
+        tier_name: { type: string }
         duration_days: { type: integer, minimum: 1, maximum: 365 }
         status: { type: string, enum: [ unused, redeemed, revoked ] }
         created_at: { type: string, format: date-time }

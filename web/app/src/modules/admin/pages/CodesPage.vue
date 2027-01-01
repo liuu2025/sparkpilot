@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, reactive, ref, watch } from 'vue'
+import { computed, onMounted, reactive, ref, watch } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import CardTypeNav from '../components/CardTypeNav.vue'
 import StatePanel from '@/shared/components/StatePanel.vue'
@@ -16,6 +16,7 @@ import type { RedemptionCode } from '../domain/types'
 const query = usePageQuery(window.matchMedia('(min-width:768px)').matches ? 50 : 10)
 const filters = reactive({
   status: query.field('status'),
+  tier_code: query.field('tier_code'),
   duration_days: query.field('duration_days'),
   target_account: query.field('target_account'),
   code: query.field('code'),
@@ -27,6 +28,7 @@ const { data, error, loading, load } = useResource(
     const params: Record<string, string | number> = { ...query.params.value }
     for (const name of [
       'status',
+      'tier_code',
       'duration_days',
       'target_account',
       'code',
@@ -55,12 +57,42 @@ const { data, error, loading, load } = useResource(
   },
 )
 
-const generation = reactive({ duration: '30', customDays: 30, count: 1 })
+const allPaidTiers = ref<Array<{ tier_code: string; display_name: string; enabled: boolean }>>([
+  { tier_code: 'member', display_name: '会员', enabled: true },
+])
+const paidTiers = computed(() => allPaidTiers.value.filter((t) => t.enabled))
+const tierNameMap = computed(() => {
+  const map: Record<string, string> = {}
+  for (const t of allPaidTiers.value) map[t.tier_code] = t.display_name
+  return map
+})
+const generation = reactive({ tier_code: 'member', duration: '30', customDays: 30, count: 1 })
 const generating = ref(false)
 const showing = ref(false)
 const mobileMode = ref<'generate' | 'records'>('records')
 const filtersOpen = ref(false)
 const revealed = reactive<Record<string, string>>({})
+
+async function loadPaidTiers() {
+  try {
+    const res = await adminApi.planTiers()
+    const list = res.tiers.filter((t) => !t.is_default)
+    if (list.length) {
+      allPaidTiers.value = list
+      const enabled = list.filter((t) => t.enabled)
+      if (enabled.length && !enabled.some((t) => t.tier_code === generation.tier_code)) {
+        generation.tier_code = enabled[0].tier_code
+      }
+    }
+  } catch {
+    // keep fallback
+  }
+}
+onMounted(loadPaidTiers)
+
+function tierLabel(item: RedemptionCode) {
+  return item.tier_name || (item.tier_code && tierNameMap.value[item.tier_code]) || item.tier_code || '会员'
+}
 
 const generationDays = computed(() =>
   generation.duration === 'custom' ? generation.customDays : Number(generation.duration),
@@ -97,6 +129,7 @@ function iso(value: string) {
 async function applyFilters() {
   await query.set({
     status: filters.status || undefined,
+    tier_code: filters.tier_code || undefined,
     duration_days: filters.duration_days || undefined,
     target_account: filters.target_account.trim() || undefined,
     code: filters.code.trim() || undefined,
@@ -111,6 +144,7 @@ async function clearFilters() {
   filtersOpen.value = false
   await query.set({
     status: undefined,
+    tier_code: undefined,
     duration_days: undefined,
     target_account: undefined,
     code: undefined,
@@ -134,10 +168,19 @@ async function generate() {
     ElMessage.warning('套餐天数应为1～365天，生成数量应为1～100张')
     return
   }
+  if (!paidTiers.value.length) {
+    ElMessage.warning('暂无已启用的付费套餐档位，请先在套餐权益中启用档位')
+    return
+  }
   generating.value = true
   try {
-    await adminApi.generateRedemptionCodes(generationDays.value, generation.count)
-    ElMessage.success(`已生成${generation.count}张${generationDays.value}天套餐卡密`)
+    await adminApi.generateRedemptionCodes(
+      generationDays.value,
+      generation.count,
+      generation.tier_code,
+    )
+    const selectedName = tierNameMap.value[generation.tier_code] || generation.tier_code
+    ElMessage.success(`已生成${generation.count}张${generationDays.value}天「${selectedName}」套餐卡密`)
     mobileMode.value = 'records'
     await refresh()
   } catch (e) {
@@ -222,6 +265,14 @@ const statusText: Record<string, string> = {
       </div>
       <form class="form-grid" @submit.prevent="generate">
         <label class="field"
+          >套餐档位
+          <select v-model="generation.tier_code" :disabled="!paidTiers.length">
+            <option v-for="tier in paidTiers" :key="tier.tier_code" :value="tier.tier_code">
+              {{ tier.display_name }}
+            </option>
+          </select>
+        </label>
+        <label class="field"
           >套餐时长
           <select v-model="generation.duration">
             <option value="7">7天</option>
@@ -272,7 +323,7 @@ const statusText: Record<string, string> = {
           >
             <span>
               <strong>筛选条件</strong>
-              <small>{{ activeFilterCount ? `已启用 ${activeFilterCount} 项` : '按状态、天数、账号或时间查询' }}</small>
+              <small>{{ activeFilterCount ? `已启用 ${activeFilterCount} 项` : '按状态、档位、天数、账号或时间查询' }}</small>
             </span>
             <span class="filter-toggle-action">{{ filtersOpen ? '收起' : '展开' }}</span>
           </button>
@@ -283,6 +334,14 @@ const statusText: Record<string, string> = {
                 <option value="unused">未使用</option>
                 <option value="redeemed">已兑换</option>
                 <option value="revoked">已作废</option>
+              </select></label
+            >
+            <label class="field"
+              >套餐档位<select v-model="filters.tier_code">
+                <option value="">全部档位</option>
+                <option v-for="tier in allPaidTiers" :key="tier.tier_code" :value="tier.tier_code">
+                  {{ tier.display_name }}{{ tier.enabled ? '' : '（已停用）' }}
+                </option>
               </select></label
             >
             <label class="field"
@@ -336,7 +395,7 @@ const statusText: Record<string, string> = {
                 <td>
                   <strong>{{ revealed[item.id] || item.masked_code }}</strong>
                 </td>
-                <td>{{ item.duration_days }}天</td>
+                <td>{{ tierLabel(item) }} · {{ item.duration_days }}天</td>
                 <td><StatusBadge :status="item.status" :label="statusText[item.status]" /></td>
                 <td>{{ dateTime(item.created_at, true) }}</td>
                 <td>
@@ -371,7 +430,7 @@ const statusText: Record<string, string> = {
               ><StatusBadge :status="item.status" :label="statusText[item.status]" />
             </div>
             <p class="small muted">
-              {{ item.duration_days }}天 · 创建于 {{ dateTime(item.created_at)
+              {{ tierLabel(item) }} · {{ item.duration_days }}天 · 创建于 {{ dateTime(item.created_at)
               }}<template v-if="item.redeemed_account"
                 >
 <br>兑换账号 {{ item.redeemed_account }} · 注册周期

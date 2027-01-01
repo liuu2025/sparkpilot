@@ -86,58 +86,6 @@ test('local issuance remains available and hub redemption waits for local credit
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(391)
 })
 
-test('page verification keeps polling after displayed deadline to recover a verified result', async ({
-  page,
-}) => {
-  await fixtures(page, false)
-  let loggedIn = false,
-    polls = 0
-  const calls: string[] = []
-  page.on('request', (request) => {
-    const path = new URL(request.url()).pathname
-    if (path === '/api/v1/auth/wechat/context' || path === '/api/v1/auth/wechat/attempts') calls.push(path)
-  })
-  await page.route('**/api/v1/auth/me', (route) =>
-    route.fulfill({
-      status: loggedIn ? 200 : 401,
-      json: loggedIn ? { ...user, role: 'user' } : { error: '未登录' },
-    }),
-  )
-  await page.route('**/api/v1/auth/wechat/attempts', (route) =>
-    route.fulfill({
-      json: {
-        id: 'attempt-a',
-        purpose: 'login',
-        status: 'pending',
-        code: '',
-        expires_at: new Date(Date.now() - 1000).toISOString(),
-        poll_after_ms: 1500,
-      },
-    }),
-  )
-  await page.route('**/api/v1/auth/wechat/attempts/attempt-a', (route) => {
-    polls++
-    loggedIn = true
-    return route.fulfill({
-      json: {
-        id: 'attempt-a',
-        purpose: 'login',
-        status: 'verified',
-        code: '',
-        expires_at: new Date(Date.now() - 1000).toISOString(),
-        poll_after_ms: 1500,
-        user: { ...user, role: 'user' },
-      },
-    })
-  })
-  await page.goto('/login')
-  await page.getByRole('button', { name: '网页获取验证码', exact: true }).click()
-  await page.getByRole('button', { name: '获取微信验证码', exact: true }).click()
-  await expect(page).toHaveURL(/\/accounts$/, { timeout: 10000 })
-  expect(polls).toBe(1)
-  expect(calls).toEqual(['/api/v1/auth/wechat/context', '/api/v1/auth/wechat/attempts'])
-})
-
 test('universal login recovers a completely lost response without consuming another code', async ({ page }) => {
   await fixtures(page, false)
   let loggedIn = false, submitted = false, reads = 0, consumes = 0

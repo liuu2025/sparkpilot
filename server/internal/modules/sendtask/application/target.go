@@ -8,6 +8,40 @@ import (
 	"time"
 )
 
+var (
+	postSendScreenshotDelay = 350 * time.Millisecond
+	postSendTargetInterval  = 1 * time.Second
+)
+
+func waitForPostSendPaint(ctx context.Context) {
+	waitContextDuration(ctx, postSendScreenshotDelay)
+}
+
+func waitBetweenSendTargets(ctx context.Context) {
+	waitContextDuration(ctx, postSendTargetInterval)
+}
+
+func waitContextDuration(ctx context.Context, d time.Duration) {
+	if d <= 0 {
+		return
+	}
+	timer := time.NewTimer(d)
+	defer timer.Stop()
+	select {
+	case <-ctx.Done():
+	case <-timer.C:
+	}
+}
+
+func hasRemainingTargets(targets []domain.Target) bool {
+	for _, item := range targets {
+		if !item.Status.Terminal() {
+			return true
+		}
+	}
+	return false
+}
+
 func openTargetConversation(ctx context.Context, browser Browser, target *domain.Target, latestIndex int) error {
 	if opener, ok := browser.(automationapp.DirectOpener); ok {
 		if err := opener.DirectOpen(ctx, target.ConversationID); err == nil {
@@ -202,6 +236,9 @@ func (s *Service) processTarget(ctx context.Context, run *domain.Run, target *do
 		}
 		finishTargetTiming(target)
 		s.publishWithCounts(run)
+		if target.Status == domain.TargetSendUnknown && run.Mode == "send" && hasRemainingTargets(run.Targets) {
+			waitBetweenSendTargets(ctx)
+		}
 		return true
 	}
 	target.Timing.SendElapsedMS += time.Since(sendStarted).Milliseconds()
@@ -209,13 +246,21 @@ func (s *Service) processTarget(ctx context.Context, run *domain.Run, target *do
 		target.Status = domain.TargetSendUnknown
 		finishTargetTiming(target)
 		s.addTargetError(run, target, browser, "send_outcome_save_failed", domain.PhaseConfirm, "发送结果未能保存，暂按结果未知保留额度", false, nil)
+		if run.Mode == "send" && hasRemainingTargets(run.Targets) {
+			waitBetweenSendTargets(ctx)
+		}
 		return true
 	}
+	waitForPostSendPaint(ctx)
+	target.ScreenshotURL = s.captureScreenshot(run.OwnerID, browser)
 	target.Status = domain.TargetSent
 	sentAt := time.Now().UTC()
 	target.SentAt = &sentAt
 	target.UpdatedAt = sentAt
 	finishTargetTiming(target)
 	s.publishWithCounts(run)
+	if run.Mode == "send" && hasRemainingTargets(run.Targets) {
+		waitBetweenSendTargets(ctx)
+	}
 	return true
 }

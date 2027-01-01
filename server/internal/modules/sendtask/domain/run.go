@@ -128,6 +128,7 @@ type Target struct {
 	AttemptedAt       *time.Time    `json:"attempted_at,omitempty"`
 	SentAt            *time.Time    `json:"sent_at,omitempty"`
 	FailedAt          *time.Time    `json:"failed_at,omitempty"`
+	ScreenshotURL     string        `json:"screenshot_url,omitempty"`
 	UpdatedAt         time.Time     `json:"updated_at"`
 	Errors            []ErrorRecord `json:"errors,omitempty"`
 	Timing            TargetTiming  `json:"timing"`

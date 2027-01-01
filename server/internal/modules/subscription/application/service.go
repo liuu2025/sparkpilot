@@ -247,6 +247,10 @@ func (s *Service) GenerateRedemptionCodes(adminID string, input domain.GenerateR
 	if input.DurationDays < 1 || input.DurationDays > 365 || input.Count < 1 || input.Count > 100 {
 		return nil, ErrInvalidPackage
 	}
+	tierCode, ok := domain.NormalizePaidTier(input.TierCode)
+	if !ok {
+		return nil, ErrInvalidPackage
+	}
 	codes := make([]string, input.Count)
 	for index := range codes {
 		value, err := generateRedemptionCode()
@@ -255,7 +259,7 @@ func (s *Service) GenerateRedemptionCodes(adminID string, input domain.GenerateR
 		}
 		codes[index] = value
 	}
-	return s.repository.GenerateRedemptionCodes(adminID, input.DurationDays, input.Count, codes, time.Now())
+	return s.repository.GenerateRedemptionCodes(adminID, tierCode, input.DurationDays, input.Count, codes, time.Now())
 }
 
 func (s *Service) ListRedemptionCodes(adminID string, filter domain.RedemptionCodeFilter) (domain.RedemptionCodePage, error) {
@@ -331,7 +335,15 @@ func RedemptionCodeHash(code string) string {
 }
 
 func RedemptionMessage(days int, code string) string {
-	return fmt.Sprintf("这是一个%d天套餐卡密：%s。兑换步骤：进入“我的”，打开“我的套餐”，找到“兑换卡密”，粘贴后点击“立即兑换”。你可以只复制卡密，也可以将本条完整消息复制到兑换框，系统会自动识别卡密。", days, code)
+	return RedemptionMessageForTier("", days, code)
+}
+
+func RedemptionMessageForTier(tierName string, days int, code string) string {
+	label := fmt.Sprintf("%d天", days)
+	if strings.TrimSpace(tierName) != "" {
+		label = fmt.Sprintf("%d天「%s」", days, strings.TrimSpace(tierName))
+	}
+	return fmt.Sprintf("这是一个%s套餐卡密：%s。兑换步骤：进入“我的”，打开“我的套餐”，找到“兑换卡密”，粘贴后点击“立即兑换”。你可以只复制卡密，也可以将本条完整消息复制到兑换框，系统会自动识别卡密。", label, code)
 }
 
 func generateRedemptionCode() (string, error) {

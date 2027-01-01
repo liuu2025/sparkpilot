@@ -179,14 +179,15 @@ func (h Handler) redeem(w http.ResponseWriter, r *http.Request) {
 
 func (h Handler) generateCodes(w http.ResponseWriter, r *http.Request) {
 	var input struct {
-		DurationDays int `json:"duration_days"`
-		Count        int `json:"count"`
+		TierCode     string `json:"tier_code"`
+		DurationDays int    `json:"duration_days"`
+		Count        int    `json:"count"`
 	}
 	if !decode(w, r, &input) {
 		return
 	}
 	admin, _ := h.Owner(r)
-	result, err := h.Service.GenerateRedemptionCodes(admin, domain.GenerateRedemptionCodes{DurationDays: input.DurationDays, Count: input.Count})
+	result, err := h.Service.GenerateRedemptionCodes(admin, domain.GenerateRedemptionCodes{TierCode: input.TierCode, DurationDays: input.DurationDays, Count: input.Count})
 	if err != nil {
 		writeServiceError(w, err)
 		return
@@ -196,11 +197,15 @@ func (h Handler) generateCodes(w http.ResponseWriter, r *http.Request) {
 
 func (h Handler) listCodes(w http.ResponseWriter, r *http.Request) {
 	filter := domain.RedemptionCodeFilter{
-		Status: strings.TrimSpace(r.URL.Query().Get("status")), TargetAccount: strings.TrimSpace(r.URL.Query().Get("target_account")),
+		Status: strings.TrimSpace(r.URL.Query().Get("status")), TierCode: strings.TrimSpace(r.URL.Query().Get("tier_code")), TargetAccount: strings.TrimSpace(r.URL.Query().Get("target_account")),
 		Limit: parseInt(r.URL.Query().Get("limit"), 50), Offset: parseInt(r.URL.Query().Get("offset"), 0),
 	}
 	if filter.Limit < 1 || filter.Limit > 100 || filter.Offset < 0 || (filter.Status != "" && filter.Status != "unused" && filter.Status != "redeemed" && filter.Status != "revoked") {
 		write(w, http.StatusBadRequest, map[string]string{"error": "卡密筛选条件无效"})
+		return
+	}
+	if filter.TierCode != "" && !domain.IsValidTierConfigCode(filter.TierCode) {
+		write(w, http.StatusBadRequest, map[string]string{"error": "套餐档位无效"})
 		return
 	}
 	if value := r.URL.Query().Get("duration_days"); value != "" {

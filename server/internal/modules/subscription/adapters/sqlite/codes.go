@@ -29,8 +29,12 @@ func ParseCodeKey(value string) ([]byte, error) {
 	return key, nil
 }
 
-func (r Repository) GenerateRedemptionCodes(adminID string, durationDays, count int, codes []string, now time.Time) ([]domain.RedemptionCode, error) {
+func (r Repository) GenerateRedemptionCodes(adminID, tierCode string, durationDays, count int, codes []string, now time.Time) ([]domain.RedemptionCode, error) {
 	if len(r.CodeKey) != 32 || len(codes) != count {
+		return nil, application.ErrInvalidPackage
+	}
+	tier, ok := domain.NormalizePaidTier(tierCode)
+	if !ok {
 		return nil, application.ErrInvalidPackage
 	}
 	tx, err := r.DB.Begin()
@@ -39,6 +43,13 @@ func (r Repository) GenerateRedemptionCodes(adminID string, durationDays, count 
 	}
 	defer tx.Rollback()
 	if err = requireAdmin(tx, adminID); err != nil {
+		return nil, err
+	}
+	if err = tierExistsAndEnabled(tx, tier); err != nil {
+		return nil, err
+	}
+	var tierName string
+	if err = tx.QueryRow(`SELECT display_name FROM plan_tier_configs WHERE tier_code=?`, tier).Scan(&tierName); err != nil {
 		return nil, err
 	}
 	created := make([]domain.RedemptionCode, 0, len(codes))
@@ -54,15 +65,15 @@ func (r Repository) GenerateRedemptionCodes(adminID string, durationDays, count 
 		}
 		last4 := code[len(code)-4:]
 		if _, err = tx.Exec(`INSERT INTO package_redemption_codes(
-          id,code_hash,code_ciphertext,code_last4,duration_days,created_by,created_at)
-          VALUES(?,?,?,?,?,?,?)`, id, hash, ciphertext, last4, durationDays, adminID, now.UTC().UnixMilli()); err != nil {
+          id,code_hash,code_ciphertext,code_last4,tier_code,duration_days,created_by,created_at)
+          VALUES(?,?,?,?,?,?,?,?)`, id, hash, ciphertext, last4, tier, durationDays, adminID, now.UTC().UnixMilli()); err != nil {
 			return nil, err
 		}
-		created = append(created, domain.RedemptionCode{ID: id, MaskedCode: maskCode(last4), DurationDays: durationDays, Status: "unused", CreatedAt: now.UTC()})
+		created = append(created, domain.RedemptionCode{ID: id, MaskedCode: maskCode(last4), TierCode: tier, TierName: tierName, DurationDays: durationDays, Status: "unused", CreatedAt: now.UTC()})
 	}
 	if _, err = tx.Exec(`INSERT INTO admin_audit_log(admin_user_id,action,details_json,created_at)
-      VALUES(?,'generate_redemption_codes',json_object('duration_days',?,'count',?),?)`,
-		adminID, durationDays, count, now.UTC().UnixMilli()); err != nil {
+      VALUES(?,'generate_redemption_codes',json_object('tier_code',?,'duration_days',?,'count',?),?)`,
+		adminID, tier, durationDays, count, now.UTC().UnixMilli()); err != nil {
 		return nil, err
 	}
 	if err = tx.Commit(); err != nil {
@@ -80,6 +91,10 @@ func (r Repository) ListRedemptionCodes(adminID string, filter domain.Redemption
 	if filter.Status != "" {
 		conditions = append(conditions, "c.status=?")
 		args = append(args, filter.Status)
+	}
+	if filter.TierCode != "" {
+		conditions = append(conditions, "c.tier_code=?")
+		args = append(args, filter.TierCode)
 	}
 	if filter.DurationDays != nil {
 		conditions = append(conditions, "c.duration_days=?")
@@ -107,9 +122,10 @@ func (r Repository) ListRedemptionCodes(adminID string, filter domain.Redemption
 		return domain.RedemptionCodePage{}, err
 	}
 	queryArgs := append(append([]any{}, args...), filter.Limit, filter.Offset)
-	rows, err := r.DB.Query(`SELECT c.id,c.code_last4,c.duration_days,c.status,c.created_at,
+	rows, err := r.DB.Query(`SELECT c.id,c.code_last4,c.tier_code,COALESCE(t.display_name,c.tier_code),c.duration_days,c.status,c.created_at,
       COALESCE(c.redeemed_account,''),c.redeemed_lifecycle_no,c.redeemed_at,c.entitlement_id,c.revoked_at
-      FROM package_redemption_codes c`+where+` ORDER BY c.created_at DESC,c.id DESC LIMIT ? OFFSET ?`, queryArgs...)
+      FROM package_redemption_codes c
+      LEFT JOIN plan_tier_configs t ON t.tier_code=c.tier_code`+where+` ORDER BY c.created_at DESC,c.id DESC LIMIT ? OFFSET ?`, queryArgs...)
 	if err != nil {
 		return domain.RedemptionCodePage{}, err
 	}
@@ -134,9 +150,11 @@ func (r Repository) RevealRedemptionCodes(adminID string, ids []string) ([]domai
 	for index, id := range ids {
 		placeholders[index], args[index] = "?", id
 	}
-	rows, err := r.DB.Query(`SELECT id,code_hash,code_ciphertext,code_last4,duration_days,status,created_at,
-      COALESCE(redeemed_account,''),redeemed_lifecycle_no,redeemed_at,entitlement_id,revoked_at
-      FROM package_redemption_codes WHERE id IN (`+strings.Join(placeholders, ",")+`)`, args...)
+	rows, err := r.DB.Query(`SELECT c.id,c.code_hash,c.code_ciphertext,c.code_last4,c.tier_code,COALESCE(t.display_name,c.tier_code),c.duration_days,c.status,c.created_at,
+      COALESCE(c.redeemed_account,''),c.redeemed_lifecycle_no,c.redeemed_at,c.entitlement_id,c.revoked_at
+      FROM package_redemption_codes c
+      LEFT JOIN plan_tier_configs t ON t.tier_code=c.tier_code
+      WHERE c.id IN (`+strings.Join(placeholders, ",")+`)`, args...)
 	if err != nil {
 		return nil, err
 	}
@@ -147,7 +165,7 @@ func (r Repository) RevealRedemptionCodes(adminID string, ids []string) ([]domai
 		var item domain.RedemptionCode
 		var created int64
 		var lifecycle, redeemedAt, entitlementID, revokedAt sql.NullInt64
-		if err = rows.Scan(&item.ID, &hash, &ciphertext, &last4, &item.DurationDays, &item.Status, &created,
+		if err = rows.Scan(&item.ID, &hash, &ciphertext, &last4, &item.TierCode, &item.TierName, &item.DurationDays, &item.Status, &created,
 			&item.RedeemedAccount, &lifecycle, &redeemedAt, &entitlementID, &revokedAt); err != nil {
 			return nil, err
 		}
@@ -166,10 +184,13 @@ func (r Repository) RedemptionCodeMessage(adminID, id string) (string, error) {
 	if err := requireAdminDB(r.DB, adminID); err != nil {
 		return "", err
 	}
-	var hash, ciphertext string
+	var hash, ciphertext, tierName string
 	var days int
-	if err := r.DB.QueryRow(`SELECT code_hash,code_ciphertext,duration_days FROM package_redemption_codes WHERE id=?`, id).
-		Scan(&hash, &ciphertext, &days); errors.Is(err, sql.ErrNoRows) {
+	if err := r.DB.QueryRow(`SELECT c.code_hash,c.code_ciphertext,COALESCE(t.display_name,c.tier_code),c.duration_days
+      FROM package_redemption_codes c
+      LEFT JOIN plan_tier_configs t ON t.tier_code=c.tier_code
+      WHERE c.id=?`, id).
+		Scan(&hash, &ciphertext, &tierName, &days); errors.Is(err, sql.ErrNoRows) {
 		return "", application.ErrCodeNotFound
 	} else if err != nil {
 		return "", err
@@ -178,7 +199,7 @@ func (r Repository) RedemptionCodeMessage(adminID, id string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	return application.RedemptionMessage(days, code), nil
+	return application.RedemptionMessageForTier(tierName, days, code), nil
 }
 
 func (r Repository) RevokeRedemptionCode(adminID, id string, now time.Time) error {
@@ -291,7 +312,7 @@ func scanRedemptionCode(row rowScanner) (domain.RedemptionCode, error) {
 	var last4 string
 	var created int64
 	var lifecycle, redeemedAt, entitlementID, revokedAt sql.NullInt64
-	err := row.Scan(&item.ID, &last4, &item.DurationDays, &item.Status, &created, &item.RedeemedAccount,
+	err := row.Scan(&item.ID, &last4, &item.TierCode, &item.TierName, &item.DurationDays, &item.Status, &created, &item.RedeemedAccount,
 		&lifecycle, &redeemedAt, &entitlementID, &revokedAt)
 	item.MaskedCode, item.CreatedAt = maskCode(last4), time.UnixMilli(created).UTC()
 	setOptionalCodeFields(&item, lifecycle, redeemedAt, entitlementID, revokedAt)

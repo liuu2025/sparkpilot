@@ -2482,6 +2482,7 @@ export interface paths {
             parameters: {
                 query?: {
                     status?: "unused" | "redeemed" | "revoked";
+                    tier_code?: string;
                     duration_days?: number;
                     target_account?: string;
                     /** @description 完整卡密精确查询 */
@@ -2524,6 +2525,8 @@ export interface paths {
             requestBody: {
                 content: {
                     "application/json": {
+                        /** @description 目标付费套餐档位代码，默认 member */
+                        tier_code?: string;
                         duration_days: number;
                         count: number;
                     };
@@ -4735,6 +4738,8 @@ export interface components {
             sent_at?: string;
             /** Format: date-time */
             failed_at?: string;
+            /** @description 发送成功后的聊天页截图地址 */
+            screenshot_url?: string;
             /** Format: date-time */
             updated_at: string;
             timing: components["schemas"]["AutomationTargetTiming"];
@@ -5022,6 +5027,7 @@ export interface components {
             /** @description 仅管理员显式显示接口返回 */
             code?: string;
             tier_code?: string;
+            tier_name?: string;
             duration_days: number;
             /** @enum {string} */
             status: "unused" | "redeemed" | "revoked";

@@ -233,6 +233,7 @@ type RedemptionCode struct {
 	MaskedCode          string     `json:"masked_code"`
 	Code                string     `json:"code,omitempty"`
 	TierCode            string     `json:"tier_code,omitempty"`
+	TierName            string     `json:"tier_name,omitempty"`
 	DurationDays        int        `json:"duration_days"`
 	Status              string     `json:"status"`
 	CreatedAt           time.Time  `json:"created_at"`
@@ -250,6 +251,7 @@ type RedemptionCodePage struct {
 
 type RedemptionCodeFilter struct {
 	Status        string
+	TierCode      string
 	DurationDays  *int
 	TargetAccount string
 	CodeHash      string
@@ -288,6 +290,7 @@ type QuotaRedemptionResult struct {
 }
 
 type GenerateRedemptionCodes struct {
+	TierCode     string
 	DurationDays int
 	Count        int
 }

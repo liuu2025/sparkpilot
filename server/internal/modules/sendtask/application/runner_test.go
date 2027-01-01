@@ -292,6 +292,16 @@ func TestSendFailureDoesNotStopFollowingPinnedTarget(t *testing.T) {
 	if finished.Targets[1].Status != sendtaskdomain.TargetSendFailed || len(finished.Targets[1].Errors) == 0 || finished.Targets[1].Errors[0].ScreenshotURL == "" {
 		t.Fatalf("failed target was not recorded with screenshot: %+v", finished.Targets[1])
 	}
+	if finished.Targets[0].Status != sendtaskdomain.TargetSent || finished.Targets[0].ScreenshotURL == "" {
+		t.Fatalf("sent target has no post-send screenshot: %+v", finished.Targets[0])
+	}
+	if finished.Targets[2].Status != sendtaskdomain.TargetSent || finished.Targets[2].ScreenshotURL == "" {
+		t.Fatalf("last sent target has no post-send screenshot: %+v", finished.Targets[2])
+	}
+	if finished.Targets[2].SentAt != nil && finished.Targets[0].SentAt != nil &&
+		finished.Targets[2].SentAt.Sub(*finished.Targets[0].SentAt) < postSendTargetInterval {
+		t.Fatalf("expected at least %v gap between sent targets, got %v", postSendTargetInterval, finished.Targets[2].SentAt.Sub(*finished.Targets[0].SentAt))
+	}
 }
 
 func TestFinalConversationMismatchPreventsSend(t *testing.T) {

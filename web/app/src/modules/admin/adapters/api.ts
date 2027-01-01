@@ -51,8 +51,12 @@ export const adminApi = {
     ),
   redemptionCodes: (params: object) =>
     get<{ codes: RedemptionCode[]; total: number }>('/admin/subscription/codes', params),
-  generateRedemptionCodes: (duration_days: number, count: number) =>
-    post<{ codes: RedemptionCode[] }>('/admin/subscription/codes', { duration_days, count }),
+  generateRedemptionCodes: (duration_days: number, count: number, tier_code?: string) =>
+    post<{ codes: RedemptionCode[] }>('/admin/subscription/codes', {
+      duration_days,
+      count,
+      ...(tier_code ? { tier_code } : {}),
+    }),
   revealRedemptionCodes: (ids: string[]) =>
     post<{ codes: RedemptionCode[] }>('/admin/subscription/codes/reveal', { ids }),
   copyRedemptionCode: (id: string) =>

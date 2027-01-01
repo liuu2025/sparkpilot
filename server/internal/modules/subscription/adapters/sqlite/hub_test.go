@@ -241,7 +241,7 @@ func TestHubDurationBlocksOtherSourcesUntilOriginalTimeRecovered(t *testing.T) {
 		t.Fatalf("local grant=%+v err=%v", next, err)
 	}
 	// Local administrators still generate and redeem both card types.
-	_, err = r.GenerateRedemptionCodes("admin", 7, 1, []string{"SPK-ABCD-EFGH-JKMN-PQRS"}, time.Now())
+	_, err = r.GenerateRedemptionCodes("admin", domain.TierMember, 7, 1, []string{"SPK-ABCD-EFGH-JKMN-PQRS"}, time.Now())
 	if err != nil {
 		t.Fatal(err)
 	}

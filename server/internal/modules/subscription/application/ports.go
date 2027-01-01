@@ -58,7 +58,7 @@ type Repository interface {
 	QuotaCodeMessage(adminID, id string) (string, error)
 	RevokeQuotaCode(adminID, id string, now time.Time) error
 	RedeemQuotaCode(ownerID, code string, now time.Time) (domain.QuotaRedemptionResult, error)
-	GenerateRedemptionCodes(adminID string, durationDays, count int, codes []string, now time.Time) ([]domain.RedemptionCode, error)
+	GenerateRedemptionCodes(adminID, tierCode string, durationDays, count int, codes []string, now time.Time) ([]domain.RedemptionCode, error)
 	ListRedemptionCodes(adminID string, filter domain.RedemptionCodeFilter) (domain.RedemptionCodePage, error)
 	RevealRedemptionCodes(adminID string, ids []string) ([]domain.RedemptionCode, error)
 	RedemptionCodeMessage(adminID, id string) (string, error)
