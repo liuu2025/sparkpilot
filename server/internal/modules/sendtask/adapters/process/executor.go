@@ -123,7 +123,7 @@ func (e Executor) runOnce(run domain.Run, state []byte, request domain.Execution
 					return eventErr
 				}
 				latest = *event.Run
-				if eventErr := publish(latest); eventErr != nil {
+				if eventErr := publishWithBusyRetry(publish, latest); eventErr != nil {
 					return fmt.Errorf("persist worker progress: %w", eventErr)
 				}
 			}
@@ -198,6 +198,27 @@ func validateWorkerRun(expected, actual domain.Run) error {
 		return errors.New("automation worker returned mismatched run identity")
 	}
 	return nil
+}
+
+func isSQLiteBusy(err error) bool {
+	if err == nil {
+		return false
+	}
+	msg := strings.ToLower(err.Error())
+	return strings.Contains(msg, "database is locked") || strings.Contains(msg, "sqlite_busy")
+}
+
+func publishWithBusyRetry(publish func(domain.Run) error, run domain.Run) error {
+	backoff := []time.Duration{100 * time.Millisecond, 200 * time.Millisecond, 400 * time.Millisecond, 800 * time.Millisecond, 1200 * time.Millisecond}
+	var err error
+	for attempt := 0; attempt <= len(backoff); attempt++ {
+		err = publish(run)
+		if err == nil || !isSQLiteBusy(err) || attempt == len(backoff) {
+			return err
+		}
+		time.Sleep(backoff[attempt])
+	}
+	return err
 }
 
 func scanEvents(reader io.Reader, events chan<- workerprotocol.Event, done chan<- error) {
