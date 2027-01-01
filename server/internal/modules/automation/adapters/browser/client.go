@@ -3,8 +3,10 @@ package browser
 import (
 	"context"
 	_ "embed"
+	"encoding/base64"
 	"encoding/json"
 	"errors"
+	"log"
 	"os"
 	"sparkpilot/server/internal/modules/automation/application"
 	"sparkpilot/server/internal/modules/automation/domain"
@@ -442,13 +444,61 @@ func (c *Client) Screenshot(ctx context.Context) ([]byte, error) {
 	if c.page == nil {
 		return nil, errors.New("chat page unavailable")
 	}
+	if c.context != nil {
+		data, err := c.captureScreenshotCDP(ctx)
+		if err == nil {
+			return data, nil
+		}
+		log.Printf("screenshot cdp failed, falling back to playwright: %v", err)
+	}
 	return c.page.Screenshot(playwright.PageScreenshotOptions{
-		Type:       playwright.ScreenshotTypeJpeg,
-		Quality:    playwright.Int(75),
-		FullPage:   playwright.Bool(false),
-		Animations: playwright.ScreenshotAnimationsDisabled,
-		Timeout:    playwright.Float(8000),
+		Type:     playwright.ScreenshotTypeJpeg,
+		Quality:  playwright.Int(75),
+		FullPage: playwright.Bool(false),
+		Timeout:  playwright.Float(4000),
 	})
+}
+
+func (c *Client) captureScreenshotCDP(ctx context.Context) ([]byte, error) {
+	cdp, err := c.context.NewCDPSession(c.page)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = cdp.Detach() }()
+	type result struct {
+		data []byte
+		err  error
+	}
+	ch := make(chan result, 1)
+	go func() {
+		raw, sendErr := cdp.Send("Page.captureScreenshot", map[string]any{
+			"format":      "jpeg",
+			"quality":     75,
+			"fromSurface": true,
+		})
+		if sendErr != nil {
+			ch <- result{err: sendErr}
+			return
+		}
+		payload, ok := raw.(map[string]any)
+		if !ok {
+			ch <- result{err: errors.New("unexpected CDP screenshot response")}
+			return
+		}
+		encoded, _ := payload["data"].(string)
+		if encoded == "" {
+			ch <- result{err: errors.New("empty CDP screenshot data")}
+			return
+		}
+		decoded, decodeErr := base64.StdEncoding.DecodeString(encoded)
+		ch <- result{data: decoded, err: decodeErr}
+	}()
+	select {
+	case <-ctx.Done():
+		return nil, ctx.Err()
+	case res := <-ch:
+		return res.data, res.err
+	}
 }
 
 func (c *Client) Close() {

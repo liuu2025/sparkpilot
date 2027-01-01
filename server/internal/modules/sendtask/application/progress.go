@@ -2,6 +2,7 @@ package application
 
 import (
 	"context"
+	"log"
 	automationdomain "sparkpilot/server/internal/modules/automation/domain"
 	"sparkpilot/server/internal/modules/sendtask/domain"
 	"time"
@@ -27,14 +28,19 @@ func (s *Service) captureScreenshot(ownerID string, browser Browser) string {
 	if browser == nil || s.screenshots == nil {
 		return ""
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	ctx, cancel := context.WithTimeout(context.Background(), 6*time.Second)
 	defer cancel()
-	if image, err := browser.Screenshot(ctx); err == nil {
-		if id, saveErr := s.screenshots.Save(ownerID, image); saveErr == nil {
-			return "/api/v1/error-screenshots/" + id
-		}
+	image, err := browser.Screenshot(ctx)
+	if err != nil {
+		log.Printf("capture screenshot failed: %v", err)
+		return ""
 	}
-	return ""
+	id, saveErr := s.screenshots.Save(ownerID, image)
+	if saveErr != nil {
+		log.Printf("save screenshot failed: %v", saveErr)
+		return ""
+	}
+	return "/api/v1/error-screenshots/" + id
 }
 
 func (s *Service) errorRecord(ownerID string, browser Browser, code string, phase domain.Phase, message string, retryable bool, details map[string]any) domain.ErrorRecord {
