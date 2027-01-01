@@ -518,3 +518,22 @@ func TestTierPriorityAndFreeDailyLimit(t *testing.T) {
 		t.Fatalf("free=0 with permanent quota enqueue count=%d want=1 err=%v", count, err)
 	}
 }
+
+func TestSelectedModeWithZeroTargetsSkipsScheduledAndRejectsTest(t *testing.T) {
+	repository := openQueueTestDB(t)
+	now := time.Date(2026, 10, 4, 11, 11, 0, 0, time.FixedZone("CST", 8*3600))
+	if _, err := repository.DB.Exec(`INSERT INTO douyin_conversation_snapshots(binding_id,douyin_uid,target_mode,sync_status)
+	  VALUES((SELECT id FROM douyin_bindings WHERE owner_user_id='u1' AND douyin_uid='a1' AND ended_at IS NULL),'a1','selected','succeeded')`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := repository.DB.Exec(`UPDATE douyin_accounts SET automatic_sending_enabled=1 WHERE uid='a1'`); err != nil {
+		t.Fatal(err)
+	}
+	count, err := repository.EnqueueDueScheduled(now, 10*time.Minute)
+	if err != nil || count != 0 {
+		t.Fatalf("expected 0 enqueued for selected mode with no targets, got count=%d err=%v", count, err)
+	}
+	if _, err = repository.EnqueueTest("u1", "a1", now); !errors.Is(err, application.ErrNoSelectedTargets) {
+		t.Fatalf("expected ErrNoSelectedTargets on EnqueueTest, got %v", err)
+	}
+}

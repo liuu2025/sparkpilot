@@ -47,7 +47,7 @@ func (h Handler) startAdminDryRun(w http.ResponseWriter, r *http.Request) {
 		switch {
 		case errors.Is(err, application.ErrAccountNotFound):
 			write(w, http.StatusNotFound, map[string]string{"error": "抖音账号不存在"})
-		case errors.Is(err, application.ErrCredentialInvalid), errors.Is(err, application.ErrCredentialMismatch), errors.Is(err, application.ErrCredentialChecking):
+		case errors.Is(err, application.ErrCredentialInvalid), errors.Is(err, application.ErrCredentialMismatch), errors.Is(err, application.ErrCredentialChecking), errors.Is(err, application.ErrNoSelectedTargets):
 			write(w, http.StatusConflict, map[string]string{"error": err.Error()})
 		case errors.Is(err, application.ErrRunAlreadyActive):
 			write(w, http.StatusConflict, map[string]string{"error": "该抖音号已有自动化操作正在运行"})

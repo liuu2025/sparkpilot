@@ -58,6 +58,33 @@ func (r QueueRepository) TierScheduledLimit(ownerID string, at time.Time) (int, 
 	return runs, err
 }
 
+func hasSelectedSnapshotTargets(db interface {
+	QueryRow(string, ...any) *sql.Row
+}, ownerID, douyinUID string) (bool, error) {
+	var bindingID int64
+	err := db.QueryRow(`SELECT id FROM douyin_bindings WHERE owner_user_id=? AND douyin_uid=? AND ended_at IS NULL`, ownerID, douyinUID).Scan(&bindingID)
+	if errors.Is(err, sql.ErrNoRows) {
+		return true, nil
+	}
+	if err != nil {
+		return false, err
+	}
+	var mode string
+	err = db.QueryRow(`SELECT target_mode FROM douyin_conversation_snapshots WHERE binding_id=?`, bindingID).Scan(&mode)
+	if errors.Is(err, sql.ErrNoRows) {
+		return true, nil
+	}
+	if err != nil {
+		return false, err
+	}
+	if mode != "selected" {
+		return true, nil
+	}
+	var hasAny bool
+	err = db.QueryRow(`SELECT EXISTS(SELECT 1 FROM douyin_snapshot_targets WHERE binding_id=? AND selected=1)`, bindingID).Scan(&hasAny)
+	return hasAny, err
+}
+
 func (r QueueRepository) EnqueueDueScheduled(now time.Time, grace time.Duration) (int, error) {
 	rows, err := r.DB.Query(`SELECT a.owner_user_id,a.uid,s.message_text,s.include_real_time,s.message_time_format,s.timezone,
 	  s.schedule_first_minute,s.schedule_second_minute,u.role FROM douyin_accounts a
@@ -86,6 +113,13 @@ func (r QueueRepository) EnqueueDueScheduled(now time.Time, grace time.Duration)
 	}
 	count := 0
 	for _, item := range candidates {
+		hasTargets, tErr := hasSelectedSnapshotTargets(r.DB, item.ownerID, item.douyinUID)
+		if tErr != nil {
+			return count, tErr
+		}
+		if !hasTargets {
+			continue
+		}
 		location, loadErr := time.LoadLocation(item.timezone)
 		if loadErr != nil {
 			return count, loadErr
@@ -220,6 +254,13 @@ func (r QueueRepository) EnqueueTest(ownerID, douyinUID string, now time.Time) (
 	}
 	if strings.TrimSpace(message) == "" {
 		return domain.Job{}, application.ErrMessageEmpty
+	}
+	hasTargets, err := hasSelectedSnapshotTargets(tx, ownerID, douyinUID)
+	if err != nil {
+		return domain.Job{}, err
+	}
+	if !hasTargets {
+		return domain.Job{}, application.ErrNoSelectedTargets
 	}
 	result, err := tx.Exec(`INSERT INTO execution_queue(owner_user_id,douyin_uid,source,ready_at,
 		  message_text,include_real_time,message_time_format,timezone) VALUES(?,?,?,?,?,?,?,?)`, ownerID, douyinUID, "test",

@@ -12,6 +12,7 @@ var (
 	ErrSendingDisabled    = errors.New("真实发送功能尚未启用")
 	ErrQueueEmpty         = errors.New("execution queue is empty")
 	ErrMessageEmpty       = errors.New("请填写自定义消息；附带时间不能单独作为发送内容")
+	ErrNoSelectedTargets  = errors.New("当前已切换为自选发送模式，但尚未勾选任何发送目标")
 	ErrSubscriptionEnded  = errors.New("套餐尚未生效或已到期")
 	ErrCredentialInvalid  = errors.New("登录已失效，请重新登录抖音号")
 	ErrCredentialMismatch = errors.New("登录账号不匹配，请重新登录正确的抖音号")

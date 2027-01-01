@@ -130,7 +130,7 @@ func (h Handler) startTestRun(w http.ResponseWriter, r *http.Request) {
 	job, err := h.Scheduler.EnqueueTest(owner, input.DouyinUID)
 	if err != nil {
 		switch {
-		case errors.Is(err, application.ErrSendingDisabled), errors.Is(err, application.ErrMessageEmpty), errors.Is(err, application.ErrSubscriptionEnded),
+		case errors.Is(err, application.ErrSendingDisabled), errors.Is(err, application.ErrMessageEmpty), errors.Is(err, application.ErrNoSelectedTargets), errors.Is(err, application.ErrSubscriptionEnded),
 			errors.Is(err, application.ErrCredentialInvalid), errors.Is(err, application.ErrCredentialMismatch), errors.Is(err, application.ErrCredentialChecking):
 			write(w, http.StatusConflict, map[string]string{"error": err.Error()})
 		case errors.Is(err, application.ErrAccountNotFound):

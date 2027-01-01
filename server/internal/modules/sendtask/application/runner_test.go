@@ -441,3 +441,23 @@ func TestRenderedNameIsRecordedAfterConversationIsOpened(t *testing.T) {
 		t.Fatalf("rendered name was not retained: %+v", finished.Targets)
 	}
 }
+
+func TestSelectedModeZeroTargetsDoesNotFallbackToPinned(t *testing.T) {
+	snapshot := automationdomain.PageState{AccountUID: "uid", Conversations: []automationdomain.Conversation{conversation("a", true)}, SortedIDs: []string{"a"}}
+	browser := &fakeBrowser{snapshot: snapshot, runtime: snapshot, fail: map[string]bool{}}
+	repository := &memoryRuns{runs: make(map[string]sendtaskdomain.Run)}
+	service := newTestService(browser, repository)
+	run := sendtaskdomain.Run{ID: "run-empty-selected", OwnerID: "owner", DouyinUID: "uid", Mode: "send", Source: "test", Status: sendtaskdomain.RunCreated, CreatedAt: time.Now().UTC()}
+	finished := service.RunPrepared(run, []byte("{}"), sendtaskdomain.ExecutionRequest{
+		OwnerID:         "owner",
+		DouyinUID:       "uid",
+		Source:          "test",
+		MessageText:     "hello",
+		Timezone:        "Asia/Shanghai",
+		TargetMode:      sendtaskdomain.TargetModeSelected,
+		SelectedTargets: nil,
+	})
+	if finished.Status != sendtaskdomain.RunAborted || len(browser.sent) != 0 || len(finished.Errors) == 0 || finished.Errors[0].Code != "no_selected_targets" {
+		t.Fatalf("expected aborted no_selected_targets without sending, got status=%s sent=%v errors=%+v", finished.Status, browser.sent, finished.Errors)
+	}
+}

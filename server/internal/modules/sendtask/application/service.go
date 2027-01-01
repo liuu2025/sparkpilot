@@ -47,6 +47,18 @@ func (s *Service) StartDryRun(ownerID, douyinUID string) (domain.Run, error) {
 	if err != nil {
 		return domain.Run{}, ErrAccountNotFound
 	}
+	execRequest := domain.ExecutionRequest{OwnerID: ownerID, DouyinUID: douyinUID}
+	if s.snapshots != nil {
+		if mode, targets, cfgErr := s.snapshots.ExecutionTargetConfig(ownerID, douyinUID); cfgErr == nil {
+			execRequest.TargetMode = mode
+			if mode == domain.TargetModeSelected {
+				execRequest.SelectedTargets = targets
+			}
+		}
+	}
+	if execRequest.TargetMode == domain.TargetModeSelected && len(execRequest.SelectedTargets) == 0 {
+		return domain.Run{}, ErrNoSelectedTargets
+	}
 	s.mu.Lock()
 	for _, run := range s.runs {
 		if run.DouyinUID == douyinUID && !runFinished(run.Status) {
@@ -65,15 +77,6 @@ func (s *Service) StartDryRun(ownerID, douyinUID string) (domain.Run, error) {
 	s.mu.Unlock()
 	if err = s.repository.Save(run); err != nil {
 		return domain.Run{}, err
-	}
-	execRequest := domain.ExecutionRequest{OwnerID: ownerID, DouyinUID: douyinUID}
-	if s.snapshots != nil {
-		if mode, targets, cfgErr := s.snapshots.ExecutionTargetConfig(ownerID, douyinUID); cfgErr == nil {
-			execRequest.TargetMode = mode
-			if mode == domain.TargetModeSelected {
-				execRequest.SelectedTargets = targets
-			}
-		}
 	}
 	go s.executeManaged(run, state, execRequest)
 	return publicRun(run), nil

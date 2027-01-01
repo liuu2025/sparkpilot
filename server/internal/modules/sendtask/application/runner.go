@@ -29,7 +29,12 @@ func (s *Service) execute(run domain.Run, storageState []byte, request domain.Ex
 	markProgress(&run, domain.PhaseInitialization, nil)
 	s.publish(run)
 
-	selectedMode := request.TargetMode == domain.TargetModeSelected && len(request.SelectedTargets) > 0
+	selectedMode := request.TargetMode == domain.TargetModeSelected
+	if selectedMode && len(request.SelectedTargets) == 0 {
+		s.addRunError(&run, nil, "no_selected_targets", domain.PhaseSnapshot, ErrNoSelectedTargets.Error(), false, nil)
+		s.finishAborted(&run)
+		return
+	}
 	selectedIDs := make([]string, 0, len(request.SelectedTargets))
 	if selectedMode {
 		for _, item := range request.SelectedTargets {
