@@ -314,6 +314,9 @@ func (s *Service) processTarget(ctx context.Context, run *domain.Run, target *do
 				if errors.As(sendErr, &mmErr) {
 					details["actual_type"] = mmErr.ActualType
 					details["actual_name"] = mmErr.ActualName
+					for k, v := range mmErr.Details {
+						details[k] = v
+					}
 				}
 				s.addTargetError(run, target, browser, "emoji_mismatch", domain.PhaseConfirm, "发送后确认的表情与目标不一致，请查看截图核对", false, details)
 			} else if errors.Is(sendErr, automationapp.ErrSendUnknown) {

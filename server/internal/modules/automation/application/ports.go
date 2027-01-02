@@ -24,6 +24,7 @@ type EmojiMismatchError struct {
 	ExpectedName string
 	ActualType   int
 	ActualName   string
+	Details      map[string]any
 }
 
 func (e *EmojiMismatchError) Error() string {

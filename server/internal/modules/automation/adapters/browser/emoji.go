@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"strconv"
 	"strings"
 	"time"
 
@@ -29,7 +30,55 @@ const (
 	emojiConfirmMismatch
 )
 
-func isNewEmojiServerConfirmed(before messageMarker, beforeIDs map[string]struct{}, after messageMarker, expectedSender string) bool {
+const emojiClockSkewToleranceMS int64 = 60_000
+
+func parseTimestampStringMS(raw string) int64 {
+	s := strings.TrimSpace(raw)
+	if s == "" || s == "0" {
+		return 0
+	}
+	if v, err := strconv.ParseInt(s, 10, 64); err == nil {
+		switch {
+		case v >= 1_000_000_000_000_000:
+			return v / 1000
+		case v >= 1_000_000_000_000:
+			return v
+		case v >= 1_000_000_000:
+			return v * 1000
+		default:
+			return 0
+		}
+	}
+	jsDateCandidate := s
+	if idx := strings.Index(jsDateCandidate, " ("); idx > 0 {
+		jsDateCandidate = strings.TrimSpace(jsDateCandidate[:idx])
+	}
+	for _, layout := range []string{time.RFC3339Nano, time.RFC3339, "Mon Jan 02 2006 15:04:05 GMT-0700", "Mon Jan 2 2006 15:04:05 GMT-0700"} {
+		if t, err := time.Parse(layout, jsDateCandidate); err == nil {
+			return t.UnixMilli()
+		}
+	}
+	return 0
+}
+
+func markerTimestampMS(m messageMarker) int64 {
+	if ts := parseTimestampStringMS(m.ServerCreateTime); ts > 0 {
+		return ts
+	}
+	return parseTimestampStringMS(m.CreatedAt)
+}
+
+func maxMarkerTimestampMS(before messageMarker, recent []messageMarker) int64 {
+	maxTS := markerTimestampMS(before)
+	for _, m := range recent {
+		if ts := markerTimestampMS(m); ts > maxTS {
+			maxTS = ts
+		}
+	}
+	return maxTS
+}
+
+func isNewEmojiServerConfirmed(before messageMarker, beforeIDs map[string]struct{}, beforeMaxTS, clickStartedMS int64, after messageMarker, expectedSender string) bool {
 	if after.ServerID == "" || after.ServerID == "0" {
 		return false
 	}
@@ -45,29 +94,24 @@ func isNewEmojiServerConfirmed(before messageMarker, beforeIDs map[string]struct
 	if expectedSender != "" && after.Sender != "" && after.Sender != expectedSender {
 		return false
 	}
-	if after.ServerCreateTime != "" {
-		if before.ServerCreateTime != "" && after.ServerCreateTime == before.ServerCreateTime {
-			return false
-		}
-		return true
+	afterTS := markerTimestampMS(after)
+	if afterTS <= 0 {
+		return false
 	}
-	// Some Douyin official emoji messages omit ext['s:server_message_create_time']
-	// even after the server assigns a real Snowflake serverId and flightStatus>=3.
-	if after.CreatedAt != "" && after.CreatedAt != before.CreatedAt {
-		return true
+	if clickStartedMS > 0 && afterTS < clickStartedMS-emojiClockSkewToleranceMS {
+		return false
 	}
-	return false
+	if beforeMaxTS > 0 && afterTS <= beforeMaxTS {
+		return false
+	}
+	return true
 }
 
-func checkEmojiMessageConfirmed(before, after messageMarker, expectedName string) emojiConfirmState {
-	return checkEmojiCandidatesConfirmed(before, nil, []messageMarker{after}, expectedName, "")
-}
-
-func checkEmojiCandidatesConfirmed(before messageMarker, beforeIDs map[string]struct{}, candidates []messageMarker, expectedName, expectedSender string) emojiConfirmState {
+func checkEmojiCandidatesConfirmed(before messageMarker, beforeIDs map[string]struct{}, beforeMaxTS, clickStartedMS int64, candidates []messageMarker, expectedName, expectedSender string) emojiConfirmState {
 	targetName := strings.TrimSpace(expectedName)
 	var mismatchFound bool
 	for _, after := range candidates {
-		if !isNewEmojiServerConfirmed(before, beforeIDs, after, expectedSender) {
+		if !isNewEmojiServerConfirmed(before, beforeIDs, beforeMaxTS, clickStartedMS, after, expectedSender) {
 			continue
 		}
 		if after.Type != 5 {
@@ -103,6 +147,21 @@ func (c *Client) readEmojiSnapshot() (emojiSnapshot, error) {
       const currentID = String(store?.curConversationId || '');
       const currentUID = String(context?.store?.usersInfoStore?.curLoginUserInfo?.uid || '');
       const conversation = manager?.getAllConversationList?.().find(item => String(item?.id || '') === currentID);
+      const normalizeTimestamp = (value) => {
+        if (value == null || value === '') return '';
+        if (value instanceof Date || (typeof value === 'object' && typeof value.getTime === 'function')) {
+          const ms = value.getTime();
+          return Number.isFinite(ms) && ms > 0 ? String(Math.trunc(ms)) : '';
+        }
+        if (typeof value === 'number') {
+          return Number.isFinite(value) && value > 0 ? String(Math.trunc(value)) : '';
+        }
+        const str = String(value).trim();
+        if (!str || str === '0') return '';
+        if (/^\d+$/.test(str)) return str;
+        const parsed = Date.parse(str);
+        return Number.isFinite(parsed) && parsed > 0 ? String(Math.trunc(parsed)) : str;
+      };
       const toMarker = (message) => {
         if (!message) return { server_id: '', status: '', flight_status: -1, msg_status: -1, server_create_time: '', created_at: '', sender: '', type: 0, display_name: '', content: '' };
         const ext = message?.ext && typeof message.ext === 'object' ? message.ext : {};
@@ -119,8 +178,8 @@ func (c *Client) readEmojiSnapshot() (emojiSnapshot, error) {
           status: String(message?.serverStatus ?? ''),
           flight_status: message?.flightStatus == null ? -1 : Number(message.flightStatus),
           msg_status: message?.msgStatus == null ? -1 : Number(message.msgStatus),
-          server_create_time: String(ext['s:server_message_create_time'] || ''),
-          created_at: String(message?.createdAt || ''),
+          server_create_time: normalizeTimestamp(ext['s:server_message_create_time']),
+          created_at: normalizeTimestamp(message?.createdAt),
           sender: String(message?.sender || ''),
           type: msgType,
           display_name: displayName,
@@ -504,6 +563,8 @@ func (c *Client) sendEmoji(ctx context.Context, targetID, emojiName string, requ
 		}
 	}
 
+	beforeMaxTS := maxMarkerTimestampMS(before, beforeSnap.Recent)
+	clickStartedMS := time.Now().UnixMilli()
 	clickRes, err := c.page.Evaluate(`([itemSel, boxSel, nameSel, targetName]) => {
 	  const matches = [];
 	  for (const item of document.querySelectorAll(itemSel)) {
@@ -569,6 +630,8 @@ func (c *Client) sendEmoji(ctx context.Context, targetID, emojiName string, requ
 					"expected_display_name":     targetName,
 					"before_server_create_time": before.ServerCreateTime,
 					"after_server_create_time":  lastAfter.ServerCreateTime,
+					"before_max_ts":             beforeMaxTS,
+					"click_started_ms":          clickStartedMS,
 					"scanned_count":             lastScanned,
 					"marker_error":              lastMarkerErr,
 					"waited_ms":                 time.Since(confirmStarted).Milliseconds(),
@@ -589,6 +652,8 @@ func (c *Client) sendEmoji(ctx context.Context, targetID, emojiName string, requ
 					"expected_display_name":     targetName,
 					"before_server_create_time": before.ServerCreateTime,
 					"after_server_create_time":  lastAfter.ServerCreateTime,
+					"before_max_ts":             beforeMaxTS,
+					"click_started_ms":          clickStartedMS,
 					"scanned_count":             lastScanned,
 					"marker_error":              lastMarkerErr,
 					"waited_ms":                 time.Since(confirmStarted).Milliseconds(),
@@ -609,23 +674,29 @@ func (c *Client) sendEmoji(ctx context.Context, targetID, emojiName string, requ
 			candidates := make([]messageMarker, 0, len(snap.Recent)+1)
 			candidates = append(candidates, snap.Recent...)
 			candidates = append(candidates, snap.LastMessage)
-			switch checkEmojiCandidatesConfirmed(before, beforeIDs, candidates, targetName, expectedSender) {
+			switch checkEmojiCandidatesConfirmed(before, beforeIDs, beforeMaxTS, clickStartedMS, candidates, targetName, expectedSender) {
 			case emojiConfirmMatched:
 				return nil
 			case emojiConfirmMismatch:
-				var actualType int
-				var actualName string
+				var actual messageMarker
 				for _, cand := range candidates {
-					if isNewEmojiServerConfirmed(before, beforeIDs, cand, expectedSender) && cand.Type == 5 && strings.TrimSpace(cand.DisplayName) != targetName {
-						actualType = cand.Type
-						actualName = cand.DisplayName
+					if isNewEmojiServerConfirmed(before, beforeIDs, beforeMaxTS, clickStartedMS, cand, expectedSender) && cand.Type == 5 && strings.TrimSpace(cand.DisplayName) != targetName {
+						actual = cand
 						break
 					}
 				}
 				return &application.EmojiMismatchError{
 					ExpectedName: targetName,
-					ActualType:   actualType,
-					ActualName:   actualName,
+					ActualType:   actual.Type,
+					ActualName:   actual.DisplayName,
+					Details: map[string]any{
+						"actual_server_id":          actual.ServerID,
+						"actual_server_create_time": actual.ServerCreateTime,
+						"actual_created_at":         actual.CreatedAt,
+						"actual_sender":             actual.Sender,
+						"before_max_ts":             beforeMaxTS,
+						"click_started_ms":          clickStartedMS,
+					},
 				}
 			}
 		}
