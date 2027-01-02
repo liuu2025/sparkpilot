@@ -25,6 +25,8 @@ type messageMarker struct {
 	FlightStatus     int    `json:"flight_status"`
 	MsgStatus        int    `json:"msg_status"`
 	ServerCreateTime string `json:"server_create_time"`
+	CreatedAt        string `json:"created_at"`
+	Sender           string `json:"sender"`
 	Type             int    `json:"type"`
 	DisplayName      string `json:"display_name"`
 	Content          string `json:"content"`
@@ -325,6 +327,8 @@ func (c *Client) lastMessageMarker() (messageMarker, error) {
         flight_status: message?.flightStatus == null ? -1 : Number(message.flightStatus),
         msg_status: message?.msgStatus == null ? -1 : Number(message.msgStatus),
         server_create_time: String(ext['s:server_message_create_time'] || ''),
+        created_at: String(message?.createdAt || ''),
+        sender: String(message?.sender || ''),
         type: msgType,
         display_name: displayName,
         content: strings.join('\n')

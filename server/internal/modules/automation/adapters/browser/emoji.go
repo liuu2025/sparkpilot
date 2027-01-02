@@ -29,14 +29,150 @@ const (
 	emojiConfirmMismatch
 )
 
+func isNewEmojiServerConfirmed(before messageMarker, beforeIDs map[string]struct{}, after messageMarker, expectedSender string) bool {
+	if after.ServerID == "" || after.ServerID == "0" {
+		return false
+	}
+	if after.ServerID == before.ServerID {
+		return false
+	}
+	if _, existed := beforeIDs[after.ServerID]; existed {
+		return false
+	}
+	if after.Status != "0" || after.FlightStatus < 3 {
+		return false
+	}
+	if expectedSender != "" && after.Sender != "" && after.Sender != expectedSender {
+		return false
+	}
+	if after.ServerCreateTime != "" {
+		if before.ServerCreateTime != "" && after.ServerCreateTime == before.ServerCreateTime {
+			return false
+		}
+		return true
+	}
+	// Some Douyin official emoji messages omit ext['s:server_message_create_time']
+	// even after the server assigns a real Snowflake serverId and flightStatus>=3.
+	if after.CreatedAt != "" && after.CreatedAt != before.CreatedAt {
+		return true
+	}
+	return false
+}
+
 func checkEmojiMessageConfirmed(before, after messageMarker, expectedName string) emojiConfirmState {
-	if !isNewConfirmedMessage(before, after) {
-		return emojiConfirmPending
+	return checkEmojiCandidatesConfirmed(before, nil, []messageMarker{after}, expectedName, "")
+}
+
+func checkEmojiCandidatesConfirmed(before messageMarker, beforeIDs map[string]struct{}, candidates []messageMarker, expectedName, expectedSender string) emojiConfirmState {
+	targetName := strings.TrimSpace(expectedName)
+	var mismatchFound bool
+	for _, after := range candidates {
+		if !isNewEmojiServerConfirmed(before, beforeIDs, after, expectedSender) {
+			continue
+		}
+		if after.Type != 5 {
+			// Ignore non-emoji new messages (e.g., type=1 system/reply notices)
+			// so confirmation keeps waiting instead of aborting early.
+			continue
+		}
+		if strings.TrimSpace(after.DisplayName) == targetName {
+			return emojiConfirmMatched
+		}
+		mismatchFound = true
 	}
-	if after.Type == 5 && strings.TrimSpace(after.DisplayName) == strings.TrimSpace(expectedName) {
-		return emojiConfirmMatched
+	if mismatchFound {
+		return emojiConfirmMismatch
 	}
-	return emojiConfirmMismatch
+	return emojiConfirmPending
+}
+
+type emojiSnapshot struct {
+	CurrentUID  string          `json:"current_uid"`
+	LastMessage messageMarker   `json:"last_message"`
+	Recent      []messageMarker `json:"recent"`
+}
+
+func (c *Client) readEmojiSnapshot() (emojiSnapshot, error) {
+	value, err := c.page.Evaluate(`async () => {
+      const key = Object.keys(window).find(name => name.startsWith('__VMOK_@pc-im/im:'));
+      if (!key) throw new Error('im container unavailable');
+      const factory = await window[key].get('.');
+      const context = factory().Context.getInstance();
+      const manager = context?.imSdkService?.conversationManager;
+      const store = context?.store?.conversationStore;
+      const currentID = String(store?.curConversationId || '');
+      const currentUID = String(context?.store?.usersInfoStore?.curLoginUserInfo?.uid || '');
+      const conversation = manager?.getAllConversationList?.().find(item => String(item?.id || '') === currentID);
+      const toMarker = (message) => {
+        if (!message) return { server_id: '', status: '', flight_status: -1, msg_status: -1, server_create_time: '', created_at: '', sender: '', type: 0, display_name: '', content: '' };
+        const ext = message?.ext && typeof message.ext === 'object' ? message.ext : {};
+        const msgType = Number(message?.type || 0);
+        let displayName = '';
+        if (msgType === 5) {
+          try {
+            const parsed = typeof message?.content === 'string' ? JSON.parse(message.content || '{}') : (message?.content || {});
+            if (parsed && typeof parsed.display_name === 'string') displayName = parsed.display_name;
+          } catch {}
+        }
+        return {
+          server_id: String(message?.serverId || ''),
+          status: String(message?.serverStatus ?? ''),
+          flight_status: message?.flightStatus == null ? -1 : Number(message.flightStatus),
+          msg_status: message?.msgStatus == null ? -1 : Number(message.msgStatus),
+          server_create_time: String(ext['s:server_message_create_time'] || ''),
+          created_at: String(message?.createdAt || ''),
+          sender: String(message?.sender || ''),
+          type: msgType,
+          display_name: displayName,
+          content: ''
+        };
+      };
+      const recentRaw = [];
+      const pushList = (list) => {
+        if (!Array.isArray(list)) return;
+        const start = Math.max(0, list.length - 15);
+        for (let i = list.length - 1; i >= start; i--) {
+          if (list[i]) recentRaw.push(list[i]);
+        }
+      };
+      if (conversation?.lastMessage) recentRaw.push(conversation.lastMessage);
+      try { pushList(conversation?.getMessageList?.()); } catch {}
+      try { pushList(conversation?.messageList); } catch {}
+      try { pushList(context?.imSdkService?.messageManager?.getMessageList?.(currentID)); } catch {}
+      try { pushList(context?.store?.messageStore?.getMessageList?.(currentID)); } catch {}
+      try {
+        const msgMap = context?.store?.messageStore?.messageListMap;
+        if (msgMap && typeof msgMap.get === 'function') pushList(msgMap.get(currentID));
+        else if (msgMap && msgMap[currentID]) pushList(msgMap[currentID]);
+      } catch {}
+      const seen = new Set();
+      const recent = [];
+      for (const msg of recentRaw) {
+        const m = toMarker(msg);
+        const k = m.server_id + '|' + m.created_at + '|' + m.sender + '|' + m.type + '|' + m.display_name + '|' + m.flight_status;
+        if (seen.has(k)) continue;
+        seen.add(k);
+        recent.push(m);
+        if (recent.length >= 25) break;
+      }
+      return {
+        current_uid: currentUID,
+        last_message: toMarker(conversation?.lastMessage),
+        recent
+      };
+    }`)
+	if err != nil {
+		return emojiSnapshot{}, err
+	}
+	data, err := json.Marshal(value)
+	if err != nil {
+		return emojiSnapshot{}, err
+	}
+	var snap emojiSnapshot
+	if err = json.Unmarshal(data, &snap); err != nil {
+		return emojiSnapshot{}, err
+	}
+	return snap, nil
 }
 
 func (c *Client) openEmojiPanel(ctx context.Context) (bool, error) {
@@ -299,9 +435,23 @@ func (c *Client) sendEmoji(ctx context.Context, targetID, emojiName string, requ
 	if targetName == "" {
 		return application.ErrEmojiNotFound
 	}
-	before, err := c.lastMessageMarker()
+	beforeSnap, err := c.readEmojiSnapshot()
 	if err != nil {
 		return fmt.Errorf("read previous message marker: %w", err)
+	}
+	before := beforeSnap.LastMessage
+	beforeIDs := make(map[string]struct{}, len(beforeSnap.Recent)+1)
+	if before.ServerID != "" && before.ServerID != "0" {
+		beforeIDs[before.ServerID] = struct{}{}
+	}
+	for _, m := range beforeSnap.Recent {
+		if m.ServerID != "" && m.ServerID != "0" {
+			beforeIDs[m.ServerID] = struct{}{}
+		}
+	}
+	expectedSender := beforeSnap.CurrentUID
+	if expectedSender == "" {
+		expectedSender = c.expectedUID
 	}
 	openedByUs, err := c.openEmojiPanel(ctx)
 	if err != nil {
@@ -400,6 +550,7 @@ func (c *Client) sendEmoji(ctx context.Context, targetID, emojiName string, requ
 	ticker := time.NewTicker(200 * time.Millisecond)
 	defer ticker.Stop()
 	var lastAfter messageMarker
+	var lastScanned int
 	var lastMarkerErr string
 	for {
 		select {
@@ -411,11 +562,14 @@ func (c *Client) sendEmoji(ctx context.Context, targetID, emojiName string, requ
 					"after_server_id":           lastAfter.ServerID,
 					"after_status":              lastAfter.Status,
 					"after_flight_status":       lastAfter.FlightStatus,
+					"after_sender":              lastAfter.Sender,
+					"after_created_at":          lastAfter.CreatedAt,
 					"after_type":                lastAfter.Type,
 					"after_display_name":        lastAfter.DisplayName,
 					"expected_display_name":     targetName,
 					"before_server_create_time": before.ServerCreateTime,
 					"after_server_create_time":  lastAfter.ServerCreateTime,
+					"scanned_count":             lastScanned,
 					"marker_error":              lastMarkerErr,
 					"waited_ms":                 time.Since(confirmStarted).Milliseconds(),
 				},
@@ -428,31 +582,50 @@ func (c *Client) sendEmoji(ctx context.Context, targetID, emojiName string, requ
 					"after_server_id":           lastAfter.ServerID,
 					"after_status":              lastAfter.Status,
 					"after_flight_status":       lastAfter.FlightStatus,
+					"after_sender":              lastAfter.Sender,
+					"after_created_at":          lastAfter.CreatedAt,
 					"after_type":                lastAfter.Type,
 					"after_display_name":        lastAfter.DisplayName,
 					"expected_display_name":     targetName,
 					"before_server_create_time": before.ServerCreateTime,
 					"after_server_create_time":  lastAfter.ServerCreateTime,
+					"scanned_count":             lastScanned,
 					"marker_error":              lastMarkerErr,
 					"waited_ms":                 time.Since(confirmStarted).Milliseconds(),
 				},
 			}
 		case <-ticker.C:
-			after, markerErr := c.lastMessageMarker()
+			snap, markerErr := c.readEmojiSnapshot()
 			if markerErr != nil {
 				lastMarkerErr = markerErr.Error()
 				continue
 			}
 			lastMarkerErr = ""
-			lastAfter = after
-			switch checkEmojiMessageConfirmed(before, after, targetName) {
+			lastAfter = snap.LastMessage
+			lastScanned = len(snap.Recent)
+			if snap.CurrentUID != "" {
+				expectedSender = snap.CurrentUID
+			}
+			candidates := make([]messageMarker, 0, len(snap.Recent)+1)
+			candidates = append(candidates, snap.Recent...)
+			candidates = append(candidates, snap.LastMessage)
+			switch checkEmojiCandidatesConfirmed(before, beforeIDs, candidates, targetName, expectedSender) {
 			case emojiConfirmMatched:
 				return nil
 			case emojiConfirmMismatch:
+				var actualType int
+				var actualName string
+				for _, cand := range candidates {
+					if isNewEmojiServerConfirmed(before, beforeIDs, cand, expectedSender) && cand.Type == 5 && strings.TrimSpace(cand.DisplayName) != targetName {
+						actualType = cand.Type
+						actualName = cand.DisplayName
+						break
+					}
+				}
 				return &application.EmojiMismatchError{
 					ExpectedName: targetName,
-					ActualType:   after.Type,
-					ActualName:   after.DisplayName,
+					ActualType:   actualType,
+					ActualName:   actualName,
 				}
 			}
 		}
