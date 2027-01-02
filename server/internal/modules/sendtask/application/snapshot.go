@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"log"
+	"strings"
 	automationapp "sparkpilot/server/internal/modules/automation/application"
 	automationdomain "sparkpilot/server/internal/modules/automation/domain"
 	"sparkpilot/server/internal/modules/sendtask/domain"
@@ -11,11 +12,12 @@ import (
 )
 
 var (
-	ErrSnapshotSyncActive  = errors.New("该抖音号正在同步会话快照，请稍后再试")
-	ErrSnapshotUnavailable = errors.New("会话快照服务不可用")
-	ErrSnapshotInvalidMode = errors.New("目标模式无效")
-	ErrSnapshotInvalidKey  = errors.New("包含无效的会话选项")
-	ErrNoSelectedTargets   = errors.New("当前已切换为自选发送模式，但尚未勾选任何发送目标")
+	ErrSnapshotSyncActive      = errors.New("该抖音号正在同步会话快照，请稍后再试")
+	ErrSnapshotUnavailable     = errors.New("会话快照服务不可用")
+	ErrSnapshotInvalidMode     = errors.New("目标模式无效")
+	ErrSnapshotInvalidKey      = errors.New("包含无效的会话选项")
+	ErrNoSelectedTargets       = errors.New("当前已切换为自选发送模式，但尚未勾选任何发送目标")
+	ErrSnapshotInvalidContent  = errors.New("发送内容配置无效")
 )
 
 type SnapshotRepository interface {
@@ -24,6 +26,7 @@ type SnapshotRepository interface {
 	MarkSyncFailed(bindingID int64, message string, at time.Time) error
 	SaveSyncResult(bindingID int64, douyinUID string, result domain.SyncResult, at time.Time) (domain.ConversationSnapshot, error)
 	UpdateSelection(ownerID, douyinUID, targetMode string, selectedKeys []string, at time.Time) (domain.ConversationSnapshot, error)
+	UpdateTargetContents(ownerID, douyinUID string, updates []domain.SnapshotTargetContentItem, at time.Time) (domain.ConversationSnapshot, error)
 	ExecutionTargetConfig(ownerID, douyinUID string) (string, []domain.ExecutionTarget, error)
 	ResolveAdminOwner(adminID, douyinUID string) (string, error)
 	AuditAdminAction(adminID, ownerID, douyinUID, action string) error
@@ -61,6 +64,59 @@ func (s *Service) UpdateSnapshotSelection(ownerID, douyinUID string, input domai
 		return domain.ConversationSnapshot{}, ErrSnapshotInvalidMode
 	}
 	return s.snapshots.UpdateSelection(ownerID, douyinUID, input.TargetMode, input.SelectedKeys, time.Now().UTC())
+}
+
+func (s *Service) UpdateSnapshotTargetContents(ownerID, douyinUID string, input domain.SnapshotTargetsContentUpdate) (domain.ConversationSnapshot, error) {
+	if s.snapshots == nil {
+		return domain.ConversationSnapshot{}, ErrSnapshotUnavailable
+	}
+	if len(input.Updates) == 0 {
+		return domain.ConversationSnapshot{}, ErrSnapshotInvalidContent
+	}
+	for _, item := range input.Updates {
+		mode := item.ContentMode
+		if mode == "" {
+			mode = domain.ContentModeDefault
+		}
+		switch mode {
+		case domain.ContentModeDefault:
+		case domain.ContentModeText:
+			if strings.TrimSpace(item.MessageText) == "" {
+				return domain.ConversationSnapshot{}, errors.New("自定义文本消息不能为空")
+			}
+			tf := item.MessageTimeFormat
+			if tf == "" {
+				tf = "none"
+			}
+			if tf != "none" && tf != "full" && tf != "compact" {
+				return domain.ConversationSnapshot{}, errors.New("消息时间格式无效")
+			}
+		case domain.ContentModeEmoji:
+			name := strings.TrimSpace(item.EmojiName)
+			if name == "" {
+				return domain.ConversationSnapshot{}, errors.New("请选择一个可用的官方表情")
+			}
+			if s.emojis != nil {
+				usable, reason, err := s.emojis.CheckUsable(name)
+				if err != nil {
+					return domain.ConversationSnapshot{}, err
+				}
+				if !usable {
+					switch reason {
+					case "emoji_disabled":
+						return domain.ConversationSnapshot{}, errors.New("该表情已停用，请重选")
+					case "emoji_unavailable":
+						return domain.ConversationSnapshot{}, errors.New("该表情已下架或不可用，请重选")
+					default:
+						return domain.ConversationSnapshot{}, errors.New("未找到该官方表情，请重选")
+					}
+				}
+			}
+		default:
+			return domain.ConversationSnapshot{}, ErrSnapshotInvalidContent
+		}
+	}
+	return s.snapshots.UpdateTargetContents(ownerID, douyinUID, input.Updates, time.Now().UTC())
 }
 
 func (s *Service) ExecutionTargetConfig(ownerID, douyinUID string) (string, []domain.ExecutionTarget, error) {

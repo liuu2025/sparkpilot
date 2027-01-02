@@ -10,6 +10,7 @@ import (
 	"sparkpilot/server/internal/modules/adminops"
 	"sparkpilot/server/internal/modules/automation"
 	"sparkpilot/server/internal/modules/douyinaccount"
+	"sparkpilot/server/internal/modules/emoji"
 	"sparkpilot/server/internal/modules/identity"
 	"sparkpilot/server/internal/modules/scheduler"
 	"sparkpilot/server/internal/modules/sendtask"
@@ -77,7 +78,7 @@ func Run(ctx context.Context) error {
 	screenshots.RegisterHTTP(mux, accounts.Owner, accounts.Admin)
 	automationFactory := automation.BrowserFactory()
 	automationCoordinator := automation.NewCoordinator()
-	login, credentials, err := douyinaccount.Register(mux, db, dataDir, env("SPARKPILOT_LOGIN_STATE_DIR", "/login-state"), douyinaccount.LoginOptions{
+	login, douyinAccounts, credentials, err := douyinaccount.Register(mux, db, dataDir, env("SPARKPILOT_LOGIN_STATE_DIR", "/login-state"), douyinaccount.LoginOptions{
 		RemoteBaseURL: env("SPARKPILOT_LOGIN_REMOTE_BASE_URL", "http://127.0.0.1"),
 		MaxConcurrent: envInt("SPARKPILOT_LOGIN_MAX_CONCURRENT", 1),
 		LoginTimeout:  time.Duration(envInt("SPARKPILOT_LOGIN_TIMEOUT_SECONDS", 300)) * time.Second,
@@ -86,7 +87,9 @@ func Run(ctx context.Context) error {
 		return err
 	}
 	defer login.Close()
-	sendTasks, err := sendtask.Register(mux, db, dataDir, accounts.Owner, accounts.Admin, automationFactory, automationCoordinator, credentials, screenshots, credentials, subscriptions)
+	emojis := emoji.Register(mux, db, dataDir, accounts.Owner, accounts.Admin, automationFactory, automationCoordinator, credentials)
+	douyinAccounts.SetEmojiChecker(emojis)
+	sendTasks, err := sendtask.Register(mux, db, dataDir, accounts.Owner, accounts.Admin, automationFactory, automationCoordinator, credentials, screenshots, credentials, subscriptions, emojis)
 	if err != nil {
 		return err
 	}

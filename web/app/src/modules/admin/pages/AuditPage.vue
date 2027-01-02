@@ -40,6 +40,8 @@ const actionNames: Record<string, string> = {
   delete_plan_tier: '删除套餐档位',
   remap_platform_accounts: '批量重生成平台账号',
   admin_sync_conversation_snapshot: '协助刷新好友列表',
+  sync_official_emojis: '同步官方表情库',
+  update_official_emoji: '更新官方表情状态',
 }
 const detailNames: Record<string, string> = {
   account: '平台账号',
@@ -86,6 +88,11 @@ const detailNames: Record<string, string> = {
   daily_scheduled_runs: '每日定时上限',
   max_douyin_accounts: '绑定抖音号上限',
   queue_priority: '队列优先级',
+  default_content_type: '默认发送类型',
+  default_emoji_name: '默认官方表情',
+  emoji_id: '表情编号',
+  emoji_name: '表情名称',
+  sort_order: '排序值',
 }
 const actionDetailNames: Record<string, Record<string, string>> = {
   grant_permanent_quota: {

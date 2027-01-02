@@ -16,10 +16,12 @@ type Job struct {
 	StartedAt         *time.Time `json:"started_at,omitempty"`
 	FinishedAt        *time.Time `json:"finished_at,omitempty"`
 	HeartbeatAt       *time.Time `json:"heartbeat_at,omitempty"`
-	MessageText       string     `json:"-"`
-	IncludeRealTime   bool       `json:"-"`
-	MessageTimeFormat string     `json:"-"`
-	Timezone          string     `json:"-"`
+	MessageText        string     `json:"-"`
+	IncludeRealTime    bool       `json:"-"`
+	MessageTimeFormat  string     `json:"-"`
+	DefaultContentType string     `json:"-"`
+	DefaultEmojiName   string     `json:"-"`
+	Timezone           string     `json:"-"`
 	RunID             string     `json:"run_id,omitempty"`
 	RunStatus         string     `json:"run_status,omitempty"`
 	RunPhase          string     `json:"run_phase,omitempty"`

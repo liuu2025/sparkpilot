@@ -65,7 +65,8 @@ func (r SnapshotRepository) getByBinding(bindingID int64, douyinUID string) (dom
 		snapshot.UpdatedAt = nullMillisTime(updatedAt)
 	}
 	rows, err := r.DB.Query(`SELECT item_key,conversation_id,short_id,conversation_type,display_name,
-	  member_count,pinned,last_sorted_index,present_in_last_sync,selected,updated_at
+	  member_count,pinned,last_sorted_index,present_in_last_sync,selected,
+	  content_mode,message_text,message_time_format,emoji_name,updated_at
 	  FROM douyin_snapshot_targets WHERE binding_id=?
 	  ORDER BY present_in_last_sync DESC, selected DESC,
 	    CASE WHEN last_sorted_index < 0 THEN 1 ELSE 0 END ASC,
@@ -80,8 +81,15 @@ func (r SnapshotRepository) getByBinding(bindingID int64, douyinUID string) (dom
 		var pinned, present, selected int
 		var itemUpdatedAt int64
 		if err = rows.Scan(&item.ItemKey, &item.ConversationID, &item.ShortID, &item.ConversationType,
-			&item.DisplayName, &memberCount, &pinned, &item.LastSortedIndex, &present, &selected, &itemUpdatedAt); err != nil {
+			&item.DisplayName, &memberCount, &pinned, &item.LastSortedIndex, &present, &selected,
+			&item.ContentMode, &item.MessageText, &item.MessageTimeFormat, &item.EmojiName, &itemUpdatedAt); err != nil {
 			return domain.ConversationSnapshot{}, err
+		}
+		if item.ContentMode == "" {
+			item.ContentMode = domain.ContentModeDefault
+		}
+		if item.MessageTimeFormat == "" {
+			item.MessageTimeFormat = "none"
 		}
 		if memberCount.Valid {
 			v := int(memberCount.Int64)
@@ -252,6 +260,65 @@ func (r SnapshotRepository) UpdateSelection(ownerID, douyinUID, targetMode strin
 	return r.getByBinding(bindingID, douyinUID)
 }
 
+func (r SnapshotRepository) UpdateTargetContents(ownerID, douyinUID string, updates []domain.SnapshotTargetContentItem, at time.Time) (domain.ConversationSnapshot, error) {
+	bindingID, err := r.activeBindingID(ownerID, douyinUID)
+	if err != nil {
+		return domain.ConversationSnapshot{}, err
+	}
+	tx, err := r.DB.Begin()
+	if err != nil {
+		return domain.ConversationSnapshot{}, err
+	}
+	defer tx.Rollback()
+	ms := at.UTC().UnixMilli()
+	for _, item := range updates {
+		key := strings.TrimSpace(item.ItemKey)
+		if key == "" {
+			return domain.ConversationSnapshot{}, ErrSnapshotInvalidKey
+		}
+		var exists bool
+		if err = tx.QueryRow(`SELECT EXISTS(SELECT 1 FROM douyin_snapshot_targets WHERE binding_id=? AND item_key=?)`, bindingID, key).Scan(&exists); err != nil {
+			return domain.ConversationSnapshot{}, err
+		}
+		if !exists {
+			return domain.ConversationSnapshot{}, ErrSnapshotInvalidKey
+		}
+		mode := item.ContentMode
+		if mode == "" {
+			mode = domain.ContentModeDefault
+		}
+		tf := item.MessageTimeFormat
+		if tf == "" {
+			tf = "none"
+		}
+		msgText := item.MessageText
+		emojiName := strings.TrimSpace(item.EmojiName)
+		switch mode {
+		case domain.ContentModeDefault:
+			msgText = ""
+			tf = "none"
+			emojiName = ""
+		case domain.ContentModeText:
+			emojiName = ""
+		case domain.ContentModeEmoji:
+			msgText = ""
+			tf = "none"
+		default:
+			return domain.ConversationSnapshot{}, errors.New("invalid content mode")
+		}
+		if _, err = tx.Exec(`UPDATE douyin_snapshot_targets
+		  SET content_mode=?, message_text=?, message_time_format=?, emoji_name=?, updated_at=?
+		  WHERE binding_id=? AND item_key=?`,
+			mode, msgText, tf, emojiName, ms, bindingID, key); err != nil {
+			return domain.ConversationSnapshot{}, err
+		}
+	}
+	if err = tx.Commit(); err != nil {
+		return domain.ConversationSnapshot{}, err
+	}
+	return r.getByBinding(bindingID, douyinUID)
+}
+
 func (r SnapshotRepository) ExecutionTargetConfig(ownerID, douyinUID string) (string, []domain.ExecutionTarget, error) {
 	bindingID, err := r.activeBindingID(ownerID, douyinUID)
 	if err != nil {
@@ -268,7 +335,8 @@ func (r SnapshotRepository) ExecutionTargetConfig(ownerID, douyinUID string) (st
 	if mode != domain.TargetModeSelected {
 		return domain.TargetModePinned, nil, nil
 	}
-	rows, err := r.DB.Query(`SELECT conversation_id,short_id,conversation_type,display_name
+	rows, err := r.DB.Query(`SELECT conversation_id,short_id,conversation_type,display_name,
+	  content_mode,message_text,message_time_format,emoji_name
 	  FROM douyin_snapshot_targets WHERE binding_id=? AND selected=1
 	  ORDER BY CASE WHEN last_sorted_index < 0 THEN 1 ELSE 0 END ASC, last_sorted_index ASC, display_name ASC, item_key ASC`, bindingID)
 	if err != nil {
@@ -278,8 +346,12 @@ func (r SnapshotRepository) ExecutionTargetConfig(ownerID, douyinUID string) (st
 	targets := make([]domain.ExecutionTarget, 0)
 	for rows.Next() {
 		var t domain.ExecutionTarget
-		if err = rows.Scan(&t.ConversationID, &t.ShortID, &t.ConversationType, &t.DisplayName); err != nil {
+		if err = rows.Scan(&t.ConversationID, &t.ShortID, &t.ConversationType, &t.DisplayName,
+			&t.ContentMode, &t.MessageText, &t.MessageTimeFormat, &t.EmojiName); err != nil {
 			return "", nil, err
+		}
+		if t.ContentMode == "" {
+			t.ContentMode = domain.ContentModeDefault
 		}
 		targets = append(targets, t)
 	}

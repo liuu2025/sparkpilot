@@ -18,7 +18,8 @@ type sendTaskExecutor struct{ service *sendtaskapp.Service }
 func (e sendTaskExecutor) Execute(job domain.Job, started func(string) error) (string, error) {
 	run, err := e.service.ExecuteWithStarted(sendtaskdomain.ExecutionRequest{
 		OwnerID: job.OwnerID, DouyinUID: job.DouyinUID, Source: job.Source,
-		MessageText: job.MessageText, IncludeRealTime: job.IncludeRealTime, MessageTimeFormat: job.MessageTimeFormat, Timezone: job.Timezone,
+		MessageText: job.MessageText, IncludeRealTime: job.IncludeRealTime, MessageTimeFormat: job.MessageTimeFormat,
+		DefaultContentType: job.DefaultContentType, DefaultEmojiName: job.DefaultEmojiName, Timezone: job.Timezone,
 	}, started)
 	if err == nil && run.Status == sendtaskdomain.RunAborted {
 		err = errors.New("发送运行在初始化或恢复阶段中止")

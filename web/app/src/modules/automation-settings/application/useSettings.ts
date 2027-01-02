@@ -14,9 +14,13 @@ export function useSettings(uid: string, admin: boolean) {
     ownerAccount = ref(''),
     message = ref(''),
     messageTimeFormat = ref<MessageTimeFormat>('none'),
+    defaultContentType = ref<'text' | 'emoji'>('text'),
+    defaultEmojiName = ref(''),
     times = ref<string[]>([]),
     savedMessage = ref(''),
     savedMessageTimeFormat = ref<MessageTimeFormat>('none'),
+    savedDefaultContentType = ref<'text' | 'emoji'>('text'),
+    savedDefaultEmojiName = ref(''),
     savedTimes = ref<string[]>([]),
     loaded = ref(false),
     saving = ref(false),
@@ -27,7 +31,9 @@ export function useSettings(uid: string, admin: boolean) {
     () =>
       loaded.value &&
       (message.value !== savedMessage.value ||
-        messageTimeFormat.value !== savedMessageTimeFormat.value),
+        messageTimeFormat.value !== savedMessageTimeFormat.value ||
+        defaultContentType.value !== savedDefaultContentType.value ||
+        defaultEmojiName.value !== savedDefaultEmojiName.value),
   )
   const timesDirty = computed(
     () => loaded.value && JSON.stringify(times.value) !== JSON.stringify(savedTimes.value),
@@ -72,9 +78,13 @@ export function useSettings(uid: string, admin: boolean) {
       message.value = settings.message_text
       messageTimeFormat.value =
         settings.message_time_format || (settings.include_real_time ? 'full' : 'none')
+      defaultContentType.value = settings.default_content_type === 'emoji' ? 'emoji' : 'text'
+      defaultEmojiName.value = settings.default_emoji_name || ''
       times.value = [...settings.schedule_times]
       savedMessage.value = message.value
       savedMessageTimeFormat.value = messageTimeFormat.value
+      savedDefaultContentType.value = defaultContentType.value
+      savedDefaultEmojiName.value = defaultEmojiName.value
       savedTimes.value = [...times.value]
       loaded.value = true
       enabled.value = status.real_sending_enabled
@@ -82,8 +92,14 @@ export function useSettings(uid: string, admin: boolean) {
     },
     { immediate: true },
   )
+  function validateCurrentDefaultContent() {
+    if (defaultContentType.value === 'emoji') {
+      return defaultEmojiName.value.trim() ? '' : '请选择一个可用的官方表情'
+    }
+    return validateMessage(message.value)
+  }
   async function saveMessage() {
-    const error = validateMessage(message.value)
+    const error = validateCurrentDefaultContent()
     if (error) {
       actionError.value = error
       return false
@@ -97,15 +113,19 @@ export function useSettings(uid: string, admin: boolean) {
           message_text: message.value,
           include_real_time: messageTimeFormat.value !== 'none',
           message_time_format: messageTimeFormat.value,
+          default_content_type: defaultContentType.value,
+          default_emoji_name: defaultEmojiName.value,
           schedule_times: savedTimes.value,
         },
         admin,
       )
       savedMessage.value = message.value
       savedMessageTimeFormat.value = messageTimeFormat.value
+      savedDefaultContentType.value = defaultContentType.value
+      savedDefaultEmojiName.value = defaultEmojiName.value
       invalidateResourceCache(`settings:${admin ? 'admin' : 'user'}:${uid}`)
       invalidateResourceCache('accounts:')
-      ElMessage.success('消息内容已保存')
+      ElMessage.success('默认发送内容已保存')
       return true
     } catch (e) {
       actionError.value = errorText(e)
@@ -115,9 +135,13 @@ export function useSettings(uid: string, admin: boolean) {
     }
   }
   async function saveTimes() {
-    const error = validateMessage(savedMessage.value) || validateTimes(times.value)
+    const savedValid =
+      savedDefaultContentType.value === 'emoji'
+        ? savedDefaultEmojiName.value.trim() !== ''
+        : !validateMessage(savedMessage.value)
+    const error = (!savedValid ? '请先保存默认发送内容' : '') || validateTimes(times.value)
     if (error) {
-      actionError.value = validateMessage(savedMessage.value) ? '请先保存消息内容' : error
+      actionError.value = error
       return false
     }
     saving.value = true
@@ -129,6 +153,8 @@ export function useSettings(uid: string, admin: boolean) {
           message_text: savedMessage.value,
           include_real_time: savedMessageTimeFormat.value !== 'none',
           message_time_format: savedMessageTimeFormat.value,
+          default_content_type: savedDefaultContentType.value,
+          default_emoji_name: savedDefaultEmojiName.value,
           schedule_times: times.value,
         },
         admin,
@@ -148,7 +174,7 @@ export function useSettings(uid: string, admin: boolean) {
   async function automatic(value: boolean) {
     if (!account.value) return
     if (value) {
-      const messageError = validateMessage(message.value)
+      const messageError = validateCurrentDefaultContent()
       if (messageError) {
         actionError.value = messageError
         return
@@ -204,6 +230,8 @@ export function useSettings(uid: string, admin: boolean) {
     ownerAccount,
     message,
     messageTimeFormat,
+    defaultContentType,
+    defaultEmojiName,
     times,
     saving,
     actionError,

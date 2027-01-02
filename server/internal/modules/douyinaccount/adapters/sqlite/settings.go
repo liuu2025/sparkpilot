@@ -14,10 +14,12 @@ func (r Repository) GetAutomationSettings(ownerID, uid string) (domain.Automatio
 	var first, second sql.NullInt64
 	var updated int64
 	err := r.DB.QueryRow(`SELECT s.douyin_uid,s.message_text,s.include_real_time,s.message_time_format,
+      s.default_content_type,s.default_emoji_name,
       s.schedule_first_minute,s.schedule_second_minute,s.timezone,s.updated_at
       FROM automation_settings s JOIN douyin_accounts a ON a.uid=s.douyin_uid
 	  WHERE s.douyin_uid=? AND a.owner_user_id=? AND a.active=1`, uid, ownerID).Scan(
 		&settings.DouyinUID, &settings.MessageText, &settings.IncludeRealTime, &settings.MessageTimeFormat,
+		&settings.DefaultContentType, &settings.DefaultEmojiName,
 		&first, &second, &settings.Timezone, &updated)
 	if errors.Is(err, sql.ErrNoRows) {
 		return domain.AutomationSettings{}, application.ErrAccountNotFound
@@ -38,10 +40,17 @@ func (r Repository) SaveAutomationSettings(ownerID string, settings domain.Autom
 	if len(settings.ScheduleTimes) > 1 {
 		second = parseMinute(settings.ScheduleTimes[1])
 	}
+	contentType := settings.DefaultContentType
+	if contentType == "" {
+		contentType = "text"
+	}
 	result, err := r.DB.Exec(`UPDATE automation_settings SET message_text=?,include_real_time=?,message_time_format=?,
+      default_content_type=?,default_emoji_name=?,
       schedule_first_minute=?,schedule_second_minute=?,timezone=?,updated_at=?
 	  WHERE douyin_uid=? AND EXISTS(SELECT 1 FROM douyin_accounts a WHERE a.uid=douyin_uid AND a.owner_user_id=? AND a.active=1)`,
-		settings.MessageText, settings.IncludeRealTime, settings.MessageTimeFormat, first, second, "Asia/Shanghai", settings.UpdatedAt.UnixMilli(),
+		settings.MessageText, settings.IncludeRealTime, settings.MessageTimeFormat,
+		contentType, settings.DefaultEmojiName,
+		first, second, "Asia/Shanghai", settings.UpdatedAt.UnixMilli(),
 		settings.DouyinUID, ownerID)
 	if err != nil {
 		return domain.AutomationSettings{}, err

@@ -25,17 +25,22 @@ type messageMarker struct {
 	FlightStatus     int    `json:"flight_status"`
 	MsgStatus        int    `json:"msg_status"`
 	ServerCreateTime string `json:"server_create_time"`
+	Type             int    `json:"type"`
+	DisplayName      string `json:"display_name"`
 	Content          string `json:"content"`
 }
 
-func isMessageServerConfirmed(before, after messageMarker, text string) bool {
+func isNewConfirmedMessage(before, after messageMarker) bool {
 	return after.ServerID != "" &&
 		after.ServerID != before.ServerID &&
 		after.Status == "0" &&
 		after.FlightStatus >= 3 &&
 		after.ServerCreateTime != "" &&
-		after.ServerCreateTime != before.ServerCreateTime &&
-		messageTextContains(after.Content, text)
+		after.ServerCreateTime != before.ServerCreateTime
+}
+
+func isMessageServerConfirmed(before, after messageMarker, text string) bool {
+	return isNewConfirmedMessage(before, after) && messageTextContains(after.Content, text)
 }
 
 func (c *Client) SendText(ctx context.Context, targetID, text string) error {
@@ -306,12 +311,22 @@ func (c *Client) lastMessageMarker() (messageMarker, error) {
       };
       visit(message?.content);
       const ext = message?.ext && typeof message.ext === 'object' ? message.ext : {};
+      const msgType = Number(message?.type || 0);
+      let displayName = '';
+      if (msgType === 5) {
+        try {
+          const parsed = typeof message?.content === 'string' ? JSON.parse(message.content || '{}') : (message?.content || {});
+          if (parsed && typeof parsed.display_name === 'string') displayName = parsed.display_name;
+        } catch {}
+      }
       return {
         server_id: String(message?.serverId || ''),
         status: String(message?.serverStatus ?? ''),
         flight_status: message?.flightStatus == null ? -1 : Number(message.flightStatus),
         msg_status: message?.msgStatus == null ? -1 : Number(message.msgStatus),
         server_create_time: String(ext['s:server_message_create_time'] || ''),
+        type: msgType,
+        display_name: displayName,
         content: strings.join('\n')
       };
     }`)

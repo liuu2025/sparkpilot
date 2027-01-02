@@ -89,7 +89,12 @@ func (r Repository) AdminSaveSettings(adminID string, settings domain.Automation
 	if len(settings.ScheduleTimes) > 1 {
 		second = parseMinute(settings.ScheduleTimes[1])
 	}
-	result, err := tx.Exec(`UPDATE automation_settings SET message_text=?,include_real_time=?,message_time_format=?,schedule_first_minute=?,schedule_second_minute=?,timezone=?,updated_at=? WHERE douyin_uid=?`, settings.MessageText, settings.IncludeRealTime, settings.MessageTimeFormat, first, second, settings.Timezone, settings.UpdatedAt.UnixMilli(), settings.DouyinUID)
+	contentType := settings.DefaultContentType
+	if contentType == "" {
+		contentType = "text"
+	}
+	result, err := tx.Exec(`UPDATE automation_settings SET message_text=?,include_real_time=?,message_time_format=?,default_content_type=?,default_emoji_name=?,schedule_first_minute=?,schedule_second_minute=?,timezone=?,updated_at=? WHERE douyin_uid=?`,
+		settings.MessageText, settings.IncludeRealTime, settings.MessageTimeFormat, contentType, settings.DefaultEmojiName, first, second, settings.Timezone, settings.UpdatedAt.UnixMilli(), settings.DouyinUID)
 	if err != nil {
 		return domain.AutomationSettings{}, err
 	}
@@ -97,7 +102,7 @@ func (r Repository) AdminSaveSettings(adminID string, settings domain.Automation
 		return domain.AutomationSettings{}, application.ErrAccountNotFound
 	}
 	// Record settings metadata, not message contents or credentials.
-	details, _ := json.Marshal(map[string]any{"schedule_times": settings.ScheduleTimes, "message_time_format": settings.MessageTimeFormat, "message_length": len([]rune(settings.MessageText))})
+	details, _ := json.Marshal(map[string]any{"schedule_times": settings.ScheduleTimes, "message_time_format": settings.MessageTimeFormat, "message_length": len([]rune(settings.MessageText)), "default_content_type": contentType, "default_emoji_name": settings.DefaultEmojiName})
 	if err = managementAudit(tx, adminID, owner, settings.DouyinUID, "admin_update_settings", details); err != nil {
 		return domain.AutomationSettings{}, err
 	}
@@ -117,13 +122,17 @@ func (r Repository) AdminAutomatic(adminID, uid string, enabled bool) (domain.Ac
 		return domain.Account{}, err
 	}
 	if enabled {
-		var message, userStatus string
+		var message, contentType, emojiName, userStatus string
 		var first sql.NullInt64
-		err = tx.QueryRow(`SELECT s.message_text,s.schedule_first_minute,u.status FROM automation_settings s JOIN platform_users u ON u.id=? WHERE s.douyin_uid=?`, owner, uid).Scan(&message, &first, &userStatus)
+		err = tx.QueryRow(`SELECT s.message_text,s.default_content_type,s.default_emoji_name,s.schedule_first_minute,u.status FROM automation_settings s JOIN platform_users u ON u.id=? WHERE s.douyin_uid=?`, owner, uid).Scan(&message, &contentType, &emojiName, &first, &userStatus)
 		if err != nil {
 			return domain.Account{}, err
 		}
-		if strings.TrimSpace(message) == "" {
+		if contentType == "emoji" {
+			if strings.TrimSpace(emojiName) == "" {
+				return domain.Account{}, application.ErrEmojiRequired
+			}
+		} else if strings.TrimSpace(message) == "" {
 			return domain.Account{}, application.ErrMessageRequired
 		}
 		if !first.Valid || userStatus != "active" {

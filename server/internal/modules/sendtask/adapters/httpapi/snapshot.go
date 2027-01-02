@@ -49,6 +49,24 @@ func (h Handler) updateSnapshotSelection(w http.ResponseWriter, r *http.Request)
 	write(w, http.StatusOK, snapshot)
 }
 
+func (h Handler) updateSnapshotTargetContents(w http.ResponseWriter, r *http.Request) {
+	var input domain.SnapshotTargetsContentUpdate
+	decoder := json.NewDecoder(http.MaxBytesReader(w, r.Body, 512*1024))
+	decoder.DisallowUnknownFields()
+	if err := decoder.Decode(&input); err != nil {
+		write(w, http.StatusBadRequest, map[string]string{"error": "请求格式无效"})
+		return
+	}
+	owner, _ := h.Owner(r)
+	uid := r.PathValue("uid")
+	snapshot, err := h.Service.UpdateSnapshotTargetContents(owner, uid, input)
+	if err != nil {
+		writeSnapshotError(w, err)
+		return
+	}
+	write(w, http.StatusOK, snapshot)
+}
+
 func (h Handler) getAdminSnapshot(w http.ResponseWriter, r *http.Request) {
 	adminID, _ := h.Admin(r)
 	uid := r.PathValue("uid")
@@ -79,11 +97,17 @@ func writeSnapshotError(w http.ResponseWriter, err error) {
 		errors.Is(err, application.ErrCredentialChecking), errors.Is(err, application.ErrSnapshotSyncActive):
 		write(w, http.StatusConflict, map[string]string{"error": err.Error()})
 	case errors.Is(err, application.ErrSnapshotInvalidMode), errors.Is(err, application.ErrSnapshotInvalidKey),
-		errors.Is(err, sendtasksqlite.ErrSnapshotInvalidKey):
+		errors.Is(err, sendtasksqlite.ErrSnapshotInvalidKey), errors.Is(err, application.ErrSnapshotInvalidContent):
 		write(w, http.StatusBadRequest, map[string]string{"error": "目标模式或会话选项无效"})
 	case errors.Is(err, application.ErrSnapshotUnavailable):
 		write(w, http.StatusServiceUnavailable, map[string]string{"error": err.Error()})
 	default:
+		msg := err.Error()
+		if msg == "自定义文本消息不能为空" || msg == "消息时间格式无效" || msg == "请选择一个可用的官方表情" ||
+			msg == "该表情已停用，请重选" || msg == "该表情已下架或不可用，请重选" || msg == "未找到该官方表情，请重选" {
+			write(w, http.StatusBadRequest, map[string]string{"error": msg})
+			return
+		}
 		write(w, http.StatusInternalServerError, map[string]string{"error": "无法处理会话快照请求"})
 	}
 }

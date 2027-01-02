@@ -24,6 +24,7 @@ func Register(
 	screenshots application.ScreenshotStore,
 	credentialStatus application.CredentialStatusRecorder,
 	allowances application.AllowanceProvider,
+	emojis application.EmojiChecker,
 ) (*application.Service, error) {
 	runs := sendtasksqlite.RunRepository{DB: db, LegacyDir: filepath.Join(dataDir, "automation", "runs")}
 	if err := runs.ImportLegacy(); err != nil {
@@ -38,6 +39,7 @@ func Register(
 	}
 	service := application.New(factory, coordinator, credentials, runs, screenshots, credentialStatus, allowances)
 	service.SetSnapshots(snapshots)
+	service.SetEmojis(emojis)
 	service.SetWorker(processadapter.Executor{TempDir: filepath.Join(dataDir, "automation-worker-private"), CanRestart: runs.CanRestart})
 	httpapi.Handler{Service: service, Owner: owner, Admin: admin}.Register(mux)
 	return service, nil

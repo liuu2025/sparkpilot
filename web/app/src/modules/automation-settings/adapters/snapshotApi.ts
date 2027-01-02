@@ -1,5 +1,7 @@
 import { get, post, put, key } from '@/shared/api/http'
 
+export type TargetContentMode = 'default' | 'text' | 'emoji'
+
 export interface SnapshotItem {
   item_key: string
   conversation_type: 1 | 2
@@ -9,7 +11,19 @@ export interface SnapshotItem {
   last_sorted_index: number
   present_in_last_sync: boolean
   selected: boolean
+  content_mode?: TargetContentMode
+  message_text?: string
+  message_time_format?: 'none' | 'full' | 'compact'
+  emoji_name?: string
   updated_at: string
+}
+
+export interface SnapshotTargetContentUpdateItem {
+  item_key: string
+  content_mode: TargetContentMode
+  message_text: string
+  message_time_format: 'none' | 'full' | 'compact'
+  emoji_name: string
 }
 
 export interface ConversationSnapshot {
@@ -44,4 +58,6 @@ export const snapshotApi = {
   sync: (uid: string, admin = false) => post<ConversationSnapshot>(base(uid, admin) + '/sync'),
   saveSelection: (uid: string, payload: SnapshotSelectionUpdate) =>
     put<ConversationSnapshot>(base(uid, false) + '/selection', payload),
+  saveTargetContents: (uid: string, updates: SnapshotTargetContentUpdateItem[]) =>
+    put<ConversationSnapshot>(base(uid, false) + '/targets/content', { updates }),
 }

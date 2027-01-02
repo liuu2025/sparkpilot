@@ -20,7 +20,7 @@ func TestNormalizeSettingsSupportsLegacyAndExplicitTimeFormats(t *testing.T) {
 	}
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {
-			settings, err := normalizeSettings("uid", "hello", test.legacy, test.format, []string{"10:00"})
+			settings, err := normalizeSettings("uid", "hello", test.legacy, test.format, "text", "", []string{"10:00"})
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -29,19 +29,19 @@ func TestNormalizeSettingsSupportsLegacyAndExplicitTimeFormats(t *testing.T) {
 			}
 		})
 	}
-	if _, err := normalizeSettings("uid", "hello", false, "invalid", nil); err == nil {
+	if _, err := normalizeSettings("uid", "hello", false, "invalid", "text", "", nil); err == nil {
 		t.Fatal("invalid message time format was accepted")
 	}
 }
 
 func TestNormalizeSettingsRequiresNonBlankMessageBody(t *testing.T) {
 	for _, message := range []string{"", "   ", "\n\t"} {
-		if _, err := normalizeSettings("uid", message, true, "full", []string{"10:00"}); !errors.Is(err, ErrMessageRequired) {
+		if _, err := normalizeSettings("uid", message, true, "full", "text", "", []string{"10:00"}); !errors.Is(err, ErrMessageRequired) {
 			t.Fatalf("message %q error=%v", message, err)
 		}
 	}
 
-	settings, err := normalizeSettings("uid", "  续火花啦🔥  ", true, "full", []string{"10:00"})
+	settings, err := normalizeSettings("uid", "  续火花啦🔥  ", true, "full", "text", "", []string{"10:00"})
 	if err != nil {
 		t.Fatal(err)
 	}

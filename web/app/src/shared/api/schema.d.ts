@@ -734,7 +734,7 @@ export interface paths {
             requestBody: {
                 content: {
                     "application/json": {
-                        /** @description 自定义消息正文，去除首尾空白后不能为空；附带时间不能单独作为发送内容 */
+                        /** @description 自定义消息正文；default_content_type 为 text 时不能为空 */
                         message_text: string;
                         include_real_time: boolean;
                         /**
@@ -742,6 +742,13 @@ export interface paths {
                          * @enum {string}
                          */
                         message_time_format?: "none" | "full" | "compact";
+                        /**
+                         * @description 默认发送内容类型；缺省为 text
+                         * @enum {string}
+                         */
+                        default_content_type?: "text" | "emoji";
+                        /** @description 默认官方表情名称；default_content_type 为 emoji 时必填 */
+                        default_emoji_name?: string;
                         schedule_times: string[];
                     };
                 };
@@ -4129,7 +4136,7 @@ export interface paths {
             requestBody: {
                 content: {
                     "application/json": {
-                        /** @description 自定义消息正文，去除首尾空白后不能为空；附带时间不能单独作为发送内容 */
+                        /** @description 自定义消息正文；default_content_type 为 text 时不能为空 */
                         message_text: string;
                         include_real_time: boolean;
                         /**
@@ -4137,6 +4144,9 @@ export interface paths {
                          * @enum {string}
                          */
                         message_time_format?: "none" | "full" | "compact";
+                        /** @enum {string} */
+                        default_content_type?: "text" | "emoji";
+                        default_emoji_name?: string;
                         schedule_times: string[];
                     };
                 };
@@ -4381,6 +4391,253 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/douyin-accounts/{uid}/snapshot/targets/content": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** 批量更新已选发送目标的独立发送内容（跟随默认 / 自定义文本 / 官方表情） */
+        put: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    uid: components["parameters"]["UID"];
+                };
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": components["schemas"]["SnapshotTargetsContentUpdate"];
+                };
+            };
+            responses: {
+                /** @description 更新后的快照 */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ConversationSnapshot"];
+                    };
+                };
+                400: components["responses"]["Error"];
+                401: components["responses"]["Error"];
+                404: components["responses"]["Error"];
+            };
+        };
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/official-emojis": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 获取用户可选的官方表情列表（仅返回已启用且可用） */
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description 官方表情列表 */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            emojis?: components["schemas"]["OfficialEmoji"][];
+                        };
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/official-emojis/{id}/image": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 获取本地缓存的官方表情缩略图 */
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    id: number;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description 图片字节流 */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+                401: components["responses"]["Error"];
+                404: components["responses"]["Error"];
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/official-emojis": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 管理员查看全部官方表情与同步状态 */
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description 官方表情管理列表、同步状态与可用于同步的抖音号 */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            emojis?: components["schemas"]["OfficialEmoji"][];
+                            sync_state?: components["schemas"]["OfficialEmojiSyncState"];
+                            sync_accounts?: components["schemas"]["OfficialEmojiSyncAccount"][];
+                        };
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/official-emojis/sync": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** 管理员实时同步抖音官方表情库 */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: {
+                content: {
+                    "application/json": {
+                        douyin_uid?: string;
+                    };
+                };
+            };
+            responses: {
+                /** @description 已受理，后台正在同步 */
+                202: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+                409: components["responses"]["Error"];
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/official-emojis/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** 管理员更新官方表情启用状态或排序 */
+        put: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    id: number;
+                };
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": {
+                        enabled?: boolean;
+                        sort_order?: number;
+                    };
+                };
+            };
+            responses: {
+                /** @description 更新后的官方表情 */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["OfficialEmoji"];
+                    };
+                };
+            };
+        };
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/admin/douyin-accounts/{uid}/snapshot": {
         parameters: {
             query?: never;
@@ -4600,11 +4857,14 @@ export interface components {
         };
         AutomationSettings: {
             douyin_uid: string;
-            /** @description 自定义消息正文；保存设置时去除首尾空白后不能为空 */
+            /** @description 自定义消息正文；default_content_type 为 text 时不能为空 */
             message_text: string;
             include_real_time: boolean;
             /** @enum {string} */
             message_time_format: "none" | "full" | "compact";
+            /** @enum {string} */
+            default_content_type?: "text" | "emoji";
+            default_emoji_name?: string;
             schedule_times: string[];
             /** @constant */
             timezone: "Asia/Shanghai";
@@ -4727,6 +4987,9 @@ export interface components {
             display_name?: string;
             /** @enum {string} */
             locate_method?: "fast_scan" | "precise_fallback" | "direct_open" | "scroll_click_fallback";
+            /** @enum {string} */
+            content_kind?: "text" | "emoji";
+            content_summary?: string;
             snapshot_index?: number;
             status: string;
             fast_scan_seen: boolean;
@@ -5232,6 +5495,12 @@ export interface components {
             last_sorted_index: number;
             present_in_last_sync: boolean;
             selected: boolean;
+            /** @enum {string} */
+            content_mode?: "default" | "text" | "emoji";
+            message_text?: string;
+            /** @enum {string} */
+            message_time_format?: "none" | "full" | "compact";
+            emoji_name?: string;
             /** Format: date-time */
             updated_at: string;
         };
@@ -5263,6 +5532,47 @@ export interface components {
             /** @enum {string} */
             target_mode: "pinned" | "selected";
             selected_keys: string[];
+        };
+        SnapshotTargetsContentUpdate: {
+            updates: {
+                item_key: string;
+                /** @enum {string} */
+                content_mode: "default" | "text" | "emoji";
+                message_text?: string;
+                /** @enum {string} */
+                message_time_format?: "none" | "full" | "compact";
+                emoji_name?: string;
+            }[];
+        };
+        OfficialEmoji: {
+            /** Format: int64 */
+            id: number;
+            name: string;
+            image_url?: string;
+            enabled: boolean;
+            available: boolean;
+            duplicate: boolean;
+            sort_order: number;
+            /** Format: date-time */
+            synced_at?: string;
+            /** Format: date-time */
+            updated_at: string;
+        };
+        OfficialEmojiSyncState: {
+            /** @enum {string} */
+            status: "idle" | "syncing" | "succeeded" | "failed";
+            error?: string;
+            douyin_uid?: string;
+            synced_count: number;
+            /** Format: date-time */
+            started_at?: string;
+            /** Format: date-time */
+            last_synced_at?: string;
+        };
+        OfficialEmojiSyncAccount: {
+            douyin_uid: string;
+            nickname: string;
+            owner_platform_account: string;
         };
     };
     responses: {

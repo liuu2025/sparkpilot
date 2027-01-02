@@ -140,11 +140,12 @@ func (r Repository) enrichAdminAccount(item *domain.AdminAccount, realSending bo
 		set("automatic_disabled", "暂不参与发送：自动发送未开启")
 		return nil
 	}
-	var message, timezone string
+	var message, contentType, emojiName, timezone string
 	var first, second sql.NullInt64
-	err = r.DB.QueryRow(`SELECT message_text,timezone,schedule_first_minute,schedule_second_minute
-	  FROM automation_settings WHERE douyin_uid=?`, item.Identity.UID).Scan(&message, &timezone, &first, &second)
-	if errors.Is(err, sql.ErrNoRows) || strings.TrimSpace(message) == "" || !first.Valid {
+	err = r.DB.QueryRow(`SELECT message_text,default_content_type,default_emoji_name,timezone,schedule_first_minute,schedule_second_minute
+	  FROM automation_settings WHERE douyin_uid=?`, item.Identity.UID).Scan(&message, &contentType, &emojiName, &timezone, &first, &second)
+	hasContent := strings.TrimSpace(message) != "" || (contentType == "emoji" && strings.TrimSpace(emojiName) != "")
+	if errors.Is(err, sql.ErrNoRows) || !hasContent || !first.Valid {
 		set("settings_incomplete", "暂不参与发送：请完善发送设置")
 		return nil
 	}

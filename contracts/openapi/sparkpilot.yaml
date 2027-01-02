@@ -310,13 +310,19 @@ paths:
               properties:
                 message_text:
                   type: string
-                  minLength: 1
-                  description: 自定义消息正文，去除首尾空白后不能为空；附带时间不能单独作为发送内容
+                  description: 自定义消息正文；default_content_type 为 text 时不能为空
                 include_real_time: { type: boolean }
                 message_time_format:
                   type: string
                   enum: [ none, full, compact ]
                   description: 消息末尾时间格式；省略时按 include_real_time 兼容旧客户端
+                default_content_type:
+                  type: string
+                  enum: [ text, emoji ]
+                  description: 默认发送内容类型；缺省为 text
+                default_emoji_name:
+                  type: string
+                  description: 默认官方表情名称；default_content_type 为 emoji 时必填
                 schedule_times:
                   type: array
                   maxItems: 2
@@ -1909,14 +1915,18 @@ paths:
               properties:
                 message_text:
                   type: string
-                  minLength: 1
-                  description: 自定义消息正文，去除首尾空白后不能为空；附带时间不能单独作为发送内容
+                  description: 自定义消息正文；default_content_type 为 text 时不能为空
                 include_real_time:
                   type: boolean
                 message_time_format:
                   type: string
                   enum: [ none, full, compact ]
                   description: 消息末尾时间格式；省略时按 include_real_time 兼容旧客户端
+                default_content_type:
+                  type: string
+                  enum: [ text, emoji ]
+                default_emoji_name:
+                  type: string
                 schedule_times:
                   type: array
                   maxItems: 2
@@ -2035,6 +2045,117 @@ paths:
           $ref: "#/components/responses/Error"
         "404":
           $ref: "#/components/responses/Error"
+  /api/v1/douyin-accounts/{uid}/snapshot/targets/content:
+    put:
+      summary: 批量更新已选发送目标的独立发送内容（跟随默认 / 自定义文本 / 官方表情）
+      parameters:
+        - $ref: "#/components/parameters/UID"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/SnapshotTargetsContentUpdate"
+      responses:
+        "200":
+          description: 更新后的快照
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ConversationSnapshot"
+        "400":
+          $ref: "#/components/responses/Error"
+        "401":
+          $ref: "#/components/responses/Error"
+        "404":
+          $ref: "#/components/responses/Error"
+  /api/v1/official-emojis:
+    get:
+      summary: 获取用户可选的官方表情列表（仅返回已启用且可用）
+      responses:
+        "200":
+          description: 官方表情列表
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  emojis:
+                    type: array
+                    items: { $ref: "#/components/schemas/OfficialEmoji" }
+  /api/v1/official-emojis/{id}/image:
+    get:
+      summary: 获取本地缓存的官方表情缩略图
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: integer, format: int64, minimum: 1 }
+      responses:
+        "200":
+          description: 图片字节流
+        "401":
+          $ref: "#/components/responses/Error"
+        "404":
+          $ref: "#/components/responses/Error"
+  /api/v1/admin/official-emojis:
+    get:
+      summary: 管理员查看全部官方表情与同步状态
+      responses:
+        "200":
+          description: 官方表情管理列表、同步状态与可用于同步的抖音号
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  emojis:
+                    type: array
+                    items: { $ref: "#/components/schemas/OfficialEmoji" }
+                  sync_state:
+                    $ref: "#/components/schemas/OfficialEmojiSyncState"
+                  sync_accounts:
+                    type: array
+                    items: { $ref: "#/components/schemas/OfficialEmojiSyncAccount" }
+  /api/v1/admin/official-emojis/sync:
+    post:
+      summary: 管理员实时同步抖音官方表情库
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                douyin_uid: { type: string }
+      responses:
+        "202":
+          description: 已受理，后台正在同步
+        "409":
+          $ref: "#/components/responses/Error"
+  /api/v1/admin/official-emojis/{id}:
+    put:
+      summary: 管理员更新官方表情启用状态或排序
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: integer, format: int64, minimum: 1 }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                enabled: { type: boolean }
+                sort_order: { type: integer }
+      responses:
+        "200":
+          description: 更新后的官方表情
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/OfficialEmoji" }
   /api/v1/admin/douyin-accounts/{uid}/snapshot:
     get:
       summary: 管理员只读查看指定抖音号的会话快照
@@ -2230,9 +2351,11 @@ components:
         douyin_uid: { type: string }
         message_text:
           type: string
-          description: 自定义消息正文；保存设置时去除首尾空白后不能为空
+          description: 自定义消息正文；default_content_type 为 text 时不能为空
         include_real_time: { type: boolean }
         message_time_format: { type: string, enum: [ none, full, compact ] }
+        default_content_type: { type: string, enum: [ text, emoji ] }
+        default_emoji_name: { type: string }
         schedule_times:
           type: array
           maxItems: 2
@@ -2319,6 +2442,8 @@ components:
         conversation_type: { type: integer }
         display_name: { type: string, description: 抖音官方聊天列表当前显示的好友备注、昵称或群聊名称 }
         locate_method: { type: string, enum: [ fast_scan, precise_fallback, direct_open, scroll_click_fallback ] }
+        content_kind: { type: string, enum: [ text, emoji ] }
+        content_summary: { type: string }
         snapshot_index: { type: integer }
         status: { type: string }
         fast_scan_seen: { type: boolean }
@@ -2848,6 +2973,10 @@ components:
         last_sorted_index: { type: integer, description: 仅用于列表展示排序，发送时不使用旧索引 }
         present_in_last_sync: { type: boolean }
         selected: { type: boolean }
+        content_mode: { type: string, enum: [ default, text, emoji ] }
+        message_text: { type: string }
+        message_time_format: { type: string, enum: [ none, full, compact ] }
+        emoji_name: { type: string }
         updated_at: { type: string, format: date-time }
     ConversationSnapshot:
       type: object
@@ -2879,3 +3008,48 @@ components:
         selected_keys:
           type: array
           items: { type: string }
+    SnapshotTargetsContentUpdate:
+      type: object
+      required: [ updates ]
+      properties:
+        updates:
+          type: array
+          items:
+            type: object
+            required: [ item_key, content_mode ]
+            properties:
+              item_key: { type: string }
+              content_mode: { type: string, enum: [ default, text, emoji ] }
+              message_text: { type: string }
+              message_time_format: { type: string, enum: [ none, full, compact ] }
+              emoji_name: { type: string }
+    OfficialEmoji:
+      type: object
+      required: [ id, name, enabled, available, duplicate, sort_order, updated_at ]
+      properties:
+        id: { type: integer, format: int64 }
+        name: { type: string }
+        image_url: { type: string }
+        enabled: { type: boolean }
+        available: { type: boolean }
+        duplicate: { type: boolean }
+        sort_order: { type: integer }
+        synced_at: { type: string, format: date-time }
+        updated_at: { type: string, format: date-time }
+    OfficialEmojiSyncState:
+      type: object
+      required: [ status, synced_count ]
+      properties:
+        status: { type: string, enum: [ idle, syncing, succeeded, failed ] }
+        error: { type: string }
+        douyin_uid: { type: string }
+        synced_count: { type: integer }
+        started_at: { type: string, format: date-time }
+        last_synced_at: { type: string, format: date-time }
+    OfficialEmojiSyncAccount:
+      type: object
+      required: [ douyin_uid, nickname, owner_platform_account ]
+      properties:
+        douyin_uid: { type: string }
+        nickname: { type: string }
+        owner_platform_account: { type: string }

@@ -6,14 +6,40 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"sparkpilot/server/internal/modules/sendtask/domain"
 	"sparkpilot/server/internal/modules/sendtask/workerprotocol"
 	"strings"
+	"sync"
 	"time"
 )
+
+const maxWorkerStderrBytes = 4096
+
+type tailBuffer struct {
+	mu  sync.Mutex
+	max int
+	buf []byte
+}
+
+func (t *tailBuffer) Write(p []byte) (int, error) {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	t.buf = append(t.buf, p...)
+	if len(t.buf) > t.max {
+		t.buf = append([]byte(nil), t.buf[len(t.buf)-t.max:]...)
+	}
+	return len(p), nil
+}
+
+func (t *tailBuffer) String() string {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	return strings.TrimSpace(string(t.buf))
+}
 
 const (
 	handshakeTimeout   = 30 * time.Second
@@ -94,7 +120,8 @@ func (e Executor) runOnce(run domain.Run, state []byte, request domain.Execution
 	if err != nil {
 		return run, err
 	}
-	cmd.Stderr = io.Discard
+	stderrTail := &tailBuffer{max: maxWorkerStderrBytes}
+	cmd.Stderr = stderrTail
 	if err = cmd.Start(); err != nil {
 		return run, err
 	}
@@ -143,6 +170,10 @@ func (e Executor) runOnce(run domain.Run, state []byte, request domain.Execution
 			}
 		case waitErr := <-waitDone:
 			if waitErr != nil {
+				if tail := stderrTail.String(); tail != "" {
+					log.Printf("automation worker stderr (run=%s): %s", run.ID, tail)
+					return latest, fmt.Errorf("automation worker exited: %w: %s", waitErr, tail)
+				}
 				return latest, fmt.Errorf("automation worker exited: %w", waitErr)
 			}
 			// cmd.Wait may win the select before the scanner delivers the final

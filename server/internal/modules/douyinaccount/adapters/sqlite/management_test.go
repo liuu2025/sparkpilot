@@ -26,13 +26,13 @@ func TestAdminAssistancePreservesOwnerAndAuditsChanges(t *testing.T) {
 	if err != nil || account.OwnerPlatformAccount != "100001" || account.ManagementOrder < 1 || account.CreatedAt.IsZero() {
 		t.Fatalf("admin account metadata: %+v %v", account, err)
 	}
-	if _, err = service.AdminSaveSettings("owner", "dy", "hello", false, "none", []string{"10:00"}); err == nil {
+	if _, err = service.AdminSaveSettings("owner", "dy", "hello", false, "none", "text", "", []string{"10:00"}); err == nil {
 		t.Fatal("non-admin wrote settings")
 	}
-	if _, err = service.AdminSaveSettings("admin", "dy", "hello", false, "none", []string{"23:30", "00:30"}); err == nil {
+	if _, err = service.AdminSaveSettings("admin", "dy", "hello", false, "none", "text", "", []string{"23:30", "00:30"}); err == nil {
 		t.Fatal("invalid circular interval accepted")
 	}
-	if _, err = service.AdminSaveSettings("admin", "dy", "hello", true, "full", []string{"10:00"}); err != nil {
+	if _, err = service.AdminSaveSettings("admin", "dy", "hello", true, "full", "text", "", []string{"10:00"}); err != nil {
 		t.Fatal(err)
 	}
 	if _, err = service.AdminAutomatic("admin", "dy", true); err != nil {
@@ -52,7 +52,7 @@ func TestAdminAssistancePreservesOwnerAndAuditsChanges(t *testing.T) {
 	if _, err = db.Exec(`CREATE TRIGGER reject_assistance_audit BEFORE INSERT ON admin_audit_log BEGIN SELECT RAISE(ABORT,'audit unavailable'); END`); err != nil {
 		t.Fatal(err)
 	}
-	if _, err = service.AdminSaveSettings("admin", "dy", "must rollback", false, "none", []string{"12:00"}); err == nil {
+	if _, err = service.AdminSaveSettings("admin", "dy", "must rollback", false, "none", "text", "", []string{"12:00"}); err == nil {
 		t.Fatal("write succeeded without audit")
 	}
 	settings, err := repo.GetAutomationSettings("owner", "dy")

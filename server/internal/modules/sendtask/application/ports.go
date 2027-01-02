@@ -54,6 +54,10 @@ type ScreenshotStore interface {
 	Save(ownerID string, image []byte) (string, error)
 }
 
+type EmojiChecker interface {
+	CheckUsable(name string) (bool, string, error)
+}
+
 // WorkerExecutor runs one browser automation run outside the HTTP process.
 // Every progress snapshot is persisted by the parent through publish.
 type WorkerExecutor interface {

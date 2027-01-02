@@ -136,6 +136,11 @@ export const router = createRouter({
           meta: { admin: true, title: '联系方式管理' },
         },
         {
+          path: 'admin/official-emojis',
+          component: () => import('@/modules/admin/pages/OfficialEmojisPage.vue'),
+          meta: { admin: true, title: '官方表情管理' },
+        },
+        {
           path: 'admin/hub-redemptions',
           component: () => import('@/modules/admin/pages/HubRedemptionsPage.vue'),
           meta: { admin: true, adminSection: 'benefits', title: '中枢兑换记录' },

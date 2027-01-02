@@ -10,6 +10,7 @@ import (
 	"sparkpilot/server/internal/modules/automation"
 	automationapp "sparkpilot/server/internal/modules/automation/application"
 	douyinsqlite "sparkpilot/server/internal/modules/douyinaccount/adapters/sqlite"
+	emojisqlite "sparkpilot/server/internal/modules/emoji/adapters/sqlite"
 	sendtasksqlite "sparkpilot/server/internal/modules/sendtask/adapters/sqlite"
 	sendtaskapp "sparkpilot/server/internal/modules/sendtask/application"
 	"sparkpilot/server/internal/modules/sendtask/domain"
@@ -59,6 +60,7 @@ func Run(requestPath string) error {
 		automation.BrowserFactory(), automationapp.NewCoordinator(), accounts, runs,
 		screenshots, accounts, subscriptionsqlite.Repository{DB: db},
 	)
+	service.SetEmojis(emojisqlite.Repository{DB: db})
 	result := service.RunPrepared(request.Run, request.StorageState, request.Execution)
 	if err = emitter.emit(workerprotocol.Event{Version: workerprotocol.Version, Type: "result", At: time.Now().UTC(), Run: &result}); err != nil {
 		return err

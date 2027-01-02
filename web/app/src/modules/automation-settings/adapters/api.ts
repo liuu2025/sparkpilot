@@ -12,7 +12,10 @@ export const settingsApi = {
     settings: Pick<
       Settings,
       'message_text' | 'include_real_time' | 'message_time_format' | 'schedule_times'
-    >,
+    > & {
+      default_content_type?: 'text' | 'emoji'
+      default_emoji_name?: string
+    },
     admin = false,
   ) => put<Settings>(path(uid, admin) + '/automation-settings', settings),
   automatic: (uid: string, enabled: boolean, admin = false) =>

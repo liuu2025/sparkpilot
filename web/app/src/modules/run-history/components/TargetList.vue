@@ -38,6 +38,9 @@ function openScreenshot(url: string) {
         }}</span
         ><span>定位 {{ target.locate_attempts }} 次</span
         ><span>耗时 {{ duration(target.timing.total_elapsed_ms) }}</span>
+        <span v-if="target.content_kind === 'emoji' && target.content_summary" class="content-tag">
+          表情：{{ target.content_summary }}
+        </span>
       </div>
       <p v-if="target.sent_at" class="small muted" style="margin-top: 8px">
         实际发送：{{ dateTime(target.sent_at) }}

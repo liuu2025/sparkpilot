@@ -114,6 +114,11 @@ func (r *fakeSnapshotRepo) UpdateSelection(_, _, mode string, _ []string, _ time
 	r.snapshot.TargetMode = mode
 	return r.snapshot, nil
 }
+func (r *fakeSnapshotRepo) UpdateTargetContents(_, _ string, _ []sendtaskdomain.SnapshotTargetContentItem, _ time.Time) (sendtaskdomain.ConversationSnapshot, error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return r.snapshot, nil
+}
 func (r *fakeSnapshotRepo) ExecutionTargetConfig(_, _ string) (string, []sendtaskdomain.ExecutionTarget, error) {
 	r.mu.Lock()
 	defer r.mu.Unlock()

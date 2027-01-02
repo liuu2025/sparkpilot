@@ -51,8 +51,8 @@ func (s *AccountService) AdminSettings(adminID, uid string) (domain.AutomationSe
 	}
 	return r.AdminSettings(adminID, uid)
 }
-func (s *AccountService) AdminSaveSettings(adminID, uid, message string, include bool, messageTimeFormat string, times []string) (domain.AutomationSettings, error) {
-	settings, err := normalizeSettings(uid, message, include, messageTimeFormat, times)
+func (s *AccountService) AdminSaveSettings(adminID, uid, message string, include bool, messageTimeFormat, defaultContentType, defaultEmojiName string, times []string) (domain.AutomationSettings, error) {
+	settings, err := s.normalizeAndValidateSettings(uid, message, include, messageTimeFormat, defaultContentType, defaultEmojiName, times)
 	if err != nil {
 		return domain.AutomationSettings{}, err
 	}

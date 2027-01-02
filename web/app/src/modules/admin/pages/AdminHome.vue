@@ -6,6 +6,7 @@ import {
   FileCheck,
   WalletCards,
   ContactRound,
+  SmilePlus,
 } from 'lucide-vue-next'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import PageHeader from '@/shared/components/PageHeader.vue'
@@ -25,6 +26,7 @@ const links = [
   { path: 'users', title: '账号管理', desc: '平台账号、抖音号、归属历史与添加记录', icon: FolderCog },
   { path: 'runs', title: '运行管理', desc: '查看全局运行记录和任务队列', icon: Activity },
   { path: 'packages', title: '权益管理', desc: '管理套餐、额度、授权和兑换卡密', icon: WalletCards },
+  { path: 'official-emojis', title: '官方表情', desc: '实时同步抖音官方表情并控制用户可选范围', icon: SmilePlus },
   { path: 'contacts', title: '联系方式管理', desc: '管理用户可见的QQ群、微信群和其他联系渠道', icon: ContactRound },
   { path: 'audit', title: '操作审计', desc: '查看管理员操作记录', icon: FileCheck },
 ]

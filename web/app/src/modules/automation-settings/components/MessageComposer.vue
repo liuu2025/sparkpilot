@@ -1,14 +1,36 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, ref } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import { RotateCw, Undo2 } from 'lucide-vue-next'
 import {
   buildMessagePreview,
   sparkMessageTemplates,
   type MessageTimeFormat,
 } from '../domain/settings'
+import { officialEmojiApi, type OfficialEmoji } from '@/modules/emoji/adapters/api'
+import OfficialEmojiPicker from '@/modules/emoji/components/OfficialEmojiPicker.vue'
 
 const message = defineModel<string>('message', { required: true })
 const timeFormat = defineModel<MessageTimeFormat>('timeFormat', { required: true })
+const contentType = defineModel<'text' | 'emoji'>('contentType', { default: 'text' })
+const emojiName = defineModel<string>('emojiName', { default: '' })
+
+const emojis = ref<OfficialEmoji[]>([])
+const emojisLoading = ref(false)
+const selectedEmoji = computed(
+  () => emojis.value.find((item) => item.name === emojiName.value) || null,
+)
+
+onMounted(async () => {
+  emojisLoading.value = true
+  try {
+    const res = await officialEmojiApi.listPublic()
+    emojis.value = res.emojis
+  } catch {
+    emojis.value = []
+  } finally {
+    emojisLoading.value = false
+  }
+})
 
 const templateIndex = ref(-1)
 const originalMessage = ref<string | null>(null)
@@ -38,11 +60,56 @@ onBeforeUnmount(() => window.clearInterval(timer))
   <div class="message-composer stack">
     <div class="section-head">
       <div>
-        <h2>发送内容</h2>
-        <p class="small muted">为这个抖音号单独设置消息</p>
+        <h2>默认发送内容</h2>
+        <p class="small muted">未单独设置的好友/群聊将使用此默认内容（文本与官方表情二选一）</p>
       </div>
     </div>
 
+    <div class="content-type-switch" role="tablist" aria-label="默认发送内容类型">
+      <button
+        type="button"
+        role="tab"
+        :aria-selected="contentType === 'text'"
+        :class="{ active: contentType === 'text' }"
+        @click="contentType = 'text'"
+      >
+        文本消息
+      </button>
+      <button
+        type="button"
+        role="tab"
+        :aria-selected="contentType === 'emoji'"
+        :class="{ active: contentType === 'emoji' }"
+        @click="contentType = 'emoji'"
+      >
+        官方表情
+      </button>
+    </div>
+
+    <template v-if="contentType === 'emoji'">
+      <OfficialEmojiPicker
+        v-model="emojiName"
+        :emojis="emojis"
+        :loading="emojisLoading"
+      />
+      <div class="message-preview" aria-live="polite">
+        <div class="message-preview-head">
+          <strong>效果预览</strong>
+          <span v-if="selectedEmoji">官方表情 · {{ selectedEmoji.name }} · 不附带时间</span>
+          <span v-else>官方表情不附带时间</span>
+        </div>
+        <div v-if="selectedEmoji && selectedEmoji.image_url" class="emoji-sticker-preview">
+          <img :src="selectedEmoji.image_url" :alt="selectedEmoji.name">
+        </div>
+        <div v-else class="message-bubble empty">
+          <span v-if="selectedEmoji">{{ selectedEmoji.name }}</span>
+          <span v-else-if="emojiName">{{ emojiName }}（不可用，请重选）</span>
+          <span v-else>请在上方选择一个官方表情</span>
+        </div>
+      </div>
+    </template>
+
+    <template v-else>
     <div class="template-actions">
       <button type="button" class="btn secondary" @click="useNextTemplate">
         <RotateCw :size="17" />
@@ -114,10 +181,54 @@ onBeforeUnmount(() => window.clearInterval(timer))
       </div>
       <p class="small muted">真正发送时，会在每个对象发送前生成当时的真实时间。</p>
     </div>
+    </template>
   </div>
 </template>
 
 <style scoped>
+.content-type-switch {
+  display: inline-grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 4px;
+  padding: 4px;
+  width: min(260px, 100%);
+  border-radius: 12px;
+  border: 1px solid var(--line);
+  background: var(--surface-soft);
+}
+
+.content-type-switch button {
+  min-height: 36px;
+  padding: 6px 12px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--text-secondary);
+  font-size: 13px;
+  font-weight: 500;
+  cursor: pointer;
+}
+
+.content-type-switch button.active {
+  background: var(--surface);
+  color: var(--primary);
+  box-shadow: var(--shadow-soft);
+  font-weight: 600;
+}
+
+.emoji-sticker-preview {
+  display: flex;
+  justify-content: flex-end;
+  padding: 6px 6px 2px;
+}
+
+.emoji-sticker-preview img {
+  width: 72px;
+  height: 72px;
+  object-fit: contain;
+  filter: drop-shadow(0 2px 6px rgba(0, 0, 0, 0.16));
+}
+
 .template-actions {
   display: flex;
   flex-wrap: wrap;

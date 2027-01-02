@@ -26,10 +26,12 @@ func (h Handler) managementSettings(w http.ResponseWriter, r *http.Request) {
 }
 func (h Handler) managementSave(w http.ResponseWriter, r *http.Request) {
 	var input struct {
-		Message           string   `json:"message_text"`
-		Include           bool     `json:"include_real_time"`
-		MessageTimeFormat string   `json:"message_time_format"`
-		Times             []string `json:"schedule_times"`
+		Message            string   `json:"message_text"`
+		Include            bool     `json:"include_real_time"`
+		MessageTimeFormat  string   `json:"message_time_format"`
+		DefaultContentType string   `json:"default_content_type"`
+		DefaultEmojiName   string   `json:"default_emoji_name"`
+		Times              []string `json:"schedule_times"`
 	}
 	decoder := json.NewDecoder(http.MaxBytesReader(w, r.Body, 16*1024))
 	decoder.DisallowUnknownFields()
@@ -38,7 +40,7 @@ func (h Handler) managementSave(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	admin, _ := h.Admin(r)
-	result, err := h.Accounts.AdminSaveSettings(admin, r.PathValue("uid"), input.Message, input.Include, input.MessageTimeFormat, input.Times)
+	result, err := h.Accounts.AdminSaveSettings(admin, r.PathValue("uid"), input.Message, input.Include, input.MessageTimeFormat, input.DefaultContentType, input.DefaultEmojiName, input.Times)
 	if err != nil {
 		failure(w, err)
 		return

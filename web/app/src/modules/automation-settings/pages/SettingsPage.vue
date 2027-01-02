@@ -37,6 +37,8 @@ const {
   ownerAccount,
   message,
   messageTimeFormat,
+  defaultContentType,
+  defaultEmojiName,
   times,
   saving,
   actionError,
@@ -73,6 +75,9 @@ const { data: subscription } = useResource(
   { key: `settings:subscription:${admin ? 'admin' : 'user'}`, staleTime: 30_000 },
 )
 const messageSummary = computed(() => {
+  if (defaultContentType.value === 'emoji') {
+    return defaultEmojiName.value.trim() ? `[表情] ${defaultEmojiName.value}` : '尚未选择表情'
+  }
   const body = message.value.trim().replace(/\s+/g, ' ')
   if (!body) return '尚未填写'
   const suffix =
@@ -247,7 +252,12 @@ async function unbind() {
         </button>
         <div id="settings-message" class="mobile-accordion-content">
           <section class="panel stack">
-            <MessageComposer v-model:message="message" v-model:time-format="messageTimeFormat" />
+            <MessageComposer
+              v-model:message="message"
+              v-model:time-format="messageTimeFormat"
+              v-model:content-type="defaultContentType"
+              v-model:emoji-name="defaultEmojiName"
+            />
             <div class="form-actions section-save-actions">
               <span v-if="messageDirty" class="small muted">消息内容尚未保存</span>
               <button

@@ -11,6 +11,10 @@ const (
 	TargetModePinned   = "pinned"
 	TargetModeSelected = "selected"
 
+	ContentModeDefault = "default"
+	ContentModeText    = "text"
+	ContentModeEmoji   = "emoji"
+
 	SnapshotSyncIdle      = "idle"
 	SnapshotSyncSyncing   = "syncing"
 	SnapshotSyncSucceeded = "succeeded"
@@ -28,7 +32,23 @@ type SnapshotItem struct {
 	LastSortedIndex   int       `json:"last_sorted_index"`
 	PresentInLastSync bool      `json:"present_in_last_sync"`
 	Selected          bool      `json:"selected"`
+	ContentMode       string    `json:"content_mode"`
+	MessageText       string    `json:"message_text,omitempty"`
+	MessageTimeFormat string    `json:"message_time_format,omitempty"`
+	EmojiName         string    `json:"emoji_name,omitempty"`
 	UpdatedAt         time.Time `json:"updated_at"`
+}
+
+type SnapshotTargetContentItem struct {
+	ItemKey           string `json:"item_key"`
+	ContentMode       string `json:"content_mode"`
+	MessageText       string `json:"message_text"`
+	MessageTimeFormat string `json:"message_time_format"`
+	EmojiName         string `json:"emoji_name"`
+}
+
+type SnapshotTargetsContentUpdate struct {
+	Updates []SnapshotTargetContentItem `json:"updates"`
 }
 
 type ConversationSnapshot struct {

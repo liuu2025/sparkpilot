@@ -20,6 +20,12 @@ type PageState struct {
 	Loading       bool           `json:"loading"`
 }
 
+type OfficialEmojiItem struct {
+	Name      string `json:"name"`
+	URL       string `json:"url"`
+	Duplicate bool   `json:"duplicate,omitempty"`
+}
+
 type CredentialObservation struct {
 	UID                 string `json:"uid"`
 	SDKReady            bool   `json:"sdk_ready"`

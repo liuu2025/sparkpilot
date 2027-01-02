@@ -3,22 +3,28 @@ package domain
 import "time"
 
 type ExecutionTarget struct {
-	ConversationID   string `json:"conversation_id"`
-	ShortID          string `json:"short_id,omitempty"`
-	ConversationType int    `json:"conversation_type"`
-	DisplayName      string `json:"display_name,omitempty"`
+	ConversationID    string `json:"conversation_id"`
+	ShortID           string `json:"short_id,omitempty"`
+	ConversationType  int    `json:"conversation_type"`
+	DisplayName       string `json:"display_name,omitempty"`
+	ContentMode       string `json:"content_mode,omitempty"`
+	MessageText       string `json:"message_text,omitempty"`
+	MessageTimeFormat string `json:"message_time_format,omitempty"`
+	EmojiName         string `json:"emoji_name,omitempty"`
 }
 
 type ExecutionRequest struct {
-	OwnerID           string
-	DouyinUID         string
-	Source            string
-	MessageText       string
-	IncludeRealTime   bool
-	MessageTimeFormat string
-	Timezone          string
-	TargetMode        string
-	SelectedTargets   []ExecutionTarget
+	OwnerID            string
+	DouyinUID          string
+	Source             string
+	MessageText        string
+	IncludeRealTime    bool
+	MessageTimeFormat  string
+	DefaultContentType string
+	DefaultEmojiName   string
+	Timezone           string
+	TargetMode         string
+	SelectedTargets    []ExecutionTarget
 }
 
 type RunStatus string
@@ -119,6 +125,8 @@ type Target struct {
 	ConversationType  int           `json:"conversation_type"`
 	DisplayName       string        `json:"display_name,omitempty"`
 	LocateMethod      string        `json:"locate_method,omitempty"`
+	ContentKind       string        `json:"content_kind,omitempty"`
+	ContentSummary    string        `json:"content_summary,omitempty"`
 	SnapshotIndex     int           `json:"snapshot_index"`
 	SnapshotCreatedAt time.Time     `json:"snapshot_created_at"`
 	Status            TargetStatus  `json:"status"`

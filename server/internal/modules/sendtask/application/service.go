@@ -25,11 +25,13 @@ type Service struct {
 	screenshots      ScreenshotStore
 	credentialStatus CredentialStatusRecorder
 	allowances       AllowanceProvider
+	emojis           EmojiChecker
 	processingLimit  func(int) time.Duration
 	worker           WorkerExecutor
 }
 
 func (s *Service) SetWorker(worker WorkerExecutor) { s.worker = worker }
+func (s *Service) SetEmojis(emojis EmojiChecker)   { s.emojis = emojis }
 
 func New(factory BrowserFactory, coordinator *automationapp.Coordinator, credentials CredentialProvider, repository RunRepository, screenshots ScreenshotStore, credentialStatus CredentialStatusRecorder, allowances AllowanceProvider) *Service {
 	return &Service{runs: make(map[string]domain.Run), syncing: make(map[string]bool), factory: factory, coordinator: coordinator, credentials: credentials, repository: repository, screenshots: screenshots, credentialStatus: credentialStatus, allowances: allowances, processingLimit: ordinaryProcessingLimit}

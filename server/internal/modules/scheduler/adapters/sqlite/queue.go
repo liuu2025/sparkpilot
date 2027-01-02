@@ -17,9 +17,9 @@ var (
 type QueueRepository struct{ DB *sql.DB }
 
 type scheduleCandidate struct {
-	ownerID, douyinUID, message, messageTimeFormat, timezone, role string
-	includeTime                                                    bool
-	first, second                                                  sql.NullInt64
+	ownerID, douyinUID, message, messageTimeFormat, defaultContentType, defaultEmojiName, timezone, role string
+	includeTime                                                                                          bool
+	first, second                                                                                        sql.NullInt64
 }
 
 func resolveUserTierLimits(q interface{ QueryRow(string, ...any) *sql.Row }, ownerID string, at time.Time) (tierCode string, dailyTargetLimit, dailyScheduledRuns int, err error) {
@@ -86,24 +86,30 @@ func hasSelectedSnapshotTargets(db interface {
 }
 
 func (r QueueRepository) EnqueueDueScheduled(now time.Time, grace time.Duration) (int, error) {
-	rows, err := r.DB.Query(`SELECT a.owner_user_id,a.uid,s.message_text,s.include_real_time,s.message_time_format,s.timezone,
+	rows, err := r.DB.Query(`SELECT a.owner_user_id,a.uid,s.message_text,s.include_real_time,s.message_time_format,
+	  s.default_content_type,s.default_emoji_name,s.timezone,
 	  s.schedule_first_minute,s.schedule_second_minute,u.role FROM douyin_accounts a
       JOIN automation_settings s ON s.douyin_uid=a.uid
 	  JOIN platform_users u ON u.id=a.owner_user_id
 	  WHERE u.status='active' AND a.active=1 AND a.automatic_sending_enabled=1
 	    AND a.credential_status NOT IN ('invalid','mismatch','checking')
-	    AND trim(s.message_text)<>'' AND s.schedule_first_minute IS NOT NULL`)
+	    AND ((s.default_content_type='emoji' AND trim(s.default_emoji_name)<>'') OR trim(s.message_text)<>'')
+	    AND s.schedule_first_minute IS NOT NULL`)
 	if err != nil {
 		return 0, err
 	}
 	var candidates []scheduleCandidate
 	for rows.Next() {
 		var item scheduleCandidate
-		if err = rows.Scan(&item.ownerID, &item.douyinUID, &item.message, &item.includeTime, &item.messageTimeFormat, &item.timezone, &item.first, &item.second, &item.role); err != nil {
+		if err = rows.Scan(&item.ownerID, &item.douyinUID, &item.message, &item.includeTime, &item.messageTimeFormat, &item.defaultContentType, &item.defaultEmojiName, &item.timezone, &item.first, &item.second, &item.role); err != nil {
 			rows.Close()
 			return 0, err
 		}
-		if strings.TrimSpace(item.message) == "" {
+		if item.defaultContentType == "emoji" {
+			if strings.TrimSpace(item.defaultEmojiName) == "" {
+				continue
+			}
+		} else if strings.TrimSpace(item.message) == "" {
 			continue
 		}
 		candidates = append(candidates, item)
@@ -160,9 +166,9 @@ func (r QueueRepository) EnqueueDueScheduled(now time.Time, grace time.Duration)
 				if now.Sub(scheduled) > grace {
 					_, insertErr := r.DB.Exec(`INSERT OR IGNORE INTO execution_queue(
 			  owner_user_id,douyin_uid,source,ready_at,scheduled_for,status,message_text,include_real_time,message_time_format,
-			  timezone,occurrence_key,finished_at,failure_message) VALUES(?,?,?,?,?,'cancelled',?,?,?,?,?,?,?)`,
+			  default_content_type,default_emoji_name,timezone,occurrence_key,finished_at,failure_message) VALUES(?,?,?,?,?,'cancelled',?,?,?,?,?,?,?,?,?)`,
 						item.ownerID, item.douyinUID, "scheduled", scheduled.UTC().UnixMilli(), scheduled.UTC().UnixMilli(),
-						item.message, item.includeTime, item.messageTimeFormat, item.timezone, key, now.UTC().UnixMilli(), "服务停机或调度暂停超过十分钟，计划任务未补发")
+						item.message, item.includeTime, item.messageTimeFormat, normalizeContentType(item.defaultContentType), item.defaultEmojiName, item.timezone, key, now.UTC().UnixMilli(), "服务停机或调度暂停超过十分钟，计划任务未补发")
 					if insertErr != nil {
 						return count, insertErr
 					}
@@ -207,9 +213,10 @@ func (r QueueRepository) enqueueScheduledWithinDailyLimit(item scheduleCandidate
 	if used >= runLimit {
 		msg := "该抖音号今天的定时发送次数已用完，修改发送时间不会增加次数"
 		_, err = tx.Exec(`INSERT INTO execution_queue(owner_user_id,douyin_uid,source,ready_at,scheduled_for,status,
-		  message_text,include_real_time,message_time_format,timezone,occurrence_key,finished_at,failure_message)
-		  VALUES(?,?,?,?,?,'cancelled',?,?,?,?,?,?,?)`, item.ownerID, item.douyinUID, "scheduled",
-			scheduled.UTC().UnixMilli(), scheduled.UTC().UnixMilli(), item.message, item.includeTime, item.messageTimeFormat, item.timezone,
+		  message_text,include_real_time,message_time_format,default_content_type,default_emoji_name,timezone,occurrence_key,finished_at,failure_message)
+		  VALUES(?,?,?,?,?,'cancelled',?,?,?,?,?,?,?,?,?)`, item.ownerID, item.douyinUID, "scheduled",
+			scheduled.UTC().UnixMilli(), scheduled.UTC().UnixMilli(), item.message, item.includeTime, item.messageTimeFormat,
+			normalizeContentType(item.defaultContentType), item.defaultEmojiName, item.timezone,
 			key, now.UTC().UnixMilli(), msg)
 		if err != nil {
 			return false, err
@@ -217,9 +224,9 @@ func (r QueueRepository) enqueueScheduledWithinDailyLimit(item scheduleCandidate
 		return false, tx.Commit()
 	}
 	_, err = tx.Exec(`INSERT INTO execution_queue(owner_user_id,douyin_uid,source,ready_at,scheduled_for,
-	  message_text,include_real_time,message_time_format,timezone,occurrence_key) VALUES(?,?,?,?,?,?,?,?,?,?)`, item.ownerID,
+	  message_text,include_real_time,message_time_format,default_content_type,default_emoji_name,timezone,occurrence_key) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)`, item.ownerID,
 		item.douyinUID, "scheduled", scheduled.UTC().UnixMilli(), scheduled.UTC().UnixMilli(), item.message,
-		item.includeTime, item.messageTimeFormat, item.timezone, key)
+		item.includeTime, item.messageTimeFormat, normalizeContentType(item.defaultContentType), item.defaultEmojiName, item.timezone, key)
 	if err != nil {
 		return false, err
 	}
@@ -232,12 +239,12 @@ func (r QueueRepository) EnqueueTest(ownerID, douyinUID string, now time.Time) (
 		return domain.Job{}, err
 	}
 	defer tx.Rollback()
-	var message, messageTimeFormat, timezone, nickname, credentialStatus string
+	var message, messageTimeFormat, contentType, emojiName, timezone, nickname, credentialStatus string
 	var includeTime bool
-	err = tx.QueryRow(`SELECT s.message_text,s.include_real_time,s.message_time_format,s.timezone,a.nickname,a.credential_status
+	err = tx.QueryRow(`SELECT s.message_text,s.include_real_time,s.message_time_format,s.default_content_type,s.default_emoji_name,s.timezone,a.nickname,a.credential_status
       FROM platform_users u JOIN douyin_accounts a ON a.owner_user_id=u.id
       JOIN automation_settings s ON s.douyin_uid=a.uid
-	  WHERE u.id=? AND u.status='active' AND a.uid=? AND a.active=1`, ownerID, douyinUID).Scan(&message, &includeTime, &messageTimeFormat, &timezone, &nickname, &credentialStatus)
+	  WHERE u.id=? AND u.status='active' AND a.uid=? AND a.active=1`, ownerID, douyinUID).Scan(&message, &includeTime, &messageTimeFormat, &contentType, &emojiName, &timezone, &nickname, &credentialStatus)
 	if errors.Is(err, sql.ErrNoRows) {
 		return domain.Job{}, application.ErrAccountNotFound
 	}
@@ -252,7 +259,12 @@ func (r QueueRepository) EnqueueTest(ownerID, douyinUID string, now time.Time) (
 	case "checking":
 		return domain.Job{}, application.ErrCredentialChecking
 	}
-	if strings.TrimSpace(message) == "" {
+	contentType = normalizeContentType(contentType)
+	if contentType == "emoji" {
+		if strings.TrimSpace(emojiName) == "" {
+			return domain.Job{}, application.ErrMessageEmpty
+		}
+	} else if strings.TrimSpace(message) == "" {
 		return domain.Job{}, application.ErrMessageEmpty
 	}
 	hasTargets, err := hasSelectedSnapshotTargets(tx, ownerID, douyinUID)
@@ -263,8 +275,8 @@ func (r QueueRepository) EnqueueTest(ownerID, douyinUID string, now time.Time) (
 		return domain.Job{}, application.ErrNoSelectedTargets
 	}
 	result, err := tx.Exec(`INSERT INTO execution_queue(owner_user_id,douyin_uid,source,ready_at,
-		  message_text,include_real_time,message_time_format,timezone) VALUES(?,?,?,?,?,?,?,?)`, ownerID, douyinUID, "test",
-		now.UTC().UnixMilli(), message, includeTime, messageTimeFormat, timezone)
+		  message_text,include_real_time,message_time_format,default_content_type,default_emoji_name,timezone) VALUES(?,?,?,?,?,?,?,?,?,?)`, ownerID, douyinUID, "test",
+		now.UTC().UnixMilli(), message, includeTime, messageTimeFormat, contentType, emojiName, timezone)
 	if err != nil {
 		return domain.Job{}, err
 	}
@@ -276,7 +288,7 @@ func (r QueueRepository) EnqueueTest(ownerID, douyinUID string, now time.Time) (
 		return domain.Job{}, err
 	}
 	return domain.Job{ID: id, OwnerID: ownerID, DouyinUID: douyinUID, AccountNickname: nickname, Source: "test", ReadyAt: now.UTC(), CreatedAt: now.UTC(),
-		Status: "queued", MessageText: message, IncludeRealTime: includeTime, MessageTimeFormat: messageTimeFormat, Timezone: timezone}, nil
+		Status: "queued", MessageText: message, IncludeRealTime: includeTime, MessageTimeFormat: messageTimeFormat, DefaultContentType: contentType, DefaultEmojiName: emojiName, Timezone: timezone}, nil
 }
 
 func (r QueueRepository) DailyOperationUsage(ownerID, douyinUID string, at time.Time) (localDate string, scheduledUsed int, err error) {
@@ -353,7 +365,7 @@ func (r QueueRepository) ClaimNext(now time.Time) (domain.Job, error) {
 		return domain.Job{}, err
 	}
 	err = tx.QueryRow(`SELECT q.id,q.owner_user_id,q.douyin_uid,q.source,q.ready_at,q.scheduled_for,
-		  q.message_text,q.include_real_time,q.message_time_format,q.timezone FROM execution_queue q
+		  q.message_text,q.include_real_time,q.message_time_format,q.default_content_type,q.default_emoji_name,q.timezone FROM execution_queue q
       JOIN platform_users u ON u.id=q.owner_user_id JOIN douyin_accounts a ON a.uid=q.douyin_uid
 	  WHERE q.status='queued' AND q.ready_at<=? AND u.status='active' AND a.active=1
 	    AND a.credential_status NOT IN ('invalid','mismatch','checking')
@@ -368,7 +380,7 @@ func (r QueueRepository) ClaimNext(now time.Time) (domain.Job, error) {
         q.ready_at,u.created_seq,a.management_order,q.id LIMIT 1`,
 		nowMS, nowMS, nowMS, nowMS).Scan(
 		&job.ID, &job.OwnerID, &job.DouyinUID, &job.Source, &ready, &scheduled,
-		&job.MessageText, &job.IncludeRealTime, &job.MessageTimeFormat, &job.Timezone)
+		&job.MessageText, &job.IncludeRealTime, &job.MessageTimeFormat, &job.DefaultContentType, &job.DefaultEmojiName, &job.Timezone)
 	if errors.Is(err, sql.ErrNoRows) {
 		if commitErr := tx.Commit(); commitErr != nil {
 			return domain.Job{}, commitErr
@@ -509,10 +521,10 @@ func (r QueueRepository) EnqueueScheduledRetry(job domain.Job, runID string, now
 	}
 	res, err := tx.Exec(`INSERT OR IGNORE INTO execution_queue(
 	  owner_user_id,douyin_uid,source,ready_at,scheduled_for,
-	  message_text,include_real_time,message_time_format,timezone,occurrence_key)
-	  VALUES(?,?,'scheduled',?,?,?,?,?,?,?)`,
+	  message_text,include_real_time,message_time_format,default_content_type,default_emoji_name,timezone,occurrence_key)
+	  VALUES(?,?,'scheduled',?,?,?,?,?,?,?,?,?)`,
 		job.OwnerID, job.DouyinUID, retryAt.UTC().UnixMilli(), job.ScheduledFor.UTC().UnixMilli(),
-		job.MessageText, job.IncludeRealTime, timeFormat, tz, retryKey)
+		job.MessageText, job.IncludeRealTime, timeFormat, normalizeContentType(job.DefaultContentType), job.DefaultEmojiName, tz, retryKey)
 	if err != nil {
 		return false, err
 	}
@@ -550,6 +562,13 @@ func nullableString(value string) any {
 		return nil
 	}
 	return value
+}
+
+func normalizeContentType(value string) string {
+	if strings.TrimSpace(value) == "emoji" {
+		return "emoji"
+	}
+	return "text"
 }
 
 func (r QueueRepository) RecoverInterrupted(now time.Time) error {

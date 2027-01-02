@@ -134,13 +134,15 @@ type CredentialState struct {
 }
 
 type AutomationSettings struct {
-	DouyinUID         string    `json:"douyin_uid"`
-	MessageText       string    `json:"message_text"`
-	IncludeRealTime   bool      `json:"include_real_time"`
-	MessageTimeFormat string    `json:"message_time_format"`
-	ScheduleTimes     []string  `json:"schedule_times"`
-	Timezone          string    `json:"timezone"`
-	UpdatedAt         time.Time `json:"updated_at"`
+	DouyinUID          string    `json:"douyin_uid"`
+	MessageText        string    `json:"message_text"`
+	IncludeRealTime    bool      `json:"include_real_time"`
+	MessageTimeFormat  string    `json:"message_time_format"`
+	DefaultContentType string    `json:"default_content_type"`
+	DefaultEmojiName   string    `json:"default_emoji_name,omitempty"`
+	ScheduleTimes      []string  `json:"schedule_times"`
+	Timezone           string    `json:"timezone"`
+	UpdatedAt          time.Time `json:"updated_at"`
 }
 
 type Snapshot struct {

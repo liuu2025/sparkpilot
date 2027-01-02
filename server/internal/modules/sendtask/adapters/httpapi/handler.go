@@ -27,6 +27,7 @@ func (h Handler) Register(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/v1/douyin-accounts/{uid}/snapshot", h.guard(h.getSnapshot))
 	mux.HandleFunc("POST /api/v1/douyin-accounts/{uid}/snapshot/sync", h.guard(h.syncSnapshot))
 	mux.HandleFunc("PUT /api/v1/douyin-accounts/{uid}/snapshot/selection", h.guard(h.updateSnapshotSelection))
+	mux.HandleFunc("PUT /api/v1/douyin-accounts/{uid}/snapshot/targets/content", h.guard(h.updateSnapshotTargetContents))
 	mux.HandleFunc("GET /api/v1/admin/douyin-accounts/{uid}/snapshot", h.adminGuard(h.getAdminSnapshot))
 	mux.HandleFunc("POST /api/v1/admin/douyin-accounts/{uid}/snapshot/sync", h.adminGuard(h.syncAdminSnapshot))
 }

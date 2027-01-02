@@ -202,7 +202,7 @@ func failure(w http.ResponseWriter, err error) {
 	case errors.Is(err, application.ErrSettingsIncomplete):
 		status = 409
 		message = err.Error()
-	case errors.Is(err, application.ErrInvalidSettings), errors.Is(err, application.ErrMessageRequired):
+	case errors.Is(err, application.ErrInvalidSettings), errors.Is(err, application.ErrMessageRequired), errors.Is(err, application.ErrEmojiRequired):
 		status = 400
 		message = err.Error()
 	case errors.Is(err, application.ErrAccountLimit):
@@ -224,10 +224,12 @@ func (h Handler) getAutomationSettings(w http.ResponseWriter, r *http.Request) {
 
 func (h Handler) saveAutomationSettings(w http.ResponseWriter, r *http.Request) {
 	var input struct {
-		MessageText       string   `json:"message_text"`
-		IncludeRealTime   bool     `json:"include_real_time"`
-		MessageTimeFormat string   `json:"message_time_format"`
-		ScheduleTimes     []string `json:"schedule_times"`
+		MessageText        string   `json:"message_text"`
+		IncludeRealTime    bool     `json:"include_real_time"`
+		MessageTimeFormat  string   `json:"message_time_format"`
+		DefaultContentType string   `json:"default_content_type"`
+		DefaultEmojiName   string   `json:"default_emoji_name"`
+		ScheduleTimes      []string `json:"schedule_times"`
 	}
 	decoder := json.NewDecoder(http.MaxBytesReader(w, r.Body, 16*1024))
 	decoder.DisallowUnknownFields()
@@ -236,7 +238,7 @@ func (h Handler) saveAutomationSettings(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 	owner, _ := h.Owner(r)
-	settings, err := h.Accounts.SaveAutomationSettings(owner, r.PathValue("uid"), input.MessageText, input.IncludeRealTime, input.MessageTimeFormat, input.ScheduleTimes)
+	settings, err := h.Accounts.SaveAutomationSettings(owner, r.PathValue("uid"), input.MessageText, input.IncludeRealTime, input.MessageTimeFormat, input.DefaultContentType, input.DefaultEmojiName, input.ScheduleTimes)
 	if err != nil {
 		failure(w, err)
 		return

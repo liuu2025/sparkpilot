@@ -12,7 +12,25 @@ var (
 	ErrSendUnknown            = errors.New("message send result is unknown")
 	ErrConversationChanged    = errors.New("current conversation changed before send")
 	ErrTargetUnpinned         = errors.New("target was unpinned before send")
+	ErrEmojiNotFound          = errors.New("official emoji not found in panel")
+	ErrEmojiAmbiguous         = errors.New("official emoji name is ambiguous in panel")
+	ErrEmojiMismatch          = errors.New("sent official emoji does not match target")
+	ErrEmojiButtonMissing     = errors.New("official emoji button not found")
+	ErrEmojiPanelTimeout      = errors.New("official emoji panel timed out")
 )
+
+// EmojiMismatchError wraps ErrEmojiMismatch with observed non-sensitive metadata.
+type EmojiMismatchError struct {
+	ExpectedName string
+	ActualType   int
+	ActualName   string
+}
+
+func (e *EmojiMismatchError) Error() string {
+	return ErrEmojiMismatch.Error() + ": expected " + e.ExpectedName + ", got " + e.ActualName
+}
+
+func (e *EmojiMismatchError) Unwrap() error { return ErrEmojiMismatch }
 
 // SendUnknownError wraps ErrSendUnknown with structured non-sensitive
 // diagnostics describing what was observed after submitting a message.
@@ -51,6 +69,17 @@ type DirectOpener interface {
 // when the caller is executing a user-selected snapshot target.
 type TargetSender interface {
 	SendTextUnpinned(ctx context.Context, targetID, text string) error
+}
+
+// EmojiLister reads the list of official emojis from Douyin's chat emoji panel.
+type EmojiLister interface {
+	ListOfficialEmojis(ctx context.Context) ([]domain.OfficialEmojiItem, error)
+}
+
+// EmojiSender sends an official emoji by exact display name.
+type EmojiSender interface {
+	SendEmoji(ctx context.Context, targetID, emojiName string) error
+	SendEmojiUnpinned(ctx context.Context, targetID, emojiName string) error
 }
 
 // TargetWaiter waits only until every requested conversation ID is loaded in
